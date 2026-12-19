@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ROOM GAMES</string>
+    <string name="title_activity_main">ROOM GAMES</string>
+    <string name="package_name">com.roomgames.app</string>
+    <string name="custom_url_scheme">com.roomgames.app</string>
+</resources>

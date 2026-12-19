@@ -1,0 +1,16 @@
+{
+	"appId": "com.roomgames.app",
+	"appName": "ROOM GAMES",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https",
+		"cleartext": true,
+		"allowNavigation": [
+			"*"
+		]
+	},
+	"android": {
+		"allowMixedContent": true,
+		"backgroundColor": "#0a0720"
+	}
+}
