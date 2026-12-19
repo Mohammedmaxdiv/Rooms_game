@@ -1,0 +1,171 @@
+export type Language = 'ar' | 'en';
+
+export type GraphicsTier = 'low' | 'medium' | 'high';
+
+export type CharacterId =
+  | 'soldier_alpha'
+  | 'tactical_striker'
+  | 'michelle'
+  | 'hvgirl'
+  | 'xbot'
+  | 'robot_expressive'
+  | 'cesium_man'
+  | 'avatar_orion';
+
+export type ModelFormat = 'GLB' | 'VRM';
+
+export type GameMode = '1v1' | '2v2' | '3v3' | '4v4';
+
+export type MapId = 'white_room' | 'small_island' | 'tower_room' | 'jungle_ruins';
+
+export type LobbyScreen =
+  | 'main'
+  | 'customize'
+  | 'create_room'
+  | 'join_rooms'
+  | 'room_lobby'
+  | 'store'
+  | 'inventory'
+  | 'stats'
+  | 'settings';
+
+export type CurrencyType = 'coins' | 'gems';
+
+export interface OutfitItemDef {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  category: 'hoodie' | 'tshirt' | 'tactical';
+  previewImageUrl?: string;
+  modelUrl?: string;
+  tintHex: string;
+  priceCoins: number;
+  priceGems: number;
+  isStarter: boolean;
+  sourceLabel: string;
+}
+
+export interface HairStyleItemDef {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  colorHex: string;
+  visorHex: string;
+  priceCoins: number;
+  isStarter: boolean;
+}
+
+export interface CharacterCustomization {
+  outfitId: string;
+  outfitTintHex: string;
+  hairStyleId: string;
+  hairColorHex: string;
+  visorHex: string;
+  equipRifle: boolean;
+}
+
+export interface CharacterDef {
+  id: CharacterId;
+  nameAr: string;
+  nameEn: string;
+  roleAr: string;
+  roleEn: string;
+  format: ModelFormat;
+  modelUrl: string;
+  licenseLabel: string;
+  sourceLabel: string;
+  idleClipNames: string[];
+  facingOffsetRad: number;
+  targetHeight: number;
+  hasSeparateHairMesh: boolean;
+  hasVisorMesh: boolean;
+  badgeColor: string;
+  defaultCustomization: CharacterCustomization;
+}
+
+export interface BalanceTransaction {
+  id: string;
+  currency: CurrencyType | 'xp';
+  amount: number;
+  reason: string;
+  timestamp: number;
+}
+
+export interface PlayerStats {
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  eliminations: number;
+  roomsCreated: number;
+  roomsJoined: number;
+}
+
+export interface PlayerProfile {
+  playerId: string;
+  playerName: string;
+  avatarCharacterId: CharacterId;
+  selectedCharacterId: CharacterId;
+  totalXp: number;
+  coins: number;
+  gems: number;
+  stats: PlayerStats;
+  ownedOutfits: string[];
+  ownedHairstyles: string[];
+  ledger: BalanceTransaction[];
+  customizations: Record<CharacterId, CharacterCustomization>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AppSettings {
+  language: Language;
+  graphicsTier: GraphicsTier;
+  autoRotateCharacter: boolean;
+  sfxEnabled: boolean;
+}
+
+export interface RoomSummary {
+  id: string;
+  code: string;
+  name: string;
+  hostPlayerId: string;
+  hostName: string;
+  mapId: MapId;
+  mode: GameMode;
+  maxPlayers: number;
+  playerCount: number;
+  spectatorCount: number;
+  availableSlots: number;
+  hasPassword: boolean;
+  status: 'lobby' | 'in_match';
+  hostIp: string;
+  port: number;
+  wsPath: string;
+  createdAt: number;
+}
+
+export interface RoomParticipant {
+  playerId: string;
+  playerName: string;
+  characterId: CharacterId;
+  team: 'alpha' | 'bravo' | 'spectator';
+  slotIndex: number;
+  isHost: boolean;
+  isReady: boolean;
+  joinedAt: number;
+}
+
+export interface RoomFullState extends RoomSummary {
+  participants: RoomParticipant[];
+}
+
+export interface NetworkInfoResponse {
+  port: number;
+  lanIps: string[];
+  primaryIp: string;
+  udpDiscoveryActive: boolean;
+  udpPort: number;
+  udpMessage: string;
+  activeRoomCount: number;
+  serverTime: number;
+}

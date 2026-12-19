@@ -1,0 +1,6 @@
+{
+  "name": "ROOM GAMES",
+  "description": "Offline LAN 3D tactical third-person shooter mobile game lobby and room platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

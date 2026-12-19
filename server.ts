@@ -1,0 +1,665 @@
+import crypto from 'node:crypto';
+import dgram from 'node:dgram';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import express from 'express';
+import { WebSocket, WebSocketServer } from 'ws';
+
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT || 3000);
+const UDP_DISCOVERY_PORT = Number(process.env.UDP_DISCOVERY_PORT || 45454);
+const WS_PATH = '/ws/rooms';
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+const ALLOWED_MODES = new Map<string, number>([
+  ['1v1', 2],
+  ['2v2', 4],
+  ['3v3', 6],
+  ['4v4', 8],
+]);
+
+const ALLOWED_MAPS = new Set(['white_room', 'small_island', 'tower_room', 'jungle_ruins']);
+const ALLOWED_CHARS = new Set([
+  'soldier_alpha',
+  'tactical_striker',
+  'michelle',
+  'hvgirl',
+  'xbot',
+  'robot_expressive',
+  'cesium_man',
+  'avatar_orion',
+]);
+
+type TeamId = 'alpha' | 'bravo' | 'spectator';
+
+interface ParticipantRecord {
+  playerId: string;
+  playerName: string;
+  characterId: string;
+  team: TeamId;
+  slotIndex: number;
+  isHost: boolean;
+  isReady: boolean;
+  joinedAt: number;
+  socket: WebSocket;
+}
+
+interface RoomRecord {
+  id: string;
+  code: string;
+  name: string;
+  hostPlayerId: string;
+  hostName: string;
+  hostTokenHash: string;
+  mapId: string;
+  mode: string;
+  maxPlayers: number;
+  hasPassword: boolean;
+  passwordSalt: string | null;
+  passwordHash: string | null;
+  status: 'lobby' | 'in_match';
+  hostIp: string;
+  port: number;
+  createdAt: number;
+  participants: Map<string, ParticipantRecord>;
+}
+
+const rooms = new Map<string, RoomRecord>();
+const hostCreationCooldown = new Map<string, number>();
+
+function getLanIpv4Addresses(): string[] {
+  const result: string[] = [];
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    const entries = nets[name];
+    if (!entries) continue;
+    for (const net of entries) {
+      if (net.family === 'IPv4' && !net.internal) {
+        result.push(net.address);
+      }
+    }
+  }
+  return result.length > 0 ? result : ['127.0.0.1'];
+}
+
+function hashSecret(value: string, saltHex?: string): { salt: string; hash: string } {
+  const salt = saltHex ?? crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(value, salt, 32).toString('hex');
+  return { salt, hash: derived };
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  try {
+    const bufA = Buffer.from(a, 'hex');
+    const bufB = Buffer.from(b, 'hex');
+    if (bufA.length !== bufB.length || bufA.length === 0) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
+}
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  const bytes = crypto.randomBytes(6);
+  for (let i = 0; i < 6; i++) {
+    code += chars[bytes[i] % chars.length];
+  }
+  return code;
+}
+
+function sanitizeText(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, maxLen);
+}
+
+function countActivePlayers(room: RoomRecord): { players: number; spectators: number } {
+  let players = 0;
+  let spectators = 0;
+  for (const p of room.participants.values()) {
+    if (p.team === 'spectator') spectators += 1;
+    else players += 1;
+  }
+  return { players, spectators };
+}
+
+function serializeRoomSummary(room: RoomRecord) {
+  const counts = countActivePlayers(room);
+  return {
+    id: room.id,
+    code: room.code,
+    name: room.name,
+    hostPlayerId: room.hostPlayerId,
+    hostName: room.hostName,
+    mapId: room.mapId,
+    mode: room.mode,
+    maxPlayers: room.maxPlayers,
+    playerCount: counts.players,
+    spectatorCount: counts.spectators,
+    availableSlots: Math.max(0, room.maxPlayers - counts.players),
+    hasPassword: room.hasPassword,
+    status: room.status,
+    hostIp: room.hostIp,
+    port: room.port,
+    wsPath: WS_PATH,
+    createdAt: room.createdAt,
+  };
+}
+
+function serializeRoomFull(room: RoomRecord) {
+  const summary = serializeRoomSummary(room);
+  const participants = Array.from(room.participants.values())
+    .map((p) => ({
+      playerId: p.playerId,
+      playerName: p.playerName,
+      characterId: p.characterId,
+      team: p.team,
+      slotIndex: p.slotIndex,
+      isHost: p.isHost,
+      isReady: p.isReady,
+      joinedAt: p.joinedAt,
+    }))
+    .sort((a, b) => a.joinedAt - b.joinedAt);
+  return { ...summary, participants };
+}
+
+function sendJson(ws: WebSocket, payload: unknown): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function broadcastRoomState(room: RoomRecord): void {
+  const payload = { type: 'room_state', room: serializeRoomFull(room) };
+  for (const p of room.participants.values()) {
+    sendJson(p.socket, payload);
+  }
+}
+
+function closeRoomAndNotify(room: RoomRecord, reason: string): void {
+  const notice = { type: 'room_closed', roomId: room.id, reason };
+  for (const p of room.participants.values()) {
+    sendJson(p.socket, notice);
+  }
+  rooms.delete(room.id);
+}
+
+function findNextOpenSlot(room: RoomRecord, preferred?: TeamId): { team: TeamId; slotIndex: number } | null {
+  const teamCap = room.maxPlayers / 2;
+  const usedAlpha = new Set<number>();
+  const usedBravo = new Set<number>();
+  for (const p of room.participants.values()) {
+    if (p.team === 'alpha') usedAlpha.add(p.slotIndex);
+    else if (p.team === 'bravo') usedBravo.add(p.slotIndex);
+  }
+
+  const pickTeam = (team: 'alpha' | 'bravo', used: Set<number>) => {
+    for (let i = 0; i < teamCap; i++) {
+      if (!used.has(i)) return { team, slotIndex: i };
+    }
+    return null;
+  };
+
+  if (preferred === 'alpha') return pickTeam('alpha', usedAlpha);
+  if (preferred === 'bravo') return pickTeam('bravo', usedBravo);
+  if (preferred === 'spectator') return { team: 'spectator', slotIndex: 0 };
+
+  if (usedAlpha.size <= usedBravo.size) {
+    return pickTeam('alpha', usedAlpha) ?? pickTeam('bravo', usedBravo);
+  }
+  return pickTeam('bravo', usedBravo) ?? pickTeam('alpha', usedAlpha);
+}
+
+function verifyRoomPassword(room: RoomRecord, candidate: string): boolean {
+  if (!room.hasPassword) return true;
+  if (!room.passwordSalt || !room.passwordHash || !candidate) return false;
+  const check = hashSecret(candidate, room.passwordSalt);
+  return safeEqualHex(check.hash, room.passwordHash);
+}
+
+function verifyHostToken(room: RoomRecord, token: unknown): boolean {
+  if (typeof token !== 'string' || !token) return false;
+  const candidateHash = crypto.createHash('sha256').update(token).digest('hex');
+  return safeEqualHex(candidateHash, room.hostTokenHash);
+}
+
+// Best-effort real UDP Discovery Broadcast Beacon
+let udpSocket: dgram.Socket | null = null;
+let udpDiscoveryActive = false;
+let udpMessage = 'UDP beacon initializing';
+let udpTimer: NodeJS.Timeout | null = null;
+
+function initUdpDiscovery(): void {
+  try {
+    const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    sock.on('error', (err: NodeJS.ErrnoException) => {
+      udpDiscoveryActive = false;
+      udpMessage = `UDP restricted in current environment (${err.code ?? 'error'}); HTTP/WebSocket discovery active`;
+    });
+    sock.bind(() => {
+      try {
+        sock.setBroadcast(true);
+        udpSocket = sock;
+        udpDiscoveryActive = true;
+        udpMessage = `UDP Broadcast active on port ${UDP_DISCOVERY_PORT}`;
+
+        udpTimer = setInterval(() => {
+          if (!udpSocket || rooms.size === 0) return;
+          for (const room of rooms.values()) {
+            const beacon = JSON.stringify({
+              protocol: 'ROOM_GAMES_LAN_V1',
+              room: serializeRoomSummary(room),
+            });
+            const buffer = Buffer.from(beacon, 'utf8');
+            udpSocket.send(buffer, 0, buffer.length, UDP_DISCOVERY_PORT, '255.255.255.255', () => {
+              // Ignore per-packet broadcast failures in restricted networks
+            });
+          }
+        }, 2000);
+      } catch (err) {
+        udpDiscoveryActive = false;
+        udpMessage = `UDP broadcast unavailable (${err instanceof Error ? err.message : 'restricted'})`;
+      }
+    });
+  } catch (err) {
+    udpDiscoveryActive = false;
+    udpMessage = `UDP socket unavailable (${err instanceof Error ? err.message : 'restricted'})`;
+  }
+}
+
+async function startServer(): Promise<void> {
+  const app = express();
+  app.use(express.json({ limit: '64kb' }));
+
+  initUdpDiscovery();
+
+  app.get('/api/network-info', (_req, res) => {
+    const lanIps = getLanIpv4Addresses();
+    res.json({
+      port: PORT,
+      lanIps,
+      primaryIp: lanIps[0],
+      udpDiscoveryActive,
+      udpPort: UDP_DISCOVERY_PORT,
+      udpMessage,
+      activeRoomCount: rooms.size,
+      serverTime: Date.now(),
+    });
+  });
+
+  app.get('/api/rooms', (_req, res) => {
+    const list = Array.from(rooms.values())
+      .map(serializeRoomSummary)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ rooms: list, serverTime: Date.now() });
+  });
+
+  app.post('/api/rooms', (req, res) => {
+    const body = req.body ?? {};
+    const name = sanitizeText(body.name, 32);
+    const hostPlayerId = sanitizeText(body.hostPlayerId, 80);
+    const hostName = sanitizeText(body.hostName, 20);
+    const mode = typeof body.mode === 'string' && ALLOWED_MODES.has(body.mode) ? body.mode : '';
+    const mapId = typeof body.mapId === 'string' && ALLOWED_MAPS.has(body.mapId) ? body.mapId : '';
+    const rawPassword = typeof body.password === 'string' ? body.password.slice(0, 32) : '';
+
+    if (!name || !hostPlayerId || !hostName || !mode || !mapId) {
+      res.status(400).json({ error: 'بيانات الغرفة غير مكتملة أو غير صالحة.' });
+      return;
+    }
+
+    const now = Date.now();
+    const lastCreated = hostCreationCooldown.get(hostPlayerId) ?? 0;
+    if (now - lastCreated < 1200) {
+      res.status(429).json({ error: 'تم منع الضغط المتكرر، يرجى الانتظار لحظة.' });
+      return;
+    }
+    hostCreationCooldown.set(hostPlayerId, now);
+
+    // Close any stale lobby hosted by the same playerId only if explicitly requested; otherwise reject duplicate
+    for (const existing of rooms.values()) {
+      if (existing.hostPlayerId === hostPlayerId) {
+        res.status(409).json({
+          error: 'لديك غرفة نشطة بالفعل. أغلقها أولاً قبل إنشاء غرفة جديدة.',
+          existingRoomId: existing.id,
+        });
+        return;
+      }
+    }
+
+    const maxPlayers = ALLOWED_MODES.get(mode)!;
+    const roomId = crypto.randomUUID();
+    const code = generateRoomCode();
+    const hostToken = crypto.randomBytes(24).toString('hex');
+    const hostTokenHash = crypto.createHash('sha256').update(hostToken).digest('hex');
+    const lanIps = getLanIpv4Addresses();
+
+    let passwordSalt: string | null = null;
+    let passwordHash: string | null = null;
+    if (rawPassword.trim().length > 0) {
+      const hashed = hashSecret(rawPassword.trim());
+      passwordSalt = hashed.salt;
+      passwordHash = hashed.hash;
+    }
+
+    const room: RoomRecord = {
+      id: roomId,
+      code,
+      name,
+      hostPlayerId,
+      hostName,
+      hostTokenHash,
+      mapId,
+      mode,
+      maxPlayers,
+      hasPassword: Boolean(passwordHash),
+      passwordSalt,
+      passwordHash,
+      status: 'lobby',
+      hostIp: lanIps[0],
+      port: PORT,
+      createdAt: now,
+      participants: new Map(),
+    };
+
+    rooms.set(roomId, room);
+    res.status(201).json({
+      room: serializeRoomSummary(room),
+      hostToken,
+    });
+  });
+
+  app.post('/api/rooms/:roomId/verify-password', (req, res) => {
+    const room = rooms.get(String(req.params.roomId));
+    if (!room) {
+      res.status(404).json({ error: 'الغرفة غير موجودة أو تم إغلاقها.' });
+      return;
+    }
+    const candidate = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    if (!verifyRoomPassword(room, candidate)) {
+      res.status(403).json({ error: 'كلمة المرور غير صحيحة.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/rooms/:roomId/close', (req, res) => {
+    const room = rooms.get(String(req.params.roomId));
+    if (!room) {
+      res.status(404).json({ error: 'الغرفة غير موجودة.' });
+      return;
+    }
+    const authHeader = req.headers.authorization;
+    const bearer =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : '';
+    const token = bearer || (typeof req.body?.hostToken === 'string' ? req.body.hostToken : '');
+    if (!verifyHostToken(room, token)) {
+      res.status(403).json({ error: 'صلاحية المضيف مطلوبة لإغلاق الغرفة.' });
+      return;
+    }
+    closeRoomAndNotify(room, 'host_closed');
+    res.json({ ok: true });
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: WS_PATH });
+
+  wss.on('connection', (socket) => {
+    let activeRoomId: string | null = null;
+    let activePlayerId: string | null = null;
+
+    socket.on('message', (rawData) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(String(rawData)) as Record<string, unknown>;
+      } catch {
+        sendJson(socket, { type: 'room_error', error: 'صيغة الرسالة غير صالحة.' });
+        return;
+      }
+
+      const type = msg.type;
+      if (type === 'ping') {
+        sendJson(socket, { type: 'pong', ts: Date.now() });
+        return;
+      }
+
+      if (type === 'join_room') {
+        const roomId = sanitizeText(msg.roomId, 80);
+        const playerId = sanitizeText(msg.playerId, 80);
+        const playerName = sanitizeText(msg.playerName, 20);
+        const rawChar = typeof msg.characterId === 'string' ? msg.characterId : '';
+        const characterId = ALLOWED_CHARS.has(rawChar) ? rawChar : 'soldier_alpha';
+        const role = msg.role === 'spectator' ? 'spectator' : 'player';
+        const password = typeof msg.password === 'string' ? msg.password.trim() : '';
+        const hostToken = msg.hostToken;
+
+        const room = rooms.get(roomId);
+        if (!room) {
+          sendJson(socket, { type: 'room_error', error: 'الغرفة غير موجودة أو تم إغلاقها.' });
+          return;
+        }
+        if (!playerId || !playerName) {
+          sendJson(socket, { type: 'room_error', error: 'بيانات اللاعب غير صالحة.' });
+          return;
+        }
+
+        const isHostVerified = playerId === room.hostPlayerId && verifyHostToken(room, hostToken);
+        if (!isHostVerified && !verifyRoomPassword(room, password)) {
+          sendJson(socket, { type: 'room_error', error: 'كلمة مرور الغرفة غير صحيحة.' });
+          return;
+        }
+
+        // Idempotent reconnect if already inside
+        const existing = room.participants.get(playerId);
+        if (existing) {
+          existing.socket = socket;
+          existing.playerName = playerName;
+          existing.characterId = characterId;
+          activeRoomId = roomId;
+          activePlayerId = playerId;
+          broadcastRoomState(room);
+          return;
+        }
+
+        if (room.status === 'in_match' && role !== 'spectator') {
+          sendJson(socket, { type: 'room_error', error: 'المباراة جارية حالياً، يمكنك الدخول كمشاهد فقط.' });
+          return;
+        }
+
+        const placement =
+          role === 'spectator' ? { team: 'spectator' as TeamId, slotIndex: 0 } : findNextOpenSlot(room);
+
+        if (!placement) {
+          sendJson(socket, { type: 'room_error', error: 'الغرفة ممتلئة بالكامل.' });
+          return;
+        }
+
+        room.participants.set(playerId, {
+          playerId,
+          playerName,
+          characterId,
+          team: placement.team,
+          slotIndex: placement.slotIndex,
+          isHost: isHostVerified,
+          isReady: isHostVerified,
+          joinedAt: Date.now(),
+          socket,
+        });
+
+        activeRoomId = roomId;
+        activePlayerId = playerId;
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (!activeRoomId || !activePlayerId) {
+        sendJson(socket, { type: 'room_error', error: 'يرجى الانضمام إلى غرفة أولاً.' });
+        return;
+      }
+
+      const room = rooms.get(activeRoomId);
+      if (!room) {
+        sendJson(socket, { type: 'room_closed', roomId: activeRoomId, reason: 'missing' });
+        return;
+      }
+
+      const member = room.participants.get(activePlayerId);
+      if (!member) return;
+
+      if (type === 'toggle_ready') {
+        if (member.team !== 'spectator') {
+          member.isReady = !member.isReady;
+          broadcastRoomState(room);
+        }
+        return;
+      }
+
+      if (type === 'switch_team') {
+        const targetTeam = msg.team;
+        if (targetTeam !== 'alpha' && targetTeam !== 'bravo' && targetTeam !== 'spectator') return;
+        if (member.team === targetTeam) return;
+        if (targetTeam === 'spectator') {
+          member.team = 'spectator';
+          member.slotIndex = 0;
+          member.isReady = false;
+          broadcastRoomState(room);
+          return;
+        }
+        const open = findNextOpenSlot(room, targetTeam);
+        if (!open) {
+          sendJson(socket, { type: 'room_error', error: 'الفريق المختار ممتلئ.' });
+          return;
+        }
+        member.team = open.team;
+        member.slotIndex = open.slotIndex;
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (type === 'leave_room') {
+        room.participants.delete(activePlayerId);
+        if (member.isHost) {
+          closeRoomAndNotify(room, 'host_left');
+        } else if (room.participants.size === 0) {
+          rooms.delete(room.id);
+        } else {
+          broadcastRoomState(room);
+        }
+        activeRoomId = null;
+        activePlayerId = null;
+        return;
+      }
+
+      if (type === 'close_room') {
+        if (!member.isHost || !verifyHostToken(room, msg.hostToken)) {
+          sendJson(socket, { type: 'room_error', error: 'صلاحية المضيف مطلوبة.' });
+          return;
+        }
+        closeRoomAndNotify(room, 'host_closed');
+        activeRoomId = null;
+        activePlayerId = null;
+        return;
+      }
+
+      if (type === 'kick_player') {
+        if (!member.isHost || !verifyHostToken(room, msg.hostToken)) {
+          sendJson(socket, { type: 'room_error', error: 'صلاحية المضيف مطلوبة.' });
+          return;
+        }
+        const targetId = sanitizeText(msg.targetPlayerId, 80);
+        if (!targetId || targetId === member.playerId) return;
+        const target = room.participants.get(targetId);
+        if (target) {
+          sendJson(target.socket, { type: 'player_kicked', roomId: room.id });
+          room.participants.delete(targetId);
+          broadcastRoomState(room);
+        }
+        return;
+      }
+
+      if (type === 'start_match') {
+        if (!member.isHost || !verifyHostToken(room, msg.hostToken)) {
+          sendJson(socket, { type: 'room_error', error: 'المضيف فقط يستطيع بدء المباراة.' });
+          return;
+        }
+        const counts = countActivePlayers(room);
+        if (counts.players < room.maxPlayers) {
+          sendJson(socket, {
+            type: 'room_error',
+            error: `لا يمكن بدء المباراة قبل اكتمال العدد (${counts.players}/${room.maxPlayers}).`,
+          });
+          return;
+        }
+        room.status = 'in_match';
+        broadcastRoomState(room);
+      }
+    });
+
+    socket.on('close', () => {
+      if (!activeRoomId || !activePlayerId) return;
+      const room = rooms.get(activeRoomId);
+      if (!room) return;
+      const member = room.participants.get(activePlayerId);
+      if (!member) return;
+      if (member.socket !== socket) return;
+
+      room.participants.delete(activePlayerId);
+      if (room.participants.size === 0) {
+        rooms.delete(room.id);
+      } else {
+        broadcastRoomState(room);
+      }
+    });
+  });
+
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: process.env.DISABLE_HMR !== 'true' },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    const ips = getLanIpv4Addresses();
+    console.log(`[ROOM GAMES] Server running on http://0.0.0.0:${PORT} (LAN IPs: ${ips.join(', ')})`);
+    console.log(`[ROOM GAMES] WebSocket endpoint ready on ws://<host>:${PORT}${WS_PATH}`);
+  });
+
+  const cleanup = () => {
+    if (udpTimer) clearInterval(udpTimer);
+    if (udpSocket) {
+      try {
+        udpSocket.close();
+      } catch {
+        // Ignore close error
+      }
+    }
+    wss.close();
+    server.close();
+  };
+  process.on('SIGTERM', cleanup);
+  process.on('SIGINT', cleanup);
+}
+
+void startServer();
