@@ -1,17 +1,16 @@
 import * as THREE from 'three';
-import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { WEAPON_RIFLE_MODEL_URL } from '../data/characters';
+import { createCharacterRigInstance, RigInstance } from '../characters/rigController';
 import { CharacterCustomization, CharacterDef, GraphicsTier } from '../types/lobby';
 
-const _dummyObj = new THREE.Object3D();
-const _tmpColor = new THREE.Color();
-
 export type ModelLoadStatus = 'loading' | 'loaded' | 'error';
+export type CameraPreset = 'lobby' | 'front' | 'back' | 'side' | 'closeup';
 
 export interface LoadStateCallback {
   (status: ModelLoadStatus, errorMessage?: string): void;
 }
+
+const _dummyObj = new THREE.Object3D();
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -28,17 +27,17 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
-function createSkyGradientTexture(): THREE.CanvasTexture {
+function createLuxurySkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 16;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, '#07092b');
-  grad.addColorStop(0.32, '#17155e');
-  grad.addColorStop(0.62, '#4c1d95');
-  grad.addColorStop(0.84, '#2e1a6b');
-  grad.addColorStop(1.0, '#0b0820');
+  grad.addColorStop(0.0, '#040405');
+  grad.addColorStop(0.45, '#0b0b0e');
+  grad.addColorStop(0.75, '#19150d');
+  grad.addColorStop(0.9, '#261e0f');
+  grad.addColorStop(1.0, '#050506');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 16, 512);
   const tex = new THREE.CanvasTexture(canvas);
@@ -46,27 +45,26 @@ function createSkyGradientTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createPlazaTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createObsidianFloorTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#151232';
+  ctx.fillStyle = '#09090b';
   ctx.fillRect(0, 0, size, size);
 
   const step = 128;
   for (let y = 0; y < size; y += step) {
     for (let x = 0; x < size; x += step) {
-      const shade = ((x + y) / step) % 2 === 0 ? '#1b1640' : '#141030';
-      ctx.fillStyle = shade;
-      ctx.fillRect(x + 3, y + 3, step - 6, step - 6);
+      ctx.fillStyle = ((x + y) / step) % 2 === 0 ? '#111114' : '#0b0b0d';
+      ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
     }
   }
 
-  ctx.strokeStyle = 'rgba(139, 92, 246, 0.28)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.24)';
+  ctx.lineWidth = 2;
   for (let i = 0; i <= size; i += step) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
@@ -87,7 +85,7 @@ function createPlazaTileTexture(maxAnisotropy: number): THREE.CanvasTexture {
   return tex;
 }
 
-function createCityFacadeTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createSkylineFacadeTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const w = 128;
   const h = 256;
   const canvas = document.createElement('canvas');
@@ -95,22 +93,20 @@ function createCityFacadeTexture(maxAnisotropy: number): THREE.CanvasTexture {
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#100c2b';
+  ctx.fillStyle = '#0a0a0c';
   ctx.fillRect(0, 0, w, h);
 
-  for (let y = 10; y < h - 10; y += 14) {
-    for (let x = 8; x < w - 8; x += 18) {
-      const pick = (x * 5 + y * 11) % 13;
-      if (pick < 4) {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.72)';
-      } else if (pick < 8) {
-        ctx.fillStyle = 'rgba(192, 132, 252, 0.65)';
-      } else if (pick === 9) {
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.55)';
+  for (let y = 12; y < h - 10; y += 16) {
+    for (let x = 10; x < w - 10; x += 20) {
+      const pick = (x * 7 + y * 13) % 11;
+      if (pick < 3) {
+        ctx.fillStyle = 'rgba(212, 175, 55, 0.58)';
+      } else if (pick === 5) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
       } else {
-        ctx.fillStyle = 'rgba(30, 27, 75, 0.45)';
+        ctx.fillStyle = 'rgba(25, 25, 30, 0.45)';
       }
-      ctx.fillRect(x, y, 11, 6);
+      ctx.fillRect(x, y, 10, 5);
     }
   }
 
@@ -134,29 +130,9 @@ function createSoftRadialTexture(innerColor: string, outerColor: string): THREE.
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
-}
-
-interface OriginalMaterialMeta {
-  mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial | THREE.MeshPhongMaterial;
-  baseColor: THREE.Color;
-  baseEmissive?: THREE.Color;
-  baseEmissiveIntensity?: number;
-  kind: 'hair' | 'visor' | 'skin' | 'eye' | 'body';
-}
-
-function classifyMaterial(name: string): OriginalMaterialMeta['kind'] {
-  const lower = name.toLowerCase();
-  if (lower.includes('visor')) return 'visor';
-  if (lower.includes('hair')) return 'hair';
-  if (lower.includes('skin') || lower.includes('face') || lower.includes('pupil') || lower.includes('iris') || lower.includes('white')) {
-    return 'skin';
-  }
-  if (lower.includes('eye')) return 'eye';
-  return 'body';
 }
 
 export class LobbySceneController {
@@ -169,23 +145,15 @@ export class LobbySceneController {
   private frameId = 0;
   private disposed = false;
 
-  private loader = new GLTFLoader();
-  private gltfCache = new Map<string, Promise<GLTF>>();
-
   private characterHolder = new THREE.Group();
-  private activeModelRoot: THREE.Group | null = null;
-  private activeMixer: THREE.AnimationMixer | null = null;
-  private activeHasBakedIdle = false;
-  private activeMaterialMeta: OriginalMaterialMeta[] = [];
+  private activeRig: RigInstance | null = null;
   private activeDefId: string | null = null;
-  private activeRifleGroup: THREE.Group | null = null;
   private loadRequestId = 0;
   private onLoadState?: LoadStateCallback;
 
-  private pedestalRingMat!: THREE.MeshStandardMaterial;
-  private pedestalInnerMat!: THREE.MeshStandardMaterial;
-  private particlesPoints!: THREE.Points;
-  private palmCanopies: THREE.Group[] = [];
+  private outerRingMat!: THREE.MeshStandardMaterial;
+  private innerRingMat!: THREE.MeshStandardMaterial;
+  private dustPoints!: THREE.Points;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private disposableTextures: THREE.Texture[] = [];
   private disposableGeometries: THREE.BufferGeometry[] = [];
@@ -195,10 +163,11 @@ export class LobbySceneController {
   private currentYaw = 0.08;
   private swapSpring = 1;
   private autoRotate = false;
-  private targetCamPos = new THREE.Vector3(0, 1.28, 3.85);
+  private zoomFactor = 1.0;
+  private cameraPreset: CameraPreset = 'lobby';
+  private targetCamPos = new THREE.Vector3(0, 1.28, 3.9);
   private targetLookAt = new THREE.Vector3(0, 0.96, 0);
   private currentLookAt = new THREE.Vector3(0, 0.96, 0);
-  private isCustomizingFocus = false;
 
   constructor(container: HTMLElement, tier: GraphicsTier, onLoadState?: LoadStateCallback) {
     this.container = container;
@@ -211,7 +180,7 @@ export class LobbySceneController {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.2;
+    this.renderer.toneMappingExposure = 1.22;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && tier !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.applyPixelRatio(tier);
@@ -222,14 +191,14 @@ export class LobbySceneController {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    const skyTex = createSkyGradientTexture();
+    const skyTex = createLuxurySkyTexture();
     this.disposableTextures.push(skyTex);
     this.scene.background = skyTex;
-    this.scene.fog = new THREE.FogExp2('#1d1348', 0.024);
+    this.scene.fog = new THREE.FogExp2('#0b0b0d', 0.03);
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(41, width / height, 0.1, 150);
+    this.camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 140);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
@@ -239,9 +208,9 @@ export class LobbySceneController {
     pmrem.dispose();
 
     this.setupLighting();
-    this.buildRooftopPlaza();
+    this.buildObsidianArena();
 
-    this.characterHolder.position.set(0, 0.06, 0);
+    this.characterHolder.position.set(0, 0.07, 0);
     this.scene.add(this.characterHolder);
 
     this.updateCameraFraming(width, height);
@@ -266,11 +235,12 @@ export class LobbySceneController {
   }
 
   private setupLighting(): void {
-    const hemi = new THREE.HemisphereLight('#7dd3fc', '#2e1065', 1.25);
+    // Luxury warm-white key + brushed gold rim + crisp ivory fill
+    const hemi = new THREE.HemisphereLight('#f5f5f5', '#17140d', 1.1);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#fff7ed', 2.45);
-    keyLight.position.set(3.2, 6.2, 4.5);
+    const keyLight = new THREE.DirectionalLight('#fff8eb', 2.45);
+    keyLight.position.set(3.2, 6.4, 4.5);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 1024;
     keyLight.shadow.mapSize.height = 1024;
@@ -285,396 +255,192 @@ export class LobbySceneController {
     keyLight.shadow.normalBias = 0.02;
     this.scene.add(keyLight);
 
-    const cyanRim = new THREE.SpotLight('#38bdf8', 36, 18, Math.PI / 4, 0.55, 1.4);
-    cyanRim.position.set(-3.8, 3.6, -2.5);
-    cyanRim.target.position.set(0, 1.0, 0);
-    this.scene.add(cyanRim, cyanRim.target);
+    const goldRimL = new THREE.SpotLight('#d4af37', 42, 18, Math.PI / 4, 0.55, 1.4);
+    goldRimL.position.set(-3.8, 3.5, -2.5);
+    goldRimL.target.position.set(0, 1.0, 0);
+    this.scene.add(goldRimL, goldRimL.target);
 
-    const purpleRim = new THREE.SpotLight('#c084fc', 38, 18, Math.PI / 4, 0.55, 1.4);
-    purpleRim.position.set(3.8, 3.4, -2.4);
-    purpleRim.target.position.set(0, 1.0, 0);
-    this.scene.add(purpleRim, purpleRim.target);
+    const whiteRimR = new THREE.SpotLight('#ffffff', 28, 18, Math.PI / 4, 0.55, 1.4);
+    whiteRimR.position.set(3.8, 3.4, -2.4);
+    whiteRimR.target.position.set(0, 1.0, 0);
+    this.scene.add(whiteRimR, whiteRimR.target);
 
-    const floorBounce = new THREE.PointLight('#fbbf24', 1.8, 5, 2);
+    const floorBounce = new THREE.PointLight('#d4af37', 1.9, 5.5, 2);
     floorBounce.position.set(0, 0.35, 1.1);
     this.scene.add(floorBounce);
   }
 
-  private buildPalmTree(x: number, z: number, height: number, lean: number): void {
-    const tree = new THREE.Group();
-    tree.position.set(x, 0, z);
-
-    const trunkMat = new THREE.MeshStandardMaterial({
-      color: '#2d1e3e',
-      roughness: 0.85,
-      metalness: 0.05,
-    });
-    const frondMat = new THREE.MeshStandardMaterial({
-      color: '#1e3a5f',
-      emissive: '#3b0764',
-      emissiveIntensity: 0.25,
-      roughness: 0.65,
-      side: THREE.DoubleSide,
-    });
-    this.disposableMaterials.push(trunkMat, frondMat);
-
-    const segments = 6;
-    const segH = height / segments;
-    let curX = 0;
-    let curY = 0;
-    for (let i = 0; i < segments; i++) {
-      const segGeo = new THREE.CylinderGeometry(
-        0.13 - i * 0.012,
-        0.16 - i * 0.012,
-        segH + 0.05,
-        7,
-      );
-      this.disposableGeometries.push(segGeo);
-      const seg = new THREE.Mesh(segGeo, trunkMat);
-      curX += lean * (i * 0.045);
-      curY += segH;
-      seg.position.set(curX, curY - segH * 0.5, 0);
-      seg.rotation.z = -lean * (i * 0.05);
-      tree.add(seg);
-    }
-
-    const canopy = new THREE.Group();
-    canopy.position.set(curX, curY, 0);
-    const frondGeo = new THREE.ConeGeometry(0.32, 1.85, 4);
-    frondGeo.scale(1, 1, 0.2);
-    this.disposableGeometries.push(frondGeo);
-
-    for (let i = 0; i < 7; i++) {
-      const frond = new THREE.Mesh(frondGeo, frondMat);
-      const ang = (i / 7) * Math.PI * 2;
-      frond.position.set(Math.cos(ang) * 0.72, -0.15, Math.sin(ang) * 0.72);
-      frond.rotation.y = -ang + Math.PI / 2;
-      frond.rotation.x = 1.15;
-      canopy.add(frond);
-    }
-    tree.add(canopy);
-    this.palmCanopies.push(canopy);
-    this.scene.add(tree);
-  }
-
-  private buildRooftopPlaza(): void {
+  private buildObsidianArena(): void {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
 
-    const floorTex = createPlazaTileTexture(maxAniso);
+    const floorTex = createObsidianFloorTexture(maxAniso);
     this.disposableTextures.push(floorTex);
-    const floorGeo = new THREE.PlaneGeometry(34, 24);
+    const floorGeo = new THREE.PlaneGeometry(38, 28);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.24,
-      metalness: 0.38,
+      roughness: 0.22,
+      metalness: 0.55,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
     });
-    this.disposableGeometries.push(floorGeo);
-    this.disposableMaterials.push(floorMat);
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.position.z = -3;
     floor.receiveShadow = true;
     this.scene.add(floor);
+    this.disposableGeometries.push(floorGeo);
+    this.disposableMaterials.push(floorMat);
 
-    // Metallic elevated circular pedestal matching reference
-    const baseGeo = new THREE.CylinderGeometry(1.02, 1.12, 0.06, 48);
+    // Circular black-and-gold luxury pedestal
+    const baseGeo = new THREE.CylinderGeometry(1.06, 1.18, 0.07, 48);
     const baseMat = new THREE.MeshStandardMaterial({
-      color: '#1f193d',
-      roughness: 0.28,
-      metalness: 0.78,
+      color: '#111114',
+      roughness: 0.26,
+      metalness: 0.85,
     });
     const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.y = 0.03;
+    baseMesh.position.y = 0.035;
     baseMesh.receiveShadow = true;
     this.scene.add(baseMesh);
     this.disposableGeometries.push(baseGeo);
     this.disposableMaterials.push(baseMat);
 
-    // Outer gold/neon ring
-    const ringGeo = new THREE.RingGeometry(0.94, 1.03, 48);
-    this.pedestalRingMat = new THREE.MeshStandardMaterial({
-      color: '#fbbf24',
-      emissive: '#f59e0b',
-      emissiveIntensity: 2.0,
+    const outerGeo = new THREE.RingGeometry(0.98, 1.07, 48);
+    this.outerRingMat = new THREE.MeshStandardMaterial({
+      color: '#d4af37',
+      emissive: '#d4af37',
+      emissiveIntensity: 1.85,
       roughness: 0.2,
-      metalness: 0.7,
+      metalness: 0.9,
       side: THREE.DoubleSide,
     });
-    const ringMesh = new THREE.Mesh(ringGeo, this.pedestalRingMat);
-    ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.y = 0.062;
-    this.scene.add(ringMesh);
-    this.disposableGeometries.push(ringGeo);
-    this.disposableMaterials.push(this.pedestalRingMat);
+    const outerMesh = new THREE.Mesh(outerGeo, this.outerRingMat);
+    outerMesh.rotation.x = -Math.PI / 2;
+    outerMesh.position.y = 0.072;
+    this.scene.add(outerMesh);
 
-    // Inner visor-accent ring
-    const innerRingGeo = new THREE.RingGeometry(0.68, 0.72, 48);
-    this.pedestalInnerMat = new THREE.MeshStandardMaterial({
-      color: '#38bdf8',
-      emissive: '#38bdf8',
-      emissiveIntensity: 1.8,
+    const innerGeo = new THREE.RingGeometry(0.7, 0.74, 48);
+    this.innerRingMat = new THREE.MeshStandardMaterial({
+      color: '#f2cf66',
+      emissive: '#8c6d1f',
+      emissiveIntensity: 1.4,
       roughness: 0.2,
-      metalness: 0.6,
+      metalness: 0.85,
       side: THREE.DoubleSide,
     });
-    const innerRingMesh = new THREE.Mesh(innerRingGeo, this.pedestalInnerMat);
-    innerRingMesh.rotation.x = -Math.PI / 2;
-    innerRingMesh.position.y = 0.063;
-    this.scene.add(innerRingMesh);
-    this.disposableGeometries.push(innerRingGeo);
-    this.disposableMaterials.push(this.pedestalInnerMat);
+    const innerMesh = new THREE.Mesh(innerGeo, this.innerRingMat);
+    innerMesh.rotation.x = -Math.PI / 2;
+    innerMesh.position.y = 0.073;
+    this.scene.add(innerMesh);
+    this.disposableGeometries.push(outerGeo, innerGeo);
+    this.disposableMaterials.push(this.outerRingMat, this.innerRingMat);
 
-    const shadowTex = createSoftRadialTexture('rgba(0,0,0,0.72)', 'rgba(0,0,0,0.2)');
+    // Contact shadow plane beneath character feet
+    const shadowTex = createSoftRadialTexture('rgba(0,0,0,0.85)', 'rgba(0,0,0,0.22)');
     this.disposableTextures.push(shadowTex);
-    const contactGeo = new THREE.PlaneGeometry(1.35, 1.35);
+    const contactGeo = new THREE.PlaneGeometry(1.4, 1.4);
     const contactMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
       depthWrite: false,
-      opacity: 0.78,
+      opacity: 0.82,
     });
-    const contactPlane = new THREE.Mesh(contactGeo, contactMat);
-    contactPlane.rotation.x = -Math.PI / 2;
-    contactPlane.position.y = 0.064;
-    this.scene.add(contactPlane);
+    const contact = new THREE.Mesh(contactGeo, contactMat);
+    contact.rotation.x = -Math.PI / 2;
+    contact.position.y = 0.074;
+    this.scene.add(contact);
     this.disposableGeometries.push(contactGeo);
     this.disposableMaterials.push(contactMat);
 
-    // Rooftop perimeter railing & neon rim bar
-    const railMat = new THREE.MeshStandardMaterial({
-      color: '#251e49',
-      roughness: 0.35,
-      metalness: 0.75,
+    // Back architectural pillars with gold edge trim
+    const pillarGeo = new THREE.BoxGeometry(0.42, 4.4, 0.42);
+    const pillarMat = new THREE.MeshStandardMaterial({ color: '#141418', roughness: 0.38, metalness: 0.65 });
+    const stripGeo = new THREE.BoxGeometry(0.05, 4.2, 0.05);
+    const stripMat = new THREE.MeshStandardMaterial({
+      color: '#d4af37',
+      emissive: '#d4af37',
+      emissiveIntensity: 1.4,
     });
-    const railGlowMat = new THREE.MeshStandardMaterial({
-      color: '#38bdf8',
-      emissive: '#38bdf8',
-      emissiveIntensity: 1.5,
-    });
-    const railBarGeo = new THREE.BoxGeometry(26, 0.06, 0.08);
-    const railGlowGeo = new THREE.BoxGeometry(26, 0.035, 0.04);
-    const postGeo = new THREE.BoxGeometry(0.1, 0.95, 0.1);
-    this.disposableMaterials.push(railMat, railGlowMat);
-    this.disposableGeometries.push(railBarGeo, railGlowGeo, postGeo);
+    this.disposableGeometries.push(pillarGeo, stripGeo);
+    this.disposableMaterials.push(pillarMat, stripMat);
 
-    const topRail = new THREE.Mesh(railBarGeo, railMat);
-    topRail.position.set(0, 0.95, -7.2);
-    const midRailGlow = new THREE.Mesh(railGlowGeo, railGlowMat);
-    midRailGlow.position.set(0, 0.45, -7.2);
-    this.scene.add(topRail, midRailGlow);
-
-    for (let x = -12; x <= 12; x += 2.4) {
-      const post = new THREE.Mesh(postGeo, railMat);
-      post.position.set(x, 0.48, -7.2);
-      this.scene.add(post);
+    for (const x of [-5.2, -2.8, 2.8, 5.2]) {
+      const p = new THREE.Mesh(pillarGeo, pillarMat);
+      p.position.set(x, 2.2, -5.6);
+      const s = new THREE.Mesh(stripGeo, stripMat);
+      s.position.set(x, 2.2, -5.38);
+      this.scene.add(p, s);
     }
 
-    // Palm Trees framing the plaza
-    this.buildPalmTree(-5.2, -6.2, 4.4, -0.8);
-    this.buildPalmTree(-7.6, -9.0, 5.2, -0.5);
-    this.buildPalmTree(5.4, -6.4, 4.6, 0.8);
-    this.buildPalmTree(7.8, -8.8, 5.1, 0.5);
-
-    // Futuristic City Skyline
-    const facadeTex = createCityFacadeTexture(maxAniso);
+    // Distant minimal dark-gold skyline silhouette
+    const facadeTex = createSkylineFacadeTexture(maxAniso);
     this.disposableTextures.push(facadeTex);
     const towerGeo = new THREE.BoxGeometry(1, 1, 1);
     const towerMat = new THREE.MeshStandardMaterial({
       map: facadeTex,
       emissiveMap: facadeTex,
-      emissive: new THREE.Color('#9333ea'),
-      emissiveIntensity: 0.95,
-      roughness: 0.5,
-      metalness: 0.4,
+      emissive: new THREE.Color('#d4af37'),
+      emissiveIntensity: 0.65,
+      roughness: 0.55,
+      metalness: 0.5,
     });
-    this.disposableGeometries.push(towerGeo);
-    this.disposableMaterials.push(towerMat);
-
-    const towerCount = 46;
+    const towerCount = 34;
     const towers = new THREE.InstancedMesh(towerGeo, towerMat, towerCount);
     for (let i = 0; i < towerCount; i++) {
       const arc = -Math.PI * 0.88 + (i / (towerCount - 1)) * Math.PI * 0.76;
-      const radius = 17 + (i % 4) * 5.5;
+      const radius = 16 + (i % 4) * 5.2;
       const tx = Math.cos(arc) * radius;
-      const tz = Math.sin(arc) * radius - 6;
-      const th = 7 + ((i * 17) % 15);
-      const tw = 1.7 + (i % 3) * 0.9;
-      const td = 1.7 + ((i + 1) % 3) * 0.85;
-
-      _dummyObj.position.set(tx, th / 2 - 2.5, tz);
-      _dummyObj.scale.set(tw, th, td);
+      const tz = Math.sin(arc) * radius - 5;
+      const th = 7 + ((i * 19) % 14);
+      const tw = 1.6 + (i % 3) * 0.9;
+      _dummyObj.position.set(tx, th / 2 - 2.2, tz);
+      _dummyObj.scale.set(tw, th, tw);
       _dummyObj.rotation.set(0, -arc + Math.PI / 2, 0);
       _dummyObj.updateMatrix();
       towers.setMatrixAt(i, _dummyObj.matrix);
-
-      if (i % 2 === 0) {
-        _tmpColor.set('#a855f7');
-      } else {
-        _tmpColor.set('#38bdf8');
-      }
-      towers.setColorAt(i, _tmpColor);
     }
     towers.instanceMatrix.needsUpdate = true;
-    if (towers.instanceColor) towers.instanceColor.needsUpdate = true;
     towers.computeBoundingSphere();
     this.scene.add(towers);
+    this.disposableGeometries.push(towerGeo);
+    this.disposableMaterials.push(towerMat);
 
-    // Floating atmospheric light motes
-    const particleCount = 85;
-    const posArray = new Float32Array(particleCount * 3);
-    for (let i = 0; i < particleCount; i++) {
-      posArray[i * 3] = (Math.random() - 0.5) * 14;
-      posArray[i * 3 + 1] = 0.35 + Math.random() * 5.2;
-      posArray[i * 3 + 2] = -1 - Math.random() * 10;
+    // Subtle floating gold dust motes
+    const pCount = 72;
+    const posArray = new Float32Array(pCount * 3);
+    for (let i = 0; i < pCount; i++) {
+      posArray[i * 3] = (Math.random() - 0.5) * 12;
+      posArray[i * 3 + 1] = 0.4 + Math.random() * 4.5;
+      posArray[i * 3 + 2] = -0.5 - Math.random() * 9;
     }
     const pGeo = new THREE.BufferGeometry();
     pGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
-    const pTex = createSoftRadialTexture('rgba(216, 180, 254, 0.95)', 'rgba(56, 189, 248, 0.45)');
+    const pTex = createSoftRadialTexture('rgba(242, 207, 102, 0.95)', 'rgba(212, 175, 55, 0.25)');
     const pMat = new THREE.PointsMaterial({
-      size: 0.13,
+      size: 0.11,
       map: pTex,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      opacity: 0.72,
+      opacity: 0.65,
     });
-    this.particlesPoints = new THREE.Points(pGeo, pMat);
-    this.scene.add(this.particlesPoints);
+    this.dustPoints = new THREE.Points(pGeo, pMat);
+    this.scene.add(this.dustPoints);
     this.disposableGeometries.push(pGeo);
     this.disposableMaterials.push(pMat);
     this.disposableTextures.push(pTex);
   }
 
-  private loadGltfCached(url: string): Promise<GLTF> {
-    const existing = this.gltfCache.get(url);
-    if (existing) return existing;
-    const promise = new Promise<GLTF>((resolve, reject) => {
-      this.loader.load(
-        url,
-        (gltf) => resolve(gltf),
-        undefined,
-        (err) => {
-          this.gltfCache.delete(url);
-          reject(err);
-        },
-      );
-    });
-    this.gltfCache.set(url, promise);
-    return promise;
-  }
-
-  private clearActiveModel(): void {
-    if (this.activeMixer) {
-      this.activeMixer.stopAllAction();
-      this.activeMixer = null;
-    }
-    if (this.activeModelRoot) {
-      this.characterHolder.remove(this.activeModelRoot);
-      this.activeModelRoot = null;
-    }
-    if (this.activeRifleGroup) {
-      this.characterHolder.remove(this.activeRifleGroup);
-      this.activeRifleGroup = null;
-    }
-    this.activeMaterialMeta = [];
-    this.activeHasBakedIdle = false;
-  }
-
-  private applyCustomizationToActive(def: CharacterDef, custom: CharacterCustomization): void {
-    const outfitTint = new THREE.Color(custom.outfitTintHex || '#ffffff');
-    const hairColor = new THREE.Color(custom.hairColorHex || '#ffffff');
-    const visorColor = new THREE.Color(custom.visorHex || '#38bdf8');
-
-    for (const meta of this.activeMaterialMeta) {
-      const m = meta.mat;
-      if (meta.kind === 'visor') {
-        m.color.copy(visorColor);
-        if ('emissive' in m && m.emissive) {
-          m.emissive.copy(visorColor);
-          if ('emissiveIntensity' in m) {
-            m.emissiveIntensity = 1.45;
-          }
-        }
-      } else if (meta.kind === 'hair') {
-        if (custom.hairColorHex.toLowerCase() === '#ffffff') {
-          m.color.copy(meta.baseColor);
-        } else {
-          m.color.copy(hairColor);
-        }
-      } else if (meta.kind === 'body') {
-        if (custom.outfitTintHex.toLowerCase() === '#ffffff') {
-          m.color.copy(meta.baseColor);
-        } else {
-          m.color.copy(meta.baseColor).lerp(outfitTint, 0.58);
-        }
-      } else {
-        m.color.copy(meta.baseColor);
-      }
-      m.needsUpdate = true;
-    }
-
-    if (this.pedestalInnerMat) {
-      this.pedestalInnerMat.color.set(custom.visorHex || def.badgeColor);
-      this.pedestalInnerMat.emissive.set(custom.visorHex || def.badgeColor);
-    }
-
-    if (this.activeRifleGroup) {
-      this.activeRifleGroup.visible = custom.equipRifle;
-    } else if (custom.equipRifle) {
-      void this.ensureRifleLoaded(true);
-    }
-  }
-
-  private async ensureRifleLoaded(visible: boolean): Promise<void> {
-    if (this.disposed) return;
-    if (this.activeRifleGroup) {
-      this.activeRifleGroup.visible = visible;
-      return;
-    }
-    try {
-      const gltf = await this.loadGltfCached(WEAPON_RIFLE_MODEL_URL);
-      if (this.disposed || this.activeRifleGroup) return;
-      const wrapper = new THREE.Group();
-      const rifleScene = gltf.scene.clone(true);
-
-      const box = new THREE.Box3().setFromObject(rifleScene);
-      const size = box.getSize(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-      const targetLen = 0.88;
-      const s = targetLen / maxDim;
-      rifleScene.scale.setScalar(s);
-
-      const center = box.getCenter(new THREE.Vector3());
-      rifleScene.position.sub(center.multiplyScalar(s));
-
-      rifleScene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
-        }
-      });
-
-      wrapper.add(rifleScene);
-      // Display rifle mounted stylishly floating/holstered at character's right side
-      wrapper.position.set(0.58, 0.94, 0.05);
-      wrapper.rotation.set(0.18, Math.PI * 0.48, -0.62);
-      wrapper.visible = visible;
-      this.activeRifleGroup = wrapper;
-      this.characterHolder.add(wrapper);
-    } catch {
-      // Weapon prop is optional; never block character display
-    }
-  }
-
-  public async setCharacter(def: CharacterDef, custom: CharacterCustomization, forceReload = false): Promise<void> {
+  public async setCharacter(
+    def: CharacterDef,
+    custom: CharacterCustomization,
+    forceReload = false,
+  ): Promise<void> {
     if (this.disposed) return;
 
-    // Fast path: only customization changed for the same loaded character
-    if (!forceReload && this.activeDefId === def.id && this.activeModelRoot) {
-      this.applyCustomizationToActive(def, custom);
+    if (!forceReload && this.activeDefId === def.id && this.activeRig) {
+      this.activeRig.applyCustomization(custom);
       this.onLoadState?.('loaded');
       return;
     }
@@ -683,97 +449,30 @@ export class LobbySceneController {
     this.onLoadState?.('loading');
 
     try {
-      const gltf = await this.loadGltfCached(def.modelUrl);
-      if (this.disposed || reqId !== this.loadRequestId) return;
-
-      this.clearActiveModel();
-
-      const wrapper = new THREE.Group();
-      const sceneRoot = gltf.scene;
-
-      // Reset transforms on cached scene root before measuring
-      sceneRoot.position.set(0, 0, 0);
-      sceneRoot.rotation.set(0, 0, 0);
-      sceneRoot.scale.set(1, 1, 1);
-      sceneRoot.updateMatrixWorld(true);
-
-      const box = new THREE.Box3().setFromObject(sceneRoot);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      const rawHeight = Math.max(size.y, 0.001);
-      const scale = def.targetHeight / rawHeight;
-
-      sceneRoot.scale.setScalar(scale);
-      sceneRoot.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-      sceneRoot.rotation.y = def.facingOffsetRad;
-
-      const metas: OriginalMaterialMeta[] = [];
-      sceneRoot.traverse((node) => {
-        if (node instanceof THREE.Mesh) {
-          node.castShadow = true;
-          node.receiveShadow = true;
-          const mats = Array.isArray(node.material) ? node.material : [node.material];
-          const clonedMats = mats.map((m) => {
-            const clone = m.clone();
-            if (
-              clone instanceof THREE.MeshStandardMaterial ||
-              clone instanceof THREE.MeshBasicMaterial ||
-              clone instanceof THREE.MeshPhongMaterial
-            ) {
-              metas.push({
-                mat: clone,
-                baseColor: clone.color.clone(),
-                baseEmissive: 'emissive' in clone && clone.emissive ? clone.emissive.clone() : undefined,
-                baseEmissiveIntensity: 'emissiveIntensity' in clone ? clone.emissiveIntensity : undefined,
-                kind: classifyMaterial(clone.name || node.name || ''),
-              });
-            }
-            return clone;
-          });
-          node.material = Array.isArray(node.material) ? clonedMats : clonedMats[0];
-        }
-      });
-
-      wrapper.add(sceneRoot);
-      this.activeModelRoot = wrapper;
-      this.activeMaterialMeta = metas;
+      const rig = await createCharacterRigInstance(def.id, custom);
+      if (this.disposed || reqId !== this.loadRequestId) {
+        rig.dispose();
+        return;
+      }
+      if (this.activeRig) {
+        this.characterHolder.remove(this.activeRig.root);
+        this.activeRig.dispose();
+      }
+      this.activeRig = rig;
       this.activeDefId = def.id;
-      this.characterHolder.add(wrapper);
-
-      // Play real baked Idle animation clip if available
-      if (gltf.animations && gltf.animations.length > 0) {
-        let idleClip: THREE.AnimationClip | undefined;
-        for (const name of def.idleClipNames) {
-          idleClip = gltf.animations.find((c) => c.name.toLowerCase() === name.toLowerCase());
-          if (idleClip) break;
-        }
-        if (idleClip) {
-          const mixer = new THREE.AnimationMixer(sceneRoot);
-          const action = mixer.clipAction(idleClip);
-          action.reset().play();
-          this.activeMixer = mixer;
-          this.activeHasBakedIdle = true;
-        }
-      }
-
-      if (custom.equipRifle) {
-        await this.ensureRifleLoaded(true);
-      }
-
-      this.applyCustomizationToActive(def, custom);
+      this.characterHolder.add(rig.root);
       this.swapSpring = 0.9;
       this.characterHolder.scale.setScalar(this.swapSpring);
       this.onLoadState?.('loaded');
     } catch (err) {
       if (this.disposed || reqId !== this.loadRequestId) return;
-      const message = err instanceof Error ? err.message : 'Model load error';
-      this.onLoadState?.('error', message);
+      this.onLoadState?.('error', err instanceof Error ? err.message : 'Model load error');
     }
   }
 
-  public setGraphicsTier(tier: GraphicsTier): void {
+  public setGraphicsTier(tier: GraphicsTier, shadowsEnabled = true): void {
     this.applyPixelRatio(tier);
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && tier !== 'low';
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && tier !== 'low' && shadowsEnabled;
     this.renderer.shadowMap.needsUpdate = true;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
@@ -784,15 +483,27 @@ export class LobbySceneController {
     this.autoRotate = enabled;
   }
 
-  public resetView(): void {
-    this.targetYaw = 0.08;
-  }
-
-  public setCustomizeFocus(active: boolean): void {
-    this.isCustomizingFocus = active;
+  public setCameraPreset(preset: CameraPreset): void {
+    this.cameraPreset = preset;
+    if (preset === 'front') this.targetYaw = 0;
+    else if (preset === 'back') this.targetYaw = Math.PI;
+    else if (preset === 'side') this.targetYaw = Math.PI * 0.5;
+    else if (preset === 'lobby') this.targetYaw = 0.08;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
     this.updateCameraFraming(width, height);
+  }
+
+  public setZoom(factor: number): void {
+    this.zoomFactor = Math.min(1.55, Math.max(0.62, factor));
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    this.updateCameraFraming(width, height);
+  }
+
+  public resetView(): void {
+    this.zoomFactor = 1.0;
+    this.setCameraPreset('lobby');
   }
 
   public addDragDelta(deltaX: number): void {
@@ -809,29 +520,18 @@ export class LobbySceneController {
 
   private updateCameraFraming(width: number, height: number): void {
     const aspect = width / height;
-    if (aspect < 0.85) {
-      this.camera.fov = 46;
-      if (this.isCustomizingFocus) {
-        this.targetCamPos.set(0, 1.15, 4.35);
-        this.targetLookAt.set(0, 0.45, 0);
-      } else {
-        this.targetCamPos.set(0, 1.18, 5.15);
-        this.targetLookAt.set(0, 0.42, 0);
-      }
-    } else if (aspect < 1.2) {
-      this.camera.fov = 43;
-      this.targetCamPos.set(0, 1.28, 4.35);
-      this.targetLookAt.set(0, 0.92, 0);
-    } else {
-      this.camera.fov = 40;
-      if (this.isCustomizingFocus) {
-        this.targetCamPos.set(0, 1.26, 3.6);
-        this.targetLookAt.set(0, 1.0, 0);
-      } else {
-        this.targetCamPos.set(0, 1.28, 3.95);
-        this.targetLookAt.set(0, 0.98, 0);
-      }
-    }
+    const baseZ = aspect < 0.85 ? 5.1 : aspect < 1.2 ? 4.3 : 3.9;
+    const z = (this.cameraPreset === 'closeup' ? 2.55 : baseZ) * this.zoomFactor;
+    const lookY =
+      this.cameraPreset === 'closeup'
+        ? 1.42
+        : aspect < 0.85
+          ? 0.45
+          : 0.96;
+    const camY = this.cameraPreset === 'closeup' ? 1.48 : aspect < 0.85 ? 1.22 : 1.28;
+    this.camera.fov = aspect < 0.85 ? 46 : 40;
+    this.targetCamPos.set(0, camY, z);
+    this.targetLookAt.set(0, lookY, 0);
     this.camera.updateProjectionMatrix();
   }
 
@@ -862,12 +562,11 @@ export class LobbySceneController {
 
     const tick = () => {
       if (this.disposed) return;
-
       const delta = Math.min(this.clock.getDelta(), 0.08);
       const elapsed = this.clock.getElapsedTime();
 
       if (this.autoRotate) {
-        this.targetYaw += delta * 0.34;
+        this.targetYaw += delta * 0.32;
       }
 
       this.currentYaw = THREE.MathUtils.damp(this.currentYaw, this.targetYaw, 9, delta);
@@ -887,24 +586,12 @@ export class LobbySceneController {
       this.currentLookAt.z = THREE.MathUtils.damp(this.currentLookAt.z, this.targetLookAt.z, 7, delta);
       this.camera.lookAt(this.currentLookAt);
 
-      if (this.activeMixer) {
-        this.activeMixer.update(delta);
-      } else if (this.activeModelRoot && !this.activeHasBakedIdle) {
-        // Gentle natural idle breathing/sway for GLB/VRM rigs without baked idle clips
-        this.activeModelRoot.position.y = Math.sin(elapsed * 2.1) * 0.014;
-        this.activeModelRoot.rotation.z = Math.sin(elapsed * 1.15) * 0.01;
+      if (this.activeRig) {
+        this.activeRig.update(delta, elapsed);
       }
 
-      if (this.activeRifleGroup && this.activeRifleGroup.visible) {
-        this.activeRifleGroup.position.y = 0.94 + Math.sin(elapsed * 2.2) * 0.028;
-      }
-
-      for (let i = 0; i < this.palmCanopies.length; i++) {
-        this.palmCanopies[i].rotation.z = Math.sin(elapsed * 0.9 + i) * 0.035;
-      }
-
-      if (this.particlesPoints) {
-        this.particlesPoints.rotation.y = elapsed * 0.025;
+      if (this.dustPoints) {
+        this.dustPoints.rotation.y = elapsed * 0.025;
       }
 
       this.renderer.render(this.scene, this.camera);
@@ -931,13 +618,14 @@ export class LobbySceneController {
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     window.clearTimeout(this.frameId);
-    this.clearActiveModel();
-
+    if (this.activeRig) {
+      this.activeRig.dispose();
+      this.activeRig = null;
+    }
     for (const geo of this.disposableGeometries) geo.dispose();
     for (const mat of this.disposableMaterials) mat.dispose();
     for (const tex of this.disposableTextures) tex.dispose();
     this.envRenderTarget?.dispose();
-
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

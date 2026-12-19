@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Backpack,
-  ChevronLeft,
-  ChevronRight,
   Crown,
-  DoorOpen,
-  Loader2,
-  Search,
-  Server,
+  Pause,
+  Play,
   ShoppingBag,
+  Sliders,
   Trophy,
+  User,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -26,8 +24,9 @@ import { SettingsModal } from './components/SettingsModal';
 import { StatsModal } from './components/StatsModal';
 import { StoreModal } from './components/StoreModal';
 import { TopPlayerBar } from './components/TopPlayerBar';
-import { CHARACTER_MAP } from './data/characters';
+import { CHARACTERS, CHARACTER_MAP } from './data/characters';
 import { TRANSLATIONS } from './data/i18n';
+import { MatchEngine, MatchHudSnapshot, MatchInputState } from './game/MatchEngine';
 import {
   buildWsUrl,
   closeLocalRoom,
@@ -36,22 +35,95 @@ import {
   fetchNetworkInfo,
   RoomSocketClient,
 } from './network/roomClient';
+import {
+  getActiveHudControls,
+  HudLayoutState,
+  loadHudLayoutState,
+  saveHudLayoutState,
+} from './storage/hudLayoutStore';
 import { usePlayerData } from './storage/playerDataStore';
+import { CameraPreset } from './three/LobbyScene';
 import {
   CharacterId,
   GameMode,
+  GlooWallSkinId,
   LobbyScreen,
   MapId,
+  MatchResultSummary,
   NetworkInfoResponse,
   RoomFullState,
+  RoomParticipant,
   RoomSummary,
+  VoiceMode,
 } from './types/lobby';
+import { HudEditorModal } from './ui/HudEditorModal';
+import { MatchHud } from './ui/MatchHud';
+import { MatchResultsModal } from './ui/MatchResultsModal';
+import { ProfileModal } from './ui/ProfileModal';
+import { RoomsGatewayPage } from './ui/RoomsGatewayPage';
+
+function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
+  const activeHumans = room.participants.filter((p) => p.team === 'alpha' || p.team === 'bravo');
+  if (!room.fillBots) return activeHumans;
+
+  const perTeam = Math.max(1, Math.floor(room.maxPlayers / 2));
+  const result: RoomParticipant[] = [...activeHumans];
+  const alphaCount = activeHumans.filter((p) => p.team === 'alpha').length;
+  const bravoCount = activeHumans.filter((p) => p.team === 'bravo').length;
+
+  let botIdx = 1;
+  const pickBotChar = (seed: number): CharacterId =>
+    CHARACTERS[seed % CHARACTERS.length].id;
+
+  for (let i = alphaCount; i < perTeam; i++) {
+    result.push({
+      playerId: `bot-alpha-${botIdx}`,
+      playerName: `BOT_A${botIdx}`,
+      characterId: pickBotChar(botIdx),
+      team: 'alpha',
+      slotIndex: i,
+      isHost: false,
+      isReady: true,
+      isBot: true,
+      joinedAt: Date.now() + botIdx,
+    });
+    botIdx += 1;
+  }
+
+  for (let i = bravoCount; i < perTeam; i++) {
+    result.push({
+      playerId: `bot-bravo-${botIdx}`,
+      playerName: `BOT_B${botIdx}`,
+      characterId: pickBotChar(botIdx + 2),
+      team: 'bravo',
+      slotIndex: i,
+      isHost: false,
+      isReady: true,
+      isBot: true,
+      joinedAt: Date.now() + botIdx,
+    });
+    botIdx += 1;
+  }
+
+  return result;
+}
 
 export default function App() {
   const { profile, settings, store } = usePlayerData();
   const [screen, setScreen] = useState<LobbyScreen>('main');
-  const [storeTab, setStoreTab] = useState<'outfits' | 'hair' | 'ledger'>('outfits');
+  const [previousScreen, setPreviousScreen] = useState<LobbyScreen>('main');
   const [resetSignal, setResetSignal] = useState(0);
+
+  // Lobby 3D camera controls (used during Customize mode)
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('lobby');
+  const [cameraZoom, setCameraZoom] = useState(1);
+
+  // HUD Layout persistent state
+  const [hudLayoutState, setHudLayoutState] = useState<HudLayoutState>(() => loadHudLayoutState());
+  const activeHudControls = useMemo(
+    () => getActiveHudControls(hudLayoutState),
+    [hudLayoutState],
+  );
 
   // Real local server network status
   const [networkInfo, setNetworkInfo] = useState<NetworkInfoResponse | null>(null);
@@ -64,6 +136,14 @@ export default function App() {
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [matchBanner, setMatchBanner] = useState<string>('');
 
+  // Active Match Engine state
+  const matchMountRef = useRef<HTMLDivElement | null>(null);
+  const matchEngineRef = useRef<MatchEngine | null>(null);
+  const [matchHud, setMatchHud] = useState<MatchHudSnapshot | null>(null);
+  const [matchPaused, setMatchPaused] = useState(false);
+  const [matchResult, setMatchResult] = useState<MatchResultSummary | null>(null);
+  const [activeMatchRoom, setActiveMatchRoom] = useState<RoomFullState | null>(null);
+
   // Room creation / auto-entry UI state
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [createError, setCreateError] = useState('');
@@ -72,6 +152,7 @@ export default function App() {
 
   const t = TRANSLATIONS[settings.language];
   const lang = settings.language;
+  const isAr = lang === 'ar';
   const activeCharacter = CHARACTER_MAP[profile.selectedCharacterId];
   const activeCustomization = profile.customizations[profile.selectedCharacterId];
 
@@ -79,560 +160,684 @@ export default function App() {
     setToast({ kind, text });
     window.setTimeout(() => {
       setToast((prev) => (prev?.text === text ? null : prev));
-    }, 3400);
+    }, 3200);
   }, []);
 
-  // Keep document lang/dir synced
+  const handleUpdateHudLayout = useCallback((next: HudLayoutState) => {
+    setHudLayoutState(next);
+    saveHudLayoutState(next);
+  }, []);
+
+  // Poll real local server network status (never starts a room server automatically)
+  const refreshNetwork = useCallback(async () => {
+    try {
+      const info = await fetchNetworkInfo();
+      setNetworkInfo(info);
+      setLanState('connected');
+    } catch {
+      setNetworkInfo(null);
+      setLanState('offline');
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshNetwork();
+    const timer = window.setInterval(() => {
+      void refreshNetwork();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [refreshNetwork]);
+
+  // Sync RTL/LTR & document language
   useEffect(() => {
     document.documentElement.lang = lang;
-    document.documentElement.dir = t.dir;
-  }, [lang, t.dir]);
+    document.documentElement.dir = isAr ? 'rtl' : 'ltr';
+  }, [lang, isAr]);
 
-  // Poll real /api/network-info for honest LAN status badge
-  useEffect(() => {
-    let mounted = true;
-    const poll = async () => {
-      try {
-        const info = await fetchNetworkInfo();
-        if (!mounted) return;
-        setNetworkInfo(info);
-        setLanState('connected');
-      } catch {
-        if (!mounted) return;
-        setLanState('offline');
-      }
-    };
-    void poll();
-    const id = window.setInterval(() => {
-      void poll();
-    }, 10000);
-    return () => {
-      mounted = false;
-      window.clearInterval(id);
-    };
+  const disconnectSocket = useCallback(() => {
+    socketRef.current?.disconnect();
+    socketRef.current = null;
+    setLatencyMs(null);
   }, []);
 
-  // Cleanup WebSocket on unmount
-  useEffect(() => {
-    return () => {
-      socketRef.current?.disconnect();
-    };
+  // Dispose match engine safely
+  const stopMatchEngine = useCallback(() => {
+    if (matchEngineRef.current) {
+      matchEngineRef.current.dispose();
+      matchEngineRef.current = null;
+    }
+    setMatchHud(null);
+    setMatchPaused(false);
   }, []);
 
-  const connectToRoomSocket = useCallback(
-    async (params: {
-      room: RoomSummary;
-      role: 'player' | 'spectator';
-      password?: string;
-      token?: string;
-      manualHost?: string;
-      manualPort?: number;
-      isCreator?: boolean;
-    }) => {
-      if (!socketRef.current) {
-        socketRef.current = new RoomSocketClient();
-      }
-      const wsUrl = buildWsUrl(params.room.wsPath || '/ws/rooms', params.manualHost, params.manualPort);
-      setMatchBanner('');
-      setLatencyMs(null);
+  // Mount real 3D MatchEngine when entering 'match' screen
+  useEffect(() => {
+    if (screen !== 'match' || !activeMatchRoom || !matchMountRef.current) return;
 
-      await socketRef.current.connect({
+    const mountEl = matchMountRef.current;
+    const participants = buildMatchParticipants(activeMatchRoom);
+    const localCustom = profile.customizations[profile.selectedCharacterId];
+
+    const engine = new MatchEngine(mountEl, {
+      roomName: activeMatchRoom.name,
+      mapId: activeMatchRoom.mapId,
+      mode: activeMatchRoom.mode,
+      roundsToWin: activeMatchRoom.roundsToWin || 3,
+      participants,
+      localPlayerId: profile.playerId,
+      localCustomization: localCustom,
+      settings,
+      isLocalPractice: activeMatchRoom.participants.length <= 1,
+      onHudUpdate: (snap) => setMatchHud(snap),
+      onMatchEnd: (summary) => {
+        store.recordMatchResult(summary);
+        setMatchResult(summary);
+        if (hostToken && socketRef.current) {
+          socketRef.current.send({ type: 'match_end', hostToken });
+        }
+        stopMatchEngine();
+        setScreen('match_results');
+      },
+      onSendTransform: (state) => {
+        socketRef.current?.send({
+          type: 'player_transform',
+          ...state,
+        });
+      },
+    });
+    matchEngineRef.current = engine;
+
+    const onResize = () => {
+      if (!matchMountRef.current || !matchEngineRef.current) return;
+      matchEngineRef.current.updateSize(
+        matchMountRef.current.clientWidth,
+        matchMountRef.current.clientHeight,
+      );
+    };
+    window.addEventListener('resize', onResize);
+
+    // Keyboard controls for desktop testing
+    const keys = new Set<string>();
+    const syncKeys = () => {
+      const mx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) -
+        (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+      const my = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) -
+        (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+      engine.setInputState({
+        moveX: mx,
+        moveY: my,
+        isCrouching: keys.has('KeyC'),
+      });
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        setMatchPaused((p) => {
+          const next = !p;
+          engine.setPaused(next);
+          return next;
+        });
+        return;
+      }
+      keys.add(e.code);
+      if (e.code === 'Space') engine.setInputState({ jumpQueued: true });
+      if (e.code === 'KeyR') engine.setInputState({ reloadQueued: true });
+      if (e.code === 'KeyG') engine.setInputState({ glooQueued: true });
+      if (e.code === 'KeyE') engine.setInputState({ lootQueued: true });
+      if (e.code === 'KeyQ') engine.setInputState({ switchWeaponQueued: true });
+      syncKeys();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keys.delete(e.code);
+      syncKeys();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      stopMatchEngine();
+    };
+    // Intentionally tied to entering a match session
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, activeMatchRoom]);
+
+  // Connect WebSocket client to a real server room
+  const connectToRoom = useCallback(
+    async (
+      room: RoomSummary,
+      role: 'player' | 'spectator',
+      options?: { password?: string; hostToken?: string; manualHost?: string; manualPort?: number },
+    ) => {
+      disconnectSocket();
+      const client = new RoomSocketClient();
+      socketRef.current = client;
+
+      const wsUrl = buildWsUrl(room.wsPath, options?.manualHost, options?.manualPort);
+      await client.connect({
         wsUrl,
-        roomId: params.room.id,
+        roomId: room.id,
         playerId: profile.playerId,
         playerName: profile.playerName,
         characterId: profile.selectedCharacterId,
-        role: params.role,
-        password: params.password,
-        hostToken: params.token,
+        role,
+        password: options?.password,
+        hostToken: options?.hostToken,
         callbacks: {
-          onState: (nextRoom) => {
-            setActiveRoom(nextRoom);
-            if (nextRoom.status === 'in_match') {
-              setMatchBanner(t.matchReadyNotice);
+          onState: (roomState) => {
+            setActiveRoom(roomState);
+            if (roomState.status === 'in_match') {
+              setActiveMatchRoom((prev) => prev ?? roomState);
+              setScreen((curr) => (curr === 'room_lobby' ? 'match' : curr));
+              setMatchBanner(
+                isAr ? 'بدأت المباراة الآن!' : 'Match started!',
+              );
+            } else {
+              setMatchBanner('');
             }
           },
-          onError: (msg) => {
-            showToast('error', msg);
+          onError: (message) => {
+            showToast('error', message);
           },
           onClosed: () => {
-            socketRef.current?.disconnect();
+            stopMatchEngine();
             setActiveRoom(null);
+            setActiveMatchRoom(null);
             setHostToken('');
-            setScreen('main');
-            showToast('info', t.roomClosedNotice);
+            disconnectSocket();
+            setScreen('rooms_gateway');
+            showToast('info', isAr ? 'تم إغلاق الغرفة من المضيف.' : 'Room closed by host.');
           },
           onKicked: () => {
-            socketRef.current?.disconnect();
+            stopMatchEngine();
             setActiveRoom(null);
+            setActiveMatchRoom(null);
             setHostToken('');
-            setScreen('main');
-            showToast('error', t.kickedNotice);
+            disconnectSocket();
+            setScreen('rooms_gateway');
+            showToast('error', isAr ? 'تم طردك من الغرفة.' : 'You were kicked from the room.');
           },
           onDisconnect: () => {
-            setActiveRoom((prev) => {
-              if (prev) {
-                setScreen('main');
-                showToast('info', t.disconnectedNotice);
-              }
-              return null;
-            });
-            setHostToken('');
+            setLatencyMs(null);
           },
           onLatency: (ms) => setLatencyMs(ms),
+          onRemoteTransform: (packet) => {
+            matchEngineRef.current?.applyRemotePlayerState(packet.playerId, packet);
+          },
         },
       });
-
-      if (params.isCreator) {
-        store.recordRoomCreated();
-      } else {
-        store.recordRoomJoined();
-      }
-      setHostToken(params.token ?? '');
       setScreen('room_lobby');
     },
-    [profile.playerId, profile.playerName, profile.selectedCharacterId, showToast, store, t],
+    [disconnectSocket, profile.playerId, profile.playerName, profile.selectedCharacterId, showToast, stopMatchEngine, isAr],
   );
 
-  // Real Create Room handler
-  const handleCreateRoom = useCallback(
-    async (payload: { name: string; password: string; mode: GameMode; mapId: MapId }) => {
-      if (creatingRoom) return;
-      setCreatingRoom(true);
-      setCreateError('');
-      try {
-        const { room, hostToken: newHostToken } = await createLocalRoom({
-          name: payload.name,
-          hostPlayerId: profile.playerId,
-          hostName: profile.playerName,
-          mapId: payload.mapId,
-          mode: payload.mode,
-          password: payload.password || undefined,
-        });
+  // Action: Create Room (starts server ONLY on confirmation inside modal)
+  const handleCreateRoom = async (payload: {
+    name: string;
+    password: string;
+    mode: GameMode;
+    mapId: MapId;
+    roundsToWin: number;
+    fillBots: boolean;
+    allowSpectators: boolean;
+    voiceMode: VoiceMode;
+  }) => {
+    setCreatingRoom(true);
+    setCreateError('');
+    try {
+      store.updateSettings({ voiceMode: payload.voiceMode });
+      const created = await createLocalRoom({
+        name: payload.name,
+        hostPlayerId: profile.playerId,
+        hostName: profile.playerName,
+        mapId: payload.mapId,
+        mode: payload.mode,
+        password: payload.password,
+        roundsToWin: payload.roundsToWin,
+        fillBots: payload.fillBots,
+        allowSpectators: payload.allowSpectators,
+      });
+      setHostToken(created.hostToken);
+      store.recordRoomCreated();
+      await connectToRoom(created.room, 'player', { hostToken: created.hostToken });
+      playUiTone('confirm', settings.sfxEnabled);
+    } catch (err) {
+      setCreateError(
+        err instanceof Error
+          ? err.message
+          : isAr ? 'تعذر إنشاء الغرفة.' : 'Failed to create room.',
+      );
+    } finally {
+      setCreatingRoom(false);
+    }
+  };
 
-        await connectToRoomSocket({
-          room,
-          role: 'player',
-          password: payload.password || undefined,
-          token: newHostToken,
-          isCreator: true,
-        });
-        playUiTone('confirm', settings.sfxEnabled);
-      } catch (err) {
-        setCreateError(err instanceof Error ? err.message : t.autoFailed);
-      } finally {
-        setCreatingRoom(false);
-      }
-    },
-    [connectToRoomSocket, creatingRoom, profile.playerId, profile.playerName, settings.sfxEnabled, t.autoFailed],
-  );
-
-  // Real Smart Auto-Entry ("دخول روم")
-  const handleQuickEnterRoom = useCallback(async () => {
-    if (autoStatus !== null) return;
-    playUiTone('confirm', settings.sfxEnabled);
-    setAutoStatus(t.autoScanning);
+  // Action: Auto Enter Room
+  const handleAutoEnter = async () => {
+    if (autoStatus) return;
+    playUiTone('select', settings.sfxEnabled);
+    setAutoStatus(isAr ? 'جاري البحث عن غرف متاحة...' : 'Scanning LAN rooms...');
     try {
       const rooms = await discoverRooms();
       const openRoom = rooms.find(
         (r) => !r.hasPassword && r.status === 'lobby' && r.availableSlots > 0,
       );
-
       if (openRoom) {
-        setAutoStatus(t.autoJoining);
-        await connectToRoomSocket({ room: openRoom, role: 'player' });
+        setAutoStatus(
+          isAr ? `تم العثور على غرفة: ${openRoom.name}` : `Joining ${openRoom.name}...`,
+        );
+        await connectToRoom(openRoom, 'player');
+        store.recordRoomJoined();
         setAutoStatus(null);
-      } else {
-        setAutoStatus(t.autoCreating);
-        window.setTimeout(() => {
-          setAutoStatus(null);
-          setCreateError('');
-          setScreen('create_room');
-        }, 480);
+        return;
       }
+      setAutoStatus(null);
+      setCreateError('');
+      setScreen('create_room');
+      showToast(
+        'info',
+        isAr
+          ? 'لم يتم العثور على غرفة مفتوحة، يمكنك إنشاء غرفة جديدة الآن.'
+          : 'No open room found — create one now.',
+      );
     } catch {
       setAutoStatus(null);
-      showToast('error', t.autoFailed);
+      setScreen('join_rooms');
+      showToast(
+        'error',
+        isAr
+          ? 'تعذر الاتصال بالسيرفر المحلي. يمكنك المحاولة يدوياً.'
+          : 'Local server unreachable. Try manual IP connect.',
+      );
     }
-  }, [autoStatus, connectToRoomSocket, settings.sfxEnabled, showToast, t]);
+  };
 
-  const handleJoinSelectedRoom = useCallback(
-    async (
-      room: RoomSummary,
-      role: 'player' | 'spectator',
-      password?: string,
-      manualHost?: string,
-      manualPort?: number,
-    ) => {
-      await connectToRoomSocket({
-        room,
-        role,
-        password,
-        manualHost,
-        manualPort,
-      });
-      playUiTone('confirm', settings.sfxEnabled);
-    },
-    [connectToRoomSocket, settings.sfxEnabled],
-  );
+  const handleJoinRoom = async (
+    room: RoomSummary,
+    role: 'player' | 'spectator',
+    password?: string,
+    manualHost?: string,
+    manualPort?: number,
+  ) => {
+    await connectToRoom(room, role, { password, manualHost, manualPort });
+    store.recordRoomJoined();
+  };
 
-  const handleLeaveRoom = useCallback(() => {
+  const handleLeaveRoom = () => {
     socketRef.current?.send({ type: 'leave_room' });
-    socketRef.current?.disconnect();
+    disconnectSocket();
+    stopMatchEngine();
     setActiveRoom(null);
+    setActiveMatchRoom(null);
     setHostToken('');
     setMatchBanner('');
-    setScreen('main');
-  }, []);
+    setScreen('rooms_gateway');
+  };
 
-  const handleCloseRoom = useCallback(async () => {
-    const roomId = activeRoom?.id;
-    const token = hostToken;
-    socketRef.current?.send({ type: 'close_room', hostToken: token });
-    socketRef.current?.disconnect();
-    setActiveRoom(null);
-    setHostToken('');
-    setMatchBanner('');
-    setScreen('main');
-    if (roomId && token) {
-      await closeLocalRoom(roomId, token).catch(() => {});
+  const handleCloseRoom = async () => {
+    if (activeRoom && hostToken) {
+      socketRef.current?.send({ type: 'close_room', hostToken });
+      await closeLocalRoom(activeRoom.id, hostToken).catch(() => {});
     }
-  }, [activeRoom?.id, hostToken]);
-
-  const handleSelectCharacter = useCallback(
-    (id: CharacterId) => {
-      playUiTone('select', settings.sfxEnabled);
-      store.selectCharacter(id);
-    },
-    [settings.sfxEnabled, store],
-  );
-
-  const openStore = useCallback(
-    (tab: 'outfits' | 'hair' | 'ledger' = 'outfits') => {
-      playUiTone('open', settings.sfxEnabled);
-      setStoreTab(tab);
-      setScreen('store');
-    },
-    [settings.sfxEnabled],
-  );
+    disconnectSocket();
+    stopMatchEngine();
+    setActiveRoom(null);
+    setActiveMatchRoom(null);
+    setHostToken('');
+    setMatchBanner('');
+    setScreen('rooms_gateway');
+  };
 
   const isHost = Boolean(activeRoom && activeRoom.hostPlayerId === profile.playerId && hostToken);
-  const ChevronIcon = lang === 'ar' ? ChevronLeft : ChevronRight;
   const defaultRoomName = useMemo(
-    () => (lang === 'ar' ? `غرفة ${profile.playerName}` : `${profile.playerName}'s Room`),
-    [lang, profile.playerName],
+    () => (isAr ? `غرفة ${profile.playerName}` : `${profile.playerName}'s Room`),
+    [isAr, profile.playerName],
   );
 
+  const handleMatchInput = useCallback((patch: Partial<MatchInputState>) => {
+    matchEngineRef.current?.setInputState(patch);
+  }, []);
+
+  const handleLookDelta = useCallback((dx: number, dy: number) => {
+    matchEngineRef.current?.addLookDelta(dx, dy);
+  }, []);
+
+  const handleOpenCustomize = () => {
+    playUiTone('open', settings.sfxEnabled);
+    setCameraPreset('front');
+    setCameraZoom(1);
+    setScreen('customize');
+  };
+
+  const handleCloseCustomize = () => {
+    setCameraPreset('lobby');
+    setCameraZoom(1);
+    setScreen('main');
+  };
+
+  const handleOpenHudEditor = (from: LobbyScreen) => {
+    setPreviousScreen(from);
+    setScreen('hud_editor');
+  };
+
   return (
-    <div className="relative w-full h-screen overflow-hidden bg-[#0a0720] text-white select-none">
-      {/* Persistent Live 3D GLB/VRM Viewport */}
-      <LobbyViewport
-        character={activeCharacter}
-        customization={activeCustomization}
-        graphicsTier={settings.graphicsTier}
-        autoRotate={settings.autoRotateCharacter}
-        customizeFocus={screen === 'customize'}
-        resetSignal={resetSignal}
-        loadingLabel={t.loadingModel}
-        modelErrorTitle={t.modelErrorTitle}
-        retryLabel={t.modelErrorRetry}
-        fallbackTitle={t.webglFallbackTitle}
-        fallbackDesc={t.webglFallbackDesc}
-      />
+    <div
+      className="relative w-screen h-[100dvh] overflow-hidden bg-[#050506] text-white select-none"
+      dir={isAr ? 'rtl' : 'ltr'}
+    >
+      {/* 3D Lobby Showroom (unmounted during active 3D match to protect mobile GPU memory) */}
+      {screen !== 'match' && (
+        <LobbyViewport
+          character={activeCharacter}
+          customization={activeCustomization}
+          graphicsTier={settings.graphicsTier}
+          shadowsEnabled={settings.shadowsEnabled}
+          autoRotate={settings.autoRotateCharacter && screen === 'main'}
+          cameraPreset={screen === 'customize' ? cameraPreset : 'lobby'}
+          zoom={screen === 'customize' ? cameraZoom : 1}
+          resetSignal={resetSignal}
+          loadingLabel={isAr ? 'جاري تحميل الشخصية...' : 'Loading character...'}
+          modelErrorTitle={t.modelErrorTitle}
+          retryLabel={t.retry}
+          fallbackTitle={t.webglFallbackTitle}
+          fallbackDesc={t.webglFallbackDesc}
+        />
+      )}
 
-      {/* Subtle cinematic vignette matching dark purple/blue reference */}
-      <div
-        className="fixed inset-0 z-[1] pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(circle at 50% 48%, rgba(0,0,0,0) 38%, rgba(10,6,30,0.52) 100%)',
-        }}
-      />
+      {/* Subtle Bottom Vignette so the 3D showroom remains sharp & uncluttered */}
+      {screen !== 'match' && (
+        <div
+          className="pointer-events-none fixed inset-x-0 bottom-0 h-44 z-[5]"
+          style={{
+            background:
+              'linear-gradient(to top, rgba(5,5,6,0.92) 0%, rgba(5,5,6,0.35) 55%, rgba(5,5,6,0) 100%)',
+          }}
+        />
+      )}
 
-      {/* Main Lobby HUD */}
-      {screen !== 'join_rooms' && screen !== 'room_lobby' && (
-        <>
-          <TopPlayerBar
-            profile={profile}
-            t={t}
-            onOpenProfile={() => {
-              playUiTone('open', settings.sfxEnabled);
-              setScreen('customize');
-            }}
-            onOpenStats={() => {
-              playUiTone('open', settings.sfxEnabled);
-              setScreen('stats');
-            }}
-            onOpenStore={openStore}
-            onOpenSettings={() => {
-              playUiTone('open', settings.sfxEnabled);
-              setScreen('settings');
-            }}
-            onResetView={() => {
-              playUiTone('select', settings.sfxEnabled);
-              setResetSignal((n) => n + 1);
-            }}
-          />
-
-          {/* Left Column: Sidebar (Store, Inventory, Stats) + Character Selector (all 8 real GLB/VRM) */}
-          <div
-            className="fixed start-2.5 sm:start-4 top-16 sm:top-[4.4rem] z-10 flex items-start gap-2 sm:gap-3 pointer-events-none"
-            dir="ltr"
-          >
-            {/* Vertical Side Menu Buttons */}
-            <nav className="flex flex-col gap-2 pointer-events-auto" aria-label="Main sections">
-              <button
-                type="button"
-                onClick={() => openStore('outfits')}
-                className="w-[62px] sm:w-[70px] py-2 rounded-2xl bg-gradient-to-b from-[#2f1d69]/90 to-[#181040]/90 border border-violet-400/45 hover:border-amber-300/70 backdrop-blur-md shadow-[0_8px_22px_rgba(0,0,0,0.45)] flex flex-col items-center gap-1 transition cursor-pointer"
-              >
-                <ShoppingBag className="w-5 h-5 text-amber-300" />
-                <span className="text-[10px] font-bold text-slate-100 leading-none">{t.storeBtn}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
+      {/* Main Lobby Overlay */}
+      {screen === 'main' && (
+        <div className="relative z-10 flex flex-col justify-between h-full p-3 sm:p-5 pointer-events-none">
+          {/* Top Bar */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col gap-2 pointer-events-auto">
+              <TopPlayerBar
+                profile={profile}
+                levelPrefix="Lv."
+                profileLabel={isAr ? 'الملف الشخصي' : 'Profile'}
+                settingsLabel={isAr ? 'الإعدادات' : 'Settings'}
+                resetViewLabel={isAr ? 'إعادة ضبط الكاميرا' : 'Reset Camera'}
+                onOpenProfile={() => {
                   playUiTone('open', settings.sfxEnabled);
-                  setScreen('inventory');
+                  setScreen('profile');
                 }}
-                className="w-[62px] sm:w-[70px] py-2 rounded-2xl bg-gradient-to-b from-[#2f1d69]/90 to-[#181040]/90 border border-violet-400/45 hover:border-sky-300/70 backdrop-blur-md shadow-[0_8px_22px_rgba(0,0,0,0.45)] flex flex-col items-center gap-1 transition cursor-pointer"
-              >
-                <Backpack className="w-5 h-5 text-sky-300" />
-                <span className="text-[10px] font-bold text-slate-100 leading-none">
-                  {t.inventoryBtn}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
+                onOpenSettings={() => {
                   playUiTone('open', settings.sfxEnabled);
-                  setScreen('stats');
+                  setScreen('settings');
                 }}
-                className="w-[62px] sm:w-[70px] py-2 rounded-2xl bg-gradient-to-b from-[#2f1d69]/90 to-[#181040]/90 border border-violet-400/45 hover:border-emerald-300/70 backdrop-blur-md shadow-[0_8px_22px_rgba(0,0,0,0.45)] flex flex-col items-center gap-1 transition cursor-pointer"
-              >
-                <Trophy className="w-5 h-5 text-emerald-300" />
-                <span className="text-[10px] font-bold text-slate-100 leading-none">{t.statsBtn}</span>
-              </button>
-            </nav>
-
-            {/* 8-Character Selector Panel (hidden on very tiny portrait widths while customizing) */}
-            <div className="hidden sm:block pointer-events-auto" dir={t.dir}>
-              <CharacterSelectorPanel
-                selectedId={profile.selectedCharacterId}
-                lang={lang}
-                t={t}
-                onSelect={handleSelectCharacter}
-                onOpenCustomize={() => {
-                  playUiTone('open', settings.sfxEnabled);
-                  setScreen('customize');
+                onResetView={() => {
+                  playUiTone('select', settings.sfxEnabled);
+                  setResetSignal((n) => n + 1);
                 }}
               />
             </div>
-          </div>
 
-          {/* Right Column: ROOM GAMES Billboard Emblem + 3 Real Action Buttons */}
-          <div
-            className="fixed end-2.5 sm:end-5 top-16 sm:top-[4.4rem] bottom-16 sm:bottom-5 z-10 flex flex-col items-end justify-between gap-3 pointer-events-none"
-            dir="ltr"
-          >
-            {/* Billboard Logo */}
-            <div className="hidden md:flex flex-col items-center rounded-2xl bg-gradient-to-br from-[#2a135d]/75 via-[#181043]/65 to-[#0c1a42]/70 border border-violet-300/35 px-5 py-3 backdrop-blur-md shadow-[0_14px_38px_rgba(0,0,0,0.45)]">
+            <div className="hidden sm:flex flex-col items-end gap-2">
               <RoomGamesLogo />
             </div>
+          </div>
 
-            {/* 3 Primary Room Buttons */}
-            <div className="w-[218px] sm:w-[258px] flex flex-col gap-2.5 pointer-events-auto mt-auto" dir={t.dir}>
-              {/* 1. Create Room (Purple) */}
-              <button
-                type="button"
-                onClick={() => {
-                  playUiTone('open', settings.sfxEnabled);
-                  setCreateError('');
-                  setScreen('create_room');
+          {/* Center Side Rails (Leaves the center 3D character unobstructed!) */}
+          <div className="flex-1 flex items-center justify-between gap-3 my-2 min-h-0">
+            {/* Start Side: Compact 8-Character Selector */}
+            <div className="pointer-events-auto">
+              <CharacterSelectorPanel
+                selectedId={profile.selectedCharacterId}
+                lang={lang}
+                title={isAr ? 'اختر شخصيتك' : 'Select Hero'}
+                editLabel={isAr ? 'تعديل' : 'Customize'}
+                onSelect={(id) => {
+                  playUiTone('select', settings.sfxEnabled);
+                  store.selectCharacter(id);
                 }}
-                className="group w-full min-h-[58px] sm:min-h-[64px] rounded-2xl px-3.5 py-2.5 bg-gradient-to-r from-[#6d28d9] via-[#7c3aed] to-[#4f46e5] hover:brightness-110 active:scale-[0.985] border border-violet-300/60 shadow-[0_10px_28px_rgba(124,58,237,0.48)] flex items-center justify-between gap-2.5 transition cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                    <Server className="w-5 h-5 text-white" />
-                  </span>
-                  <div className="text-start min-w-0">
-                    <div className="text-sm sm:text-base font-extrabold text-white leading-tight truncate">
-                      {t.createRoomTitle}
-                    </div>
-                    <div className="text-[10px] sm:text-[11px] text-violet-100/90 truncate">
-                      {t.createRoomSub}
-                    </div>
-                  </div>
-                </div>
-                <ChevronIcon className="w-4 h-4 text-white/85 shrink-0" />
-              </button>
+                onOpenCustomize={handleOpenCustomize}
+              />
+            </div>
 
-              {/* 2. Enter Room / Auto Smart Flow (Blue) */}
-              <button
-                type="button"
-                onClick={() => void handleQuickEnterRoom()}
-                disabled={autoStatus !== null}
-                className="group w-full min-h-[58px] sm:min-h-[64px] rounded-2xl px-3.5 py-2.5 bg-gradient-to-r from-[#0284c7] via-[#2563eb] to-[#1d4ed8] hover:brightness-110 active:scale-[0.985] border border-sky-300/60 shadow-[0_10px_28px_rgba(37,99,235,0.48)] flex items-center justify-between gap-2.5 transition cursor-pointer disabled:opacity-75"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                    {autoStatus ? (
-                      <Loader2 className="w-5 h-5 text-white animate-spin" />
-                    ) : (
-                      <DoorOpen className="w-5 h-5 text-white" />
-                    )}
-                  </span>
-                  <div className="text-start min-w-0">
-                    <div className="text-sm sm:text-base font-extrabold text-white leading-tight truncate">
-                      {t.enterRoomTitle}
-                    </div>
-                    <div className="text-[10px] sm:text-[11px] text-sky-100/90 truncate">
-                      {t.enterRoomSub}
-                    </div>
-                  </div>
-                </div>
-                <ChevronIcon className="w-4 h-4 text-white/85 shrink-0" />
-              </button>
-
-              {/* 3. Join Room Browser (Green) */}
-              <button
-                type="button"
-                onClick={() => {
-                  playUiTone('open', settings.sfxEnabled);
-                  setScreen('join_rooms');
-                }}
-                className="group w-full min-h-[58px] sm:min-h-[64px] rounded-2xl px-3.5 py-2.5 bg-gradient-to-r from-[#16a34a] via-[#10b981] to-[#059669] hover:brightness-110 active:scale-[0.985] border border-emerald-300/60 shadow-[0_10px_28px_rgba(16,185,129,0.44)] flex items-center justify-between gap-2.5 transition cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                    <Search className="w-5 h-5 text-white" />
-                  </span>
-                  <div className="text-start min-w-0">
-                    <div className="text-sm sm:text-base font-extrabold text-white leading-tight truncate">
-                      {t.joinRoomTitle}
-                    </div>
-                    <div className="text-[10px] sm:text-[11px] text-emerald-100/90 truncate">
-                      {t.joinRoomSub}
-                    </div>
-                  </div>
-                </div>
-                <ChevronIcon className="w-4 h-4 text-white/85 shrink-0" />
-              </button>
+            {/* End Side: Vertical Action Rail */}
+            <div className="flex flex-col gap-2 pointer-events-auto">
+              {[
+                {
+                  id: 'inventory' as const,
+                  label: isAr ? 'المخزون' : 'Inventory',
+                  icon: <Backpack className="w-4 h-4 text-[#d4af37]" />,
+                },
+                {
+                  id: 'stats' as const,
+                  label: isAr ? 'الإحصائيات' : 'Stats',
+                  icon: <Trophy className="w-4 h-4 text-[#d4af37]" />,
+                },
+                {
+                  id: 'profile' as const,
+                  label: isAr ? 'الملف' : 'Profile',
+                  icon: <User className="w-4 h-4 text-[#d4af37]" />,
+                },
+                {
+                  id: 'store' as const,
+                  label: isAr ? 'المتجر' : 'Store',
+                  icon: <ShoppingBag className="w-4 h-4 text-[#d4af37]" />,
+                },
+              ].map((btn) => (
+                <button
+                  key={btn.id}
+                  type="button"
+                  onClick={() => {
+                    playUiTone('open', settings.sfxEnabled);
+                    setScreen(btn.id);
+                  }}
+                  className="rg-panel h-11 px-3 rounded-xl flex items-center gap-2 text-xs font-extrabold text-white hover:border-[#d4af37] transition cursor-pointer"
+                >
+                  {btn.icon}
+                  <span className="hidden sm:inline">{btn.label}</span>
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Mobile compact Character Selector trigger */}
-          <div className="fixed start-2.5 bottom-20 z-10 sm:hidden" dir={t.dir}>
-            <button
-              type="button"
-              onClick={() => setScreen('inventory')}
-              className="rounded-xl bg-[#1a1244]/90 border border-violet-400/45 px-3 py-2 text-xs font-bold text-white backdrop-blur-md"
-            >
-              {t.chooseCharacter} (8)
-            </button>
-          </div>
-
-          {/* Bottom-Left: Real LAN Status + Designer Credit with Gold Crown */}
-          <div
-            className="fixed start-2.5 sm:start-4 bottom-[max(0.65rem,env(safe-area-inset-bottom))] z-10 flex flex-col gap-1.5 pointer-events-none"
-            dir="ltr"
-          >
-            <div className="inline-flex items-center gap-2 rounded-xl bg-[#140e35]/88 border border-violet-400/40 px-3 py-1.5 backdrop-blur-md w-fit">
-              {lanState === 'connected' ? (
-                <Wifi className="w-4 h-4 text-emerald-400 shrink-0" />
-              ) : lanState === 'offline' ? (
-                <WifiOff className="w-4 h-4 text-rose-400 shrink-0" />
-              ) : (
-                <Loader2 className="w-4 h-4 text-amber-300 animate-spin shrink-0" />
-              )}
-              <span
-                className={`text-[11px] font-bold ${
-                  lanState === 'connected'
-                    ? 'text-emerald-200'
-                    : lanState === 'offline'
-                      ? 'text-rose-200'
-                      : 'text-amber-200'
-                }`}
-              >
-                {lanState === 'connected'
-                  ? t.lanConnected
-                  : lanState === 'offline'
-                    ? t.lanOffline
-                    : t.lanChecking}
-              </span>
-              {networkInfo && lanState === 'connected' && (
-                <span className="hidden sm:inline text-[10px] font-mono text-slate-300">
-                  · {networkInfo.activeRoomCount}
-                </span>
-              )}
-            </div>
-
-            <div className="inline-flex items-center gap-2.5 rounded-xl bg-gradient-to-r from-[#231454]/92 to-[#130e31]/86 border border-amber-400/35 px-3 py-1.5 backdrop-blur-md shadow-lg w-fit">
-              <Crown className="w-5 h-5 text-amber-400 fill-amber-400/90 drop-shadow-[0_0_8px_rgba(251,191,36,0.55)] shrink-0" />
+          {/* Bottom Dock: Developer Credit + LAN Status + Primary CTA "بدء روم" */}
+          <div className="flex flex-wrap items-end justify-between gap-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            {/* Footer Credit strictly محمد عاصم / Mohammed Asim */}
+            <div className="rg-panel rounded-xl px-3 py-2 flex items-center gap-2.5 pointer-events-auto">
+              <Crown className="w-4 h-4 text-[#d4af37] fill-[#d4af37] shrink-0" />
               <div className="leading-tight">
-                <div className="text-[9px] text-slate-300 font-semibold">{t.designedBy}</div>
-                <div className="text-xs font-extrabold text-white tracking-wide">
-                  {t.designerName}
+                <div className="text-[10px] text-[#949494] font-semibold">
+                  {isAr ? 'تطوير' : 'Developed by'}
+                </div>
+                <div className="text-xs font-extrabold text-white">
+                  {isAr ? 'محمد عاصم' : 'Mohammed Asim'}
                 </div>
               </div>
             </div>
-          </div>
-        </>
-      )}
 
-      {/* Auto-Entry Status Overlay */}
-      {autoStatus && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="rounded-2xl bg-[#150f36] border border-sky-400/50 px-5 py-4 flex items-center gap-3 shadow-2xl">
-            <Loader2 className="w-5 h-5 text-sky-300 animate-spin shrink-0" />
-            <div>
-              <div className="text-xs font-extrabold text-white">{t.autoEnteringTitle}</div>
-              <div className="text-[11px] text-sky-200 mt-0.5">{autoStatus}</div>
+            {/* Center/End CTA */}
+            <div className="flex items-center gap-2.5 pointer-events-auto">
+              <div className="rg-panel rounded-xl px-3 py-2 hidden md:flex items-center gap-2 text-[11px] font-bold">
+                {lanState === 'connected' ? (
+                  <Wifi className="w-4 h-4 text-[#d4af37]" />
+                ) : (
+                  <WifiOff className="w-4 h-4 text-[#949494]" />
+                )}
+                <span className="text-white">
+                  {lanState === 'connected'
+                    ? networkInfo?.primaryIp ?? 'LAN Ready'
+                    : isAr
+                      ? 'وضع غير متصل'
+                      : 'Offline'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleOpenCustomize}
+                className="rg-btn-dark h-12 px-4 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sliders className="w-4 h-4 text-[#d4af37]" />
+                <span className="hidden sm:inline">{isAr ? 'تعديل الشخصية' : 'Customize'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playUiTone('confirm', settings.sfxEnabled);
+                  setScreen('rooms_gateway');
+                }}
+                className="rg-btn-gold rg-gold-glow h-12 sm:h-14 px-6 sm:px-9 rounded-2xl text-sm sm:text-base font-extrabold flex items-center gap-2 cursor-pointer"
+              >
+                <Play className="w-5 h-5 fill-current" />
+                <span>{isAr ? 'بدء روم' : 'Start Room'}</span>
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modals & Sub-Screens */}
+      {/* Active 3D Match Viewport */}
+      {screen === 'match' && (
+        <div className="fixed inset-0 z-30 bg-[#050506]">
+          <div ref={matchMountRef} className="w-full h-full" />
+
+          {matchHud && (
+            <MatchHud
+              hud={matchHud}
+              layout={activeHudControls}
+              lang={lang}
+              voiceMode={settings.voiceMode}
+              onInput={handleMatchInput}
+              onLookDelta={handleLookDelta}
+              onPause={() => {
+                setMatchPaused(true);
+                matchEngineRef.current?.setPaused(true);
+              }}
+              onCycleSpectator={() => matchEngineRef.current?.cycleSpectatorTarget()}
+            />
+          )}
+
+          {/* Pause Menu Overlay */}
+          {matchPaused && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+              <div className="rg-panel w-full max-w-xs rounded-2xl p-5 space-y-3 text-center">
+                <div className="w-11 h-11 rounded-xl bg-[#141418] border border-[#d4af37] mx-auto flex items-center justify-center">
+                  <Pause className="w-5 h-5 text-[#d4af37]" />
+                </div>
+                <h2 className="text-lg font-extrabold text-white">
+                  {isAr ? 'إيقاف مؤقت' : 'Paused'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMatchPaused(false);
+                    matchEngineRef.current?.setPaused(false);
+                  }}
+                  className="rg-btn-gold w-full h-10 rounded-xl text-xs font-extrabold cursor-pointer"
+                >
+                  {isAr ? 'استئناف اللعب' : 'Resume Match'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenHudEditor('match')}
+                  className="rg-btn-dark w-full h-10 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  {isAr ? 'تعديل أماكن الأزرار (HUD)' : 'Edit HUD Layout'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopMatchEngine();
+                    if (activeRoom) {
+                      if (hostToken) {
+                        socketRef.current?.send({ type: 'return_to_lobby', hostToken });
+                      }
+                      setActiveMatchRoom(null);
+                      setScreen('room_lobby');
+                    } else {
+                      setScreen('main');
+                    }
+                  }}
+                  className="rg-btn-dark w-full h-10 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  {isAr ? 'العودة إلى اللوبي' : 'Return to Lobby'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Independent Rooms Gateway Page (opened from "بدء روم") */}
+      {screen === 'rooms_gateway' && (
+        <RoomsGatewayPage
+          lang={lang}
+          lanState={lanState}
+          networkInfo={networkInfo}
+          autoStatusText={autoStatus}
+          onCreateRoom={() => {
+            setCreateError('');
+            setScreen('create_room');
+          }}
+          onAutoEnter={() => void handleAutoEnter()}
+          onJoinBrowser={() => setScreen('join_rooms')}
+          onBack={() => setScreen('main')}
+        />
+      )}
+
+      {/* Modals & Screens */}
+      {screen === 'profile' && (
+        <ProfileModal
+          profile={profile}
+          lang={lang}
+          onEditIdentity={() => handleOpenCustomize()}
+          onClose={() => setScreen('main')}
+        />
+      )}
+
       {screen === 'customize' && (
         <CustomizeCharacterModal
           profile={profile}
           lang={lang}
-          t={t}
-          onClose={() => setScreen('main')}
+          cameraPreset={cameraPreset}
+          zoom={cameraZoom}
+          onChangeCameraPreset={setCameraPreset}
+          onChangeZoom={setCameraZoom}
+          onSelectCharacter={(id) => store.selectCharacter(id)}
+          onClose={handleCloseCustomize}
           onChangeName={(name) => store.setPlayerName(name)}
           onChangeAvatar={(id) => store.setAvatarCharacter(id)}
           onUpdateCustomization={(id, patch) => store.updateCharacterCustomization(id, patch)}
           onResetCustomization={(id) => store.resetCharacterCustomization(id)}
-          onOpenStore={(tab) => openStore(tab)}
         />
       )}
 
       {screen === 'create_room' && (
         <CreateRoomModal
           lang={lang}
-          t={t}
           defaultRoomName={defaultRoomName}
           isSubmitting={creatingRoom}
           errorMessage={createError}
           onSubmit={(payload) => void handleCreateRoom(payload)}
-          onClose={() => setScreen('main')}
+          onClose={() => setScreen('rooms_gateway')}
         />
       )}
 
       {screen === 'join_rooms' && (
         <JoinRoomsScreen
           lang={lang}
-          t={t}
-          onJoinRoom={handleJoinSelectedRoom}
+          onJoinRoom={handleJoinRoom}
           onCreateShortcut={() => {
             setCreateError('');
             setScreen('create_room');
           }}
-          onBack={() => setScreen('main')}
+          onBack={() => setScreen('rooms_gateway')}
         />
       )}
 
@@ -645,42 +850,46 @@ export default function App() {
           networkInfo={networkInfo}
           matchBanner={matchBanner}
           lang={lang}
-          t={t}
-          onToggleReady={() => {
-            socketRef.current?.send({ type: 'toggle_ready' });
-          }}
+          onToggleReady={() => socketRef.current?.send({ type: 'toggle_ready' })}
           onSwitchTeam={(team) => socketRef.current?.send({ type: 'switch_team', team })}
           onKickPlayer={(targetPlayerId) =>
             socketRef.current?.send({ type: 'kick_player', targetPlayerId, hostToken })
           }
-          onStartMatch={() => socketRef.current?.send({ type: 'start_match', hostToken })}
+          onStartMatch={() => {
+            socketRef.current?.send({ type: 'start_match', hostToken });
+          }}
           onLeaveRoom={handleLeaveRoom}
           onCloseRoom={() => void handleCloseRoom()}
         />
       )}
 
-      {screen === 'store' && (
-        <StoreModal
-          profile={profile}
-          initialTab={storeTab}
+      {screen === 'match_results' && matchResult && (
+        <MatchResultsModal
+          result={matchResult}
           lang={lang}
-          t={t}
-          onPurchaseOutfit={(id) => store.purchaseOutfit(id)}
-          onPurchaseHairstyle={(id) => store.purchaseHairstyle(id)}
-          onEquipOutfit={(outfitId, tintHex) =>
-            store.updateCharacterCustomization(profile.selectedCharacterId, {
-              outfitId,
-              outfitTintHex: tintHex,
-            })
-          }
-          onEquipHairstyle={(hairStyleId, hairColorHex, visorHex) =>
-            store.updateCharacterCustomization(profile.selectedCharacterId, {
-              hairStyleId,
-              hairColorHex,
-              visorHex,
-            })
-          }
-          onClose={() => setScreen('main')}
+          onReturnLobby={() => {
+            setMatchResult(null);
+            if (activeRoom) {
+              setActiveMatchRoom(null);
+              setScreen('room_lobby');
+            } else {
+              setScreen('rooms_gateway');
+            }
+          }}
+          onReturnMain={() => {
+            setMatchResult(null);
+            setActiveMatchRoom(null);
+            setScreen('main');
+          }}
+        />
+      )}
+
+      {screen === 'hud_editor' && (
+        <HudEditorModal
+          layoutState={hudLayoutState}
+          lang={lang}
+          onChangeState={handleUpdateHudLayout}
+          onClose={() => setScreen(previousScreen === 'match' ? 'main' : previousScreen)}
         />
       )}
 
@@ -688,10 +897,7 @@ export default function App() {
         <InventoryModal
           profile={profile}
           lang={lang}
-          t={t}
-          onSelectCharacter={(id) => {
-            handleSelectCharacter(id);
-          }}
+          onSelectCharacter={(id) => store.selectCharacter(id)}
           onEquipOutfit={(outfitId, tintHex) =>
             store.updateCharacterCustomization(profile.selectedCharacterId, {
               outfitId,
@@ -705,32 +911,45 @@ export default function App() {
               visorHex,
             })
           }
+          onEquipGlooSkin={(glooSkinId: GlooWallSkinId) =>
+            store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId })
+          }
           onClose={() => setScreen('main')}
         />
       )}
 
       {screen === 'stats' && (
-        <StatsModal profile={profile} lang={lang} t={t} onClose={() => setScreen('main')} />
+        <StatsModal
+          profile={profile}
+          lang={lang}
+          onClose={() => setScreen('main')}
+        />
       )}
 
       {screen === 'settings' && (
         <SettingsModal
           settings={settings}
-          t={t}
+          networkInfo={networkInfo}
           onUpdateSettings={(patch) => store.updateSettings(patch)}
+          onResetSettings={() => store.resetSettingsToDefault()}
+          onOpenHudEditor={() => handleOpenHudEditor('settings')}
           onResetAllData={() => store.resetAll()}
           onClose={() => setScreen('main')}
         />
       )}
 
-      {/* Toast Notice */}
+      {screen === 'store' && (
+        <StoreModal
+          lang={lang}
+          onClose={() => setScreen('main')}
+        />
+      )}
+
+      {/* Toast Notification (Strict Black/Gold/White) */}
       {toast && (
         <div
-          className={`fixed top-16 left-1/2 -translate-x-1/2 z-[60] rounded-xl px-4 py-2 text-xs font-bold shadow-2xl border backdrop-blur-md ${
-            toast.kind === 'error'
-              ? 'bg-rose-900/90 border-rose-400/50 text-rose-100'
-              : 'bg-indigo-950/90 border-sky-400/50 text-sky-100'
-          }`}
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] rg-panel rounded-xl px-4 py-2 text-xs font-bold border-[#d4af37] text-[#f2cf66] max-w-[90vw] text-center"
+          dir={isAr ? 'rtl' : 'ltr'}
         >
           {toast.text}
         </div>

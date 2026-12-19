@@ -63,6 +63,9 @@ interface RoomRecord {
   mode: string;
   maxPlayers: number;
   hasPassword: boolean;
+  fillBots: boolean;
+  allowSpectators: boolean;
+  roundsToWin: number;
   passwordSalt: string | null;
   passwordHash: string | null;
   status: 'lobby' | 'in_match';
@@ -147,6 +150,9 @@ function serializeRoomSummary(room: RoomRecord) {
     spectatorCount: counts.spectators,
     availableSlots: Math.max(0, room.maxPlayers - counts.players),
     hasPassword: room.hasPassword,
+    fillBots: room.fillBots,
+    allowSpectators: room.allowSpectators,
+    roundsToWin: room.roundsToWin,
     status: room.status,
     hostIp: room.hostIp,
     port: room.port,
@@ -311,6 +317,10 @@ async function startServer(): Promise<void> {
     const mode = typeof body.mode === 'string' && ALLOWED_MODES.has(body.mode) ? body.mode : '';
     const mapId = typeof body.mapId === 'string' && ALLOWED_MAPS.has(body.mapId) ? body.mapId : '';
     const rawPassword = typeof body.password === 'string' ? body.password.slice(0, 32) : '';
+    const fillBots = body.fillBots !== false;
+    const allowSpectators = body.allowSpectators !== false;
+    const rawRounds = Number(body.roundsToWin);
+    const roundsToWin = [1, 3, 5, 7].includes(rawRounds) ? rawRounds : 3;
 
     if (!name || !hostPlayerId || !hostName || !mode || !mapId) {
       res.status(400).json({ error: 'بيانات الغرفة غير مكتملة أو غير صالحة.' });
@@ -362,6 +372,9 @@ async function startServer(): Promise<void> {
       mode,
       maxPlayers,
       hasPassword: Boolean(passwordHash),
+      fillBots,
+      allowSpectators,
+      roundsToWin,
       passwordSalt,
       passwordHash,
       status: 'lobby',
@@ -474,6 +487,11 @@ async function startServer(): Promise<void> {
 
         if (room.status === 'in_match' && role !== 'spectator') {
           sendJson(socket, { type: 'room_error', error: 'المباراة جارية حالياً، يمكنك الدخول كمشاهد فقط.' });
+          return;
+        }
+
+        if (role === 'spectator' && !room.allowSpectators) {
+          sendJson(socket, { type: 'room_error', error: 'المشاهدة غير مفعلة في هذه الغرفة.' });
           return;
         }
 
@@ -594,15 +612,57 @@ async function startServer(): Promise<void> {
           return;
         }
         const counts = countActivePlayers(room);
-        if (counts.players < room.maxPlayers) {
+        if (!room.fillBots && counts.players < room.maxPlayers) {
           sendJson(socket, {
             type: 'room_error',
             error: `لا يمكن بدء المباراة قبل اكتمال العدد (${counts.players}/${room.maxPlayers}).`,
           });
           return;
         }
+        if (counts.players < 1) {
+          sendJson(socket, {
+            type: 'room_error',
+            error: 'يجب وجود لاعب واحد على الأقل لبدء المباراة.',
+          });
+          return;
+        }
         room.status = 'in_match';
         broadcastRoomState(room);
+        return;
+      }
+
+      if (type === 'player_transform') {
+        if (room.status !== 'in_match') return;
+        const x = Number(msg.x);
+        const y = Number(msg.y);
+        const z = Number(msg.z);
+        const yaw = Number(msg.yaw);
+        const hp = Number(msg.hp);
+        const alive = Boolean(msg.alive);
+        if (![x, y, z, yaw, hp].every(Number.isFinite)) return;
+        const relayPayload = {
+          type: 'player_transform',
+          playerId: member.playerId,
+          x,
+          y,
+          z,
+          yaw,
+          hp: Math.max(0, Math.min(200, hp)),
+          alive,
+        };
+        for (const p of room.participants.values()) {
+          if (p.playerId !== member.playerId) {
+            sendJson(p.socket, relayPayload);
+          }
+        }
+        return;
+      }
+
+      if (type === 'return_to_lobby' || type === 'match_end') {
+        if (member.isHost && verifyHostToken(room, msg.hostToken)) {
+          room.status = 'lobby';
+          broadcastRoomState(room);
+        }
       }
     });
 

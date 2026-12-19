@@ -14,6 +14,9 @@ export interface CreateRoomPayload {
   mapId: MapId;
   mode: GameMode;
   password?: string;
+  roundsToWin?: number;
+  fillBots?: boolean;
+  allowSpectators?: boolean;
 }
 
 export interface CreateRoomResult {
@@ -103,6 +106,16 @@ export async function closeLocalRoom(roomId: string, hostToken: string): Promise
   }
 }
 
+export interface RemoteTransformPacket {
+  playerId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  hp: number;
+  alive: boolean;
+}
+
 export interface RoomSocketCallbacks {
   onState: (room: RoomFullState) => void;
   onError: (message: string) => void;
@@ -110,6 +123,7 @@ export interface RoomSocketCallbacks {
   onKicked: () => void;
   onDisconnect: () => void;
   onLatency?: (ms: number) => void;
+  onRemoteTransform?: (packet: RemoteTransformPacket) => void;
 }
 
 export class RoomSocketClient {
@@ -200,6 +214,21 @@ export class RoomSocketClient {
           }
           if (msg.type === 'player_kicked') {
             params.callbacks.onKicked();
+            return;
+          }
+          if (msg.type === 'player_transform' && params.callbacks.onRemoteTransform) {
+            const playerId = typeof msg.playerId === 'string' ? msg.playerId : '';
+            if (playerId) {
+              params.callbacks.onRemoteTransform({
+                playerId,
+                x: Number(msg.x) || 0,
+                y: Number(msg.y) || 0,
+                z: Number(msg.z) || 0,
+                yaw: Number(msg.yaw) || 0,
+                hp: Number(msg.hp) || 0,
+                alive: Boolean(msg.alive),
+              });
+            }
           }
         } catch {
           // Ignore malformed packet

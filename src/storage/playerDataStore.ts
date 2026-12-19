@@ -6,6 +6,8 @@ import {
   CharacterCustomization,
   CharacterId,
   CurrencyType,
+  MatchHistoryRecord,
+  MatchResultSummary,
   PlayerProfile,
 } from '../types/lobby';
 
@@ -15,7 +17,7 @@ const SETTINGS_STORAGE_KEY = 'room_games_settings_v3';
 function buildDefaultCustomizations(): Record<CharacterId, CharacterCustomization> {
   const result = {} as Record<CharacterId, CharacterCustomization>;
   for (const ch of CHARACTERS) {
-    result[ch.id] = { ...ch.defaultCustomization };
+    result[ch.id] = { ...ch.defaultCustomization, glooSkinId: 'gloo_obsidian' };
   }
   return result;
 }
@@ -36,8 +38,8 @@ export function createInitialPlayerProfile(): PlayerProfile {
     avatarCharacterId: 'soldier_alpha',
     selectedCharacterId: 'soldier_alpha',
     totalXp: 0, // Dynamic: starts at 0 -> calculated level is Lv.1
-    coins: 0, // Honest zero starting balance (no fake 5,000!)
-    gems: 0, // Honest zero starting balance (no fake 100!)
+    coins: 0,
+    gems: 0,
     stats: {
       matchesPlayed: 0,
       wins: 0,
@@ -49,6 +51,7 @@ export function createInitialPlayerProfile(): PlayerProfile {
     ownedOutfits: ['outfit_default', 'hoodie_black', 'tshirt_black'],
     ownedHairstyles: ['hair_default', 'hair_silver'],
     ledger: [],
+    matchHistory: [],
     customizations: buildDefaultCustomizations(),
     createdAt: now,
     updatedAt: now,
@@ -59,8 +62,15 @@ export function createInitialSettings(): AppSettings {
   return {
     language: 'ar',
     graphicsTier: 'medium',
+    shadowsEnabled: true,
     autoRotateCharacter: false,
     sfxEnabled: true,
+    sfxVolume: 0.75,
+    musicVolume: 0.35,
+    voiceVolume: 0.8,
+    sensitivity: 1.0,
+    aimSensitivity: 0.6,
+    voiceMode: 'off',
   };
 }
 
@@ -85,6 +95,7 @@ function safeParseProfile(raw: string | null): PlayerProfile {
         if (saved && typeof saved === 'object') {
           mergedCustomizations[ch.id] = {
             ...ch.defaultCustomization,
+            glooSkinId: 'gloo_obsidian',
             ...saved,
           };
         }
@@ -95,7 +106,10 @@ function safeParseProfile(raw: string | null): PlayerProfile {
       typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
 
     return {
-      playerId: typeof parsed.playerId === 'string' && parsed.playerId.trim() ? parsed.playerId : defaults.playerId,
+      playerId:
+        typeof parsed.playerId === 'string' && parsed.playerId.trim()
+          ? parsed.playerId
+          : defaults.playerId,
       playerName:
         typeof parsed.playerName === 'string' && parsed.playerName.trim()
           ? parsed.playerName.trim().slice(0, 18)
@@ -114,12 +128,26 @@ function safeParseProfile(raw: string | null): PlayerProfile {
         roomsJoined: num(parsed.stats?.roomsJoined),
       },
       ownedOutfits: Array.isArray(parsed.ownedOutfits)
-        ? Array.from(new Set(['outfit_default', 'hoodie_black', 'tshirt_black', ...parsed.ownedOutfits.filter((x) => typeof x === 'string')]))
+        ? Array.from(
+            new Set([
+              'outfit_default',
+              'hoodie_black',
+              'tshirt_black',
+              ...parsed.ownedOutfits.filter((x) => typeof x === 'string'),
+            ]),
+          )
         : defaults.ownedOutfits,
       ownedHairstyles: Array.isArray(parsed.ownedHairstyles)
-        ? Array.from(new Set(['hair_default', 'hair_silver', ...parsed.ownedHairstyles.filter((x) => typeof x === 'string')]))
+        ? Array.from(
+            new Set([
+              'hair_default',
+              'hair_silver',
+              ...parsed.ownedHairstyles.filter((x) => typeof x === 'string'),
+            ]),
+          )
         : defaults.ownedHairstyles,
       ledger: Array.isArray(parsed.ledger) ? parsed.ledger.slice(0, 100) : [],
+      matchHistory: Array.isArray(parsed.matchHistory) ? parsed.matchHistory.slice(0, 30) : [],
       customizations: mergedCustomizations,
       createdAt: num(parsed.createdAt) || defaults.createdAt,
       updatedAt: num(parsed.updatedAt) || defaults.updatedAt,
@@ -134,17 +162,33 @@ function safeParseSettings(raw: string | null): AppSettings {
   try {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     const defaults = createInitialSettings();
+    const clamp = (v: unknown, min: number, max: number, fallback: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
     return {
       language: parsed.language === 'en' || parsed.language === 'ar' ? parsed.language : defaults.language,
       graphicsTier:
         parsed.graphicsTier === 'low' || parsed.graphicsTier === 'medium' || parsed.graphicsTier === 'high'
           ? parsed.graphicsTier
           : defaults.graphicsTier,
+      shadowsEnabled:
+        typeof parsed.shadowsEnabled === 'boolean' ? parsed.shadowsEnabled : defaults.shadowsEnabled,
       autoRotateCharacter:
         typeof parsed.autoRotateCharacter === 'boolean'
           ? parsed.autoRotateCharacter
           : defaults.autoRotateCharacter,
       sfxEnabled: typeof parsed.sfxEnabled === 'boolean' ? parsed.sfxEnabled : defaults.sfxEnabled,
+      sfxVolume: clamp(parsed.sfxVolume, 0, 1, defaults.sfxVolume),
+      musicVolume: clamp(parsed.musicVolume, 0, 1, defaults.musicVolume),
+      voiceVolume: clamp(parsed.voiceVolume, 0, 1, defaults.voiceVolume),
+      sensitivity: clamp(parsed.sensitivity, 0.3, 2.5, defaults.sensitivity),
+      aimSensitivity: clamp(parsed.aimSensitivity, 0.2, 2.0, defaults.aimSensitivity),
+      voiceMode:
+        parsed.voiceMode === 'off' ||
+        parsed.voiceMode === 'listen' ||
+        parsed.voiceMode === 'talk' ||
+        parsed.voiceMode === 'both'
+          ? parsed.voiceMode
+          : defaults.voiceMode,
     };
   } catch {
     return createInitialSettings();
@@ -233,6 +277,12 @@ class PlayerDataStore {
     this.emit();
   }
 
+  public resetSettingsToDefault(): void {
+    this.settings = createInitialSettings();
+    this.persistSettings();
+    this.emit();
+  }
+
   public setPlayerName(rawName: string): void {
     const cleaned = rawName.trim().slice(0, 18);
     if (!cleaned) return;
@@ -273,12 +323,11 @@ class PlayerDataStore {
       ...prev,
       customizations: {
         ...prev.customizations,
-        [characterId]: { ...def.defaultCustomization },
+        [characterId]: { ...def.defaultCustomization, glooSkinId: 'gloo_obsidian' },
       },
     }));
   }
 
-  /** Real activity ledger mutations only (never fabricated on startup) */
   public recordRoomCreated(): void {
     this.commitProfile((prev) => ({
       ...prev,
@@ -290,6 +339,50 @@ class PlayerDataStore {
     this.commitProfile((prev) => ({
       ...prev,
       stats: { ...prev.stats, roomsJoined: prev.stats.roomsJoined + 1 },
+    }));
+  }
+
+  /** Record a completed real 3D match result into stats, XP, ledger, and match history */
+  public recordMatchResult(summary: MatchResultSummary): void {
+    const won = summary.winningTeam === summary.playerTeam;
+    const now = Date.now();
+    const record: MatchHistoryRecord = {
+      id: generateLocalId(),
+      roomName: summary.roomName,
+      mapId: summary.mapId,
+      mode: summary.mode,
+      playerTeam: summary.playerTeam,
+      winningTeam: summary.winningTeam,
+      alphaScore: summary.alphaScore,
+      bravoScore: summary.bravoScore,
+      eliminations: summary.eliminations,
+      damageDealt: summary.damageDealt,
+      xpEarned: summary.xpEarned,
+      timestamp: now,
+    };
+
+    const tx: BalanceTransaction = {
+      id: generateLocalId(),
+      currency: 'xp',
+      amount: summary.xpEarned,
+      reason: won
+        ? `Match Victory (${summary.mode}) - ${summary.roomName}`
+        : `Match Completed (${summary.mode}) - ${summary.roomName}`,
+      timestamp: now,
+    };
+
+    this.commitProfile((prev) => ({
+      ...prev,
+      totalXp: prev.totalXp + Math.max(0, Math.floor(summary.xpEarned)),
+      stats: {
+        ...prev.stats,
+        matchesPlayed: prev.stats.matchesPlayed + 1,
+        wins: won ? prev.stats.wins + 1 : prev.stats.wins,
+        losses: won ? prev.stats.losses : prev.stats.losses + 1,
+        eliminations: prev.stats.eliminations + Math.max(0, Math.floor(summary.eliminations)),
+      },
+      ledger: summary.xpEarned > 0 ? [tx, ...prev.ledger].slice(0, 100) : prev.ledger,
+      matchHistory: [record, ...prev.matchHistory].slice(0, 30),
     }));
   }
 
@@ -341,33 +434,11 @@ class PlayerDataStore {
       return { ok: false, error: 'Insufficient gems' };
     }
 
-    const now = Date.now();
-    const txs: BalanceTransaction[] = [];
-    if (item.priceCoins > 0) {
-      txs.push({
-        id: generateLocalId(),
-        currency: 'coins',
-        amount: -item.priceCoins,
-        reason: `Purchase outfit: ${item.nameEn}`,
-        timestamp: now,
-      });
-    }
-    if (item.priceGems > 0) {
-      txs.push({
-        id: generateLocalId(),
-        currency: 'gems',
-        amount: -item.priceGems,
-        reason: `Purchase outfit: ${item.nameEn}`,
-        timestamp: now,
-      });
-    }
-
     this.commitProfile((prev) => ({
       ...prev,
       coins: prev.coins - item.priceCoins,
       gems: prev.gems - item.priceGems,
       ownedOutfits: [...prev.ownedOutfits, outfitId],
-      ledger: [...txs, ...prev.ledger].slice(0, 100),
     }));
     return { ok: true };
   }
@@ -380,19 +451,10 @@ class PlayerDataStore {
       return { ok: false, error: 'Insufficient coins' };
     }
 
-    const tx: BalanceTransaction = {
-      id: generateLocalId(),
-      currency: 'coins',
-      amount: -item.priceCoins,
-      reason: `Purchase hairstyle: ${item.nameEn}`,
-      timestamp: Date.now(),
-    };
-
     this.commitProfile((prev) => ({
       ...prev,
       coins: prev.coins - item.priceCoins,
       ownedHairstyles: [...prev.ownedHairstyles, hairId],
-      ledger: item.priceCoins > 0 ? [tx, ...prev.ledger].slice(0, 100) : prev.ledger,
     }));
     return { ok: true };
   }

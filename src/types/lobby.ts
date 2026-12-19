@@ -18,12 +18,19 @@ export type GameMode = '1v1' | '2v2' | '3v3' | '4v4';
 
 export type MapId = 'white_room' | 'small_island' | 'tower_room' | 'jungle_ruins';
 
+export type VoiceMode = 'off' | 'listen' | 'talk' | 'both';
+
 export type LobbyScreen =
   | 'main'
+  | 'profile'
   | 'customize'
+  | 'rooms_gateway'
   | 'create_room'
   | 'join_rooms'
   | 'room_lobby'
+  | 'match'
+  | 'match_results'
+  | 'hud_editor'
   | 'store'
   | 'inventory'
   | 'stats'
@@ -55,6 +62,8 @@ export interface HairStyleItemDef {
   isStarter: boolean;
 }
 
+export type GlooWallSkinId = 'gloo_obsidian' | 'gloo_gold' | 'gloo_ivory';
+
 export interface CharacterCustomization {
   outfitId: string;
   outfitTintHex: string;
@@ -62,6 +71,7 @@ export interface CharacterCustomization {
   hairColorHex: string;
   visorHex: string;
   equipRifle: boolean;
+  glooSkinId?: GlooWallSkinId;
 }
 
 export interface CharacterDef {
@@ -91,6 +101,21 @@ export interface BalanceTransaction {
   timestamp: number;
 }
 
+export interface MatchHistoryRecord {
+  id: string;
+  roomName: string;
+  mapId: MapId;
+  mode: GameMode;
+  playerTeam: 'alpha' | 'bravo';
+  winningTeam: 'alpha' | 'bravo';
+  alphaScore: number;
+  bravoScore: number;
+  eliminations: number;
+  damageDealt: number;
+  xpEarned: number;
+  timestamp: number;
+}
+
 export interface PlayerStats {
   matchesPlayed: number;
   wins: number;
@@ -112,6 +137,7 @@ export interface PlayerProfile {
   ownedOutfits: string[];
   ownedHairstyles: string[];
   ledger: BalanceTransaction[];
+  matchHistory: MatchHistoryRecord[];
   customizations: Record<CharacterId, CharacterCustomization>;
   createdAt: number;
   updatedAt: number;
@@ -120,8 +146,15 @@ export interface PlayerProfile {
 export interface AppSettings {
   language: Language;
   graphicsTier: GraphicsTier;
+  shadowsEnabled: boolean;
   autoRotateCharacter: boolean;
   sfxEnabled: boolean;
+  sfxVolume: number;
+  musicVolume: number;
+  voiceVolume: number;
+  sensitivity: number;
+  aimSensitivity: number;
+  voiceMode: VoiceMode;
 }
 
 export interface RoomSummary {
@@ -137,6 +170,9 @@ export interface RoomSummary {
   spectatorCount: number;
   availableSlots: number;
   hasPassword: boolean;
+  fillBots: boolean;
+  allowSpectators: boolean;
+  roundsToWin: number;
   status: 'lobby' | 'in_match';
   hostIp: string;
   port: number;
@@ -152,6 +188,7 @@ export interface RoomParticipant {
   slotIndex: number;
   isHost: boolean;
   isReady: boolean;
+  isBot?: boolean;
   joinedAt: number;
 }
 
@@ -168,4 +205,20 @@ export interface NetworkInfoResponse {
   udpMessage: string;
   activeRoomCount: number;
   serverTime: number;
+}
+
+export interface MatchResultSummary {
+  roomName: string;
+  mapId: MapId;
+  mode: GameMode;
+  playerTeam: 'alpha' | 'bravo';
+  winningTeam: 'alpha' | 'bravo';
+  alphaScore: number;
+  bravoScore: number;
+  eliminations: number;
+  deaths: number;
+  damageDealt: number;
+  roundsPlayed: number;
+  xpEarned: number;
+  isLocalPractice: boolean;
 }

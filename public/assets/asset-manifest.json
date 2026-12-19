@@ -1,0 +1,163 @@
+{
+  "manifestVersion": "1.0.0",
+  "project": "ROOM GAMES",
+  "generatedAt": "2026-12-19",
+  "policy": "Only locally bundled, openly available sample/CC0/CC-BY 3D assets verified as valid glTF 2.0 binaries. No external runtime links. No unauthorized copyrighted game rips.",
+  "characters": [
+    {
+      "id": "soldier_alpha",
+      "name": "Vanguard Alpha",
+      "format": "GLB",
+      "path": "/models/characters/soldier_alpha.glb",
+      "bytes": 2160468,
+      "source": "https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Soldier.glb",
+      "license": "Mixamo / Three.js Sample Asset",
+      "jointCount": 49,
+      "rightHandBone": "mixamorig:RightHand",
+      "animations": ["Idle", "Run", "TPose", "Walk"],
+      "status": "integrated_and_tested"
+    },
+    {
+      "id": "tactical_striker",
+      "name": "Tactical Striker",
+      "format": "GLB",
+      "path": "/models/characters/tactical_striker.glb",
+      "bytes": 3139020,
+      "source": "https://github.com/Mugen87/dive",
+      "license": "Mixamo / Dive Sample Asset",
+      "jointCount": 49,
+      "rightHandBone": "Armature_mixamorig:RightHand",
+      "animations": ["soldier_backward", "soldier_death1", "soldier_death2", "soldier_forward", "soldier_idle", "soldier_left", "soldier_right", "soldier_tpose"],
+      "status": "integrated_and_tested"
+    },
+    {
+      "id": "hvgirl",
+      "name": "Nova",
+      "format": "GLB",
+      "path": "/models/characters/hvgirl.glb",
+      "bytes": 2920060,
+      "source": "https://github.com/BabylonJS/Assets",
+      "license": "BabylonJS Public Sample Asset",
+      "jointCount": 49,
+      "rightHandBone": "mixamorig:RightHand",
+      "animations": ["Idle", "Samba", "Walking", "WalkingBack"],
+      "status": "integrated_and_tested"
+    },
+    {
+      "id": "michelle",
+      "name": "Michelle",
+      "format": "GLB",
+      "path": "/models/characters/michelle.glb",
+      "bytes": 3276888,
+      "source": "https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Michelle.glb",
+      "license": "Mixamo / Three.js Sample Asset",
+      "jointCount": 65,
+      "rightHandBone": "mixamorig:RightHand",
+      "animations": ["SambaDance", "TPose"],
+      "status": "integrated_procedural_idle"
+    },
+    {
+      "id": "xbot",
+      "name": "X-Bot",
+      "format": "GLB",
+      "path": "/models/characters/xbot.glb",
+      "bytes": 2930032,
+      "source": "https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Xbot.glb",
+      "license": "Mixamo / Three.js Sample Asset",
+      "jointCount": 67,
+      "rightHandBone": "mixamorig:RightHand",
+      "animations": ["agree", "headShake", "idle", "run", "sad_pose", "sneak_pose", "walk"],
+      "status": "integrated_and_tested"
+    },
+    {
+      "id": "avatar_orion",
+      "name": "Orion VRM",
+      "format": "VRM",
+      "path": "/models/characters/avatar_orion.vrm",
+      "bytes": 6148340,
+      "source": "https://github.com/madjin/vrm-samples",
+      "license": "VRoid Sample (CC0)",
+      "jointCount": 65,
+      "rightHandBone": "mixamorig:RightHand",
+      "animations": [],
+      "status": "integrated_procedural_idle"
+    },
+    {
+      "id": "cesium_man",
+      "name": "Recon Scout",
+      "format": "GLB",
+      "path": "/models/characters/cesium_man.glb",
+      "bytes": 438044,
+      "source": "https://github.com/KhronosGroup/glTF-Sample-Assets",
+      "license": "CC-BY 4.0 (Khronos glTF Sample)",
+      "jointCount": 19,
+      "rightHandBone": null,
+      "animations": ["unnamed"],
+      "status": "integrated_limited_rig"
+    },
+    {
+      "id": "robot_expressive",
+      "name": "Titan Mech",
+      "format": "GLB",
+      "path": "/models/characters/robot_expressive.glb",
+      "bytes": 463988,
+      "source": "https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/RobotExpressive/RobotExpressive.glb",
+      "license": "CC0 (Quaternius)",
+      "jointCount": 43,
+      "rightHandBone": "Hand.R",
+      "animations": ["Dance", "Death", "Idle", "Jump", "No", "Punch", "Running", "Sitting", "Standing", "ThumbsUp", "Walking", "WalkJump", "Wave", "Yes"],
+      "status": "integrated_and_tested"
+    }
+  ],
+  "weapons": [
+    {
+      "id": "assault_rifle",
+      "name": "Tactical Assault Rifle",
+      "format": "GLB",
+      "path": "/assets/outfits/assaultRifle_low.glb",
+      "bytes": 430304,
+      "source": "https://github.com/Mugen87/dive",
+      "license": "Open Dive Sample Asset",
+      "status": "integrated_and_tested"
+    }
+  ],
+  "clothing": [
+    {
+      "id": "whitehoodie_apose",
+      "format": "GLB",
+      "path": "/assets/outfits/whitehoodie_apose.glb",
+      "license": "VRoid Sample (CC0)",
+      "status": "bundled_reference_asset"
+    },
+    {
+      "id": "tshirt_apose",
+      "format": "GLB",
+      "path": "/assets/outfits/tshirt_apose.glb",
+      "license": "VRoid Sample (CC0)",
+      "status": "bundled_reference_asset"
+    },
+    {
+      "id": "hoodie_textures",
+      "format": "PNG",
+      "paths": [
+        "/assets/outfits/hoodie_black.png",
+        "/assets/outfits/hoodie_red.png",
+        "/assets/outfits/hoodie_blue.png",
+        "/assets/outfits/hoodie_cyan.png",
+        "/assets/outfits/hoodie_green.png",
+        "/assets/outfits/hoodie_pink.png",
+        "/assets/outfits/hoodie_yellow.png",
+        "/assets/outfits/tshirt_black.png"
+      ],
+      "license": "VRoid Sample (CC0)",
+      "status": "integrated_in_inventory_and_customize"
+    }
+  ],
+  "missingOptionalAssets": [
+    "Dedicated standalone 3D Mask GLB files (assets/masks/)",
+    "Dedicated standalone 3D Backpack GLB files (assets/backpacks/)",
+    "Dedicated standalone 3D Accessory GLB files (assets/accessories/)",
+    "Dedicated standalone 3D Hairstyle GLB meshes for non-hair-rigged characters",
+    "Additional standalone 3D weapon GLB models (SMG / Marksman / Shotgun)"
+  ]
+}

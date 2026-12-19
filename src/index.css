@@ -5,6 +5,18 @@
     --font-ar: 'Cairo', 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-display: 'Chakra Petch', 'Cairo', system-ui, sans-serif;
     --font-body: 'Plus Jakarta Sans', 'Cairo', system-ui, sans-serif;
+
+    /* Official ROOM GAMES 3-Color Identity: BLACK, GOLD, WHITE ONLY */
+    --rg-black: #050506;
+    --rg-black-panel: #0b0b0d;
+    --rg-black-card: #141418;
+    --rg-black-elevated: #1c1c21;
+    --rg-gold: #d4af37;
+    --rg-gold-bright: #f2cf66;
+    --rg-gold-dim: #8c6d1f;
+    --rg-white: #ffffff;
+    --rg-white-soft: #d4d4d4;
+    --rg-white-muted: #949494;
   }
 
   html,
@@ -15,7 +27,8 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #070511;
+    background-color: var(--rg-black);
+    color: var(--rg-white);
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
@@ -33,6 +46,43 @@
   font-family: var(--font-display);
 }
 
+.rg-panel {
+  background-color: rgba(11, 11, 13, 0.94);
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(242, 207, 102, 0.14);
+}
+
+.rg-card {
+  background-color: #141418;
+  border: 1px solid rgba(212, 175, 55, 0.28);
+}
+
+.rg-btn-gold {
+  background: linear-gradient(180deg, #f2cf66 0%, #d4af37 52%, #a67c1e 100%);
+  color: #050506;
+  border: 1px solid #f2cf66;
+  box-shadow: 0 8px 24px rgba(212, 175, 55, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.rg-btn-gold:hover {
+  filter: brightness(1.06);
+}
+
+.rg-btn-dark {
+  background-color: #141418;
+  color: #ffffff;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+}
+
+.rg-btn-dark:hover {
+  background-color: #1c1c21;
+  border-color: #d4af37;
+}
+
+.rg-gold-glow {
+  box-shadow: 0 0 22px rgba(212, 175, 55, 0.25);
+}
+
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
@@ -43,4 +93,23 @@
 
 .px-safe {
   padding-inline: max(0.875rem, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+
+/* Custom sleek gold scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0b0b0d;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #8c6d1f;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #d4af37;
 }
