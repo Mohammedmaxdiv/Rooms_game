@@ -28,14 +28,14 @@ const ALLOWED_MODES = new Map<string, number>([
 
 const ALLOWED_MAPS = new Set(['white_room', 'small_island', 'tower_room', 'jungle_ruins']);
 const ALLOWED_CHARS = new Set([
+  'qt_soldier',
+  'qt_commando',
+  'qt_hazmat',
+  'qt_street_m',
+  'qt_street_f',
+  'qt_urban_m',
   'soldier_alpha',
-  'tactical_striker',
-  'michelle',
   'hvgirl',
-  'xbot',
-  'robot_expressive',
-  'cesium_man',
-  'avatar_orion',
 ]);
 
 type TeamId = 'alpha' | 'bravo' | 'spectator';
@@ -335,14 +335,10 @@ async function startServer(): Promise<void> {
     }
     hostCreationCooldown.set(hostPlayerId, now);
 
-    // Close any stale lobby hosted by the same playerId only if explicitly requested; otherwise reject duplicate
-    for (const existing of rooms.values()) {
+    // Reap any previous room owned by the same hostPlayerId (prevents permanent 409 lockouts after reload/WS failure)
+    for (const existing of Array.from(rooms.values())) {
       if (existing.hostPlayerId === hostPlayerId) {
-        res.status(409).json({
-          error: 'لديك غرفة نشطة بالفعل. أغلقها أولاً قبل إنشاء غرفة جديدة.',
-          existingRoomId: existing.id,
-        });
-        return;
+        closeRoomAndNotify(existing, 'host_recreated');
       }
     }
 
@@ -452,7 +448,7 @@ async function startServer(): Promise<void> {
         const playerId = sanitizeText(msg.playerId, 80);
         const playerName = sanitizeText(msg.playerName, 20);
         const rawChar = typeof msg.characterId === 'string' ? msg.characterId : '';
-        const characterId = ALLOWED_CHARS.has(rawChar) ? rawChar : 'soldier_alpha';
+        const characterId = ALLOWED_CHARS.has(rawChar) ? rawChar : 'qt_soldier';
         const role = msg.role === 'spectator' ? 'spectator' : 'player';
         const password = typeof msg.password === 'string' ? msg.password.trim() : '';
         const hostToken = msg.hostToken;

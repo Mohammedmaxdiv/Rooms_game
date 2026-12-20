@@ -147,25 +147,25 @@ export function LobbyViewport({
       <div ref={mountRef} className="w-full h-full" />
 
       {!contextLost && loadStatus === 'loading' && (
-        <div className="fixed inset-0 flex items-center justify-center pointer-events-none">
-          <div className="rg-panel flex items-center gap-2.5 rounded-xl px-4 py-2.5">
-            <Loader2 className="w-4 h-4 text-[#d4af37] animate-spin" />
-            <span className="text-xs font-bold text-white">{loadingLabel}</span>
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 pointer-events-none z-20">
+          <div className="rg-panel flex items-center gap-2 rounded-full px-3.5 py-1.5">
+            <Loader2 className="w-3.5 h-3.5 text-[#d4af37] animate-spin" />
+            <span className="text-[11px] font-bold text-white">{loadingLabel}</span>
           </div>
         </div>
       )}
 
       {!contextLost && loadStatus === 'error' && (
-        <div className="fixed inset-0 flex items-center justify-center p-4 pointer-events-auto">
-          <div className="rg-panel max-w-xs rounded-2xl p-4 text-center">
-            <p className="text-sm font-bold text-[#f2cf66]">{modelErrorTitle}</p>
-            {loadError && <p className="mt-1 text-[11px] text-[#d4d4d4] break-words">{loadError}</p>}
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 p-2 pointer-events-auto z-20">
+          <div className="rg-panel max-w-xs rounded-2xl px-4 py-3 text-center">
+            <p className="text-xs font-bold text-[#f2cf66]">{modelErrorTitle}</p>
+            {loadError && <p className="mt-1 text-[10px] text-[#d4d4d4] break-words">{loadError}</p>}
             <button
               type="button"
               onClick={() => void controllerRef.current?.setCharacter(character, customization, true)}
-              className="rg-btn-gold mt-3 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-extrabold cursor-pointer"
+              className="rg-btn-gold mt-2 inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11px] font-extrabold cursor-pointer"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-3 h-3" />
               {retryLabel}
             </button>
           </div>

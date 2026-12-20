@@ -69,9 +69,15 @@ export async function createLocalRoom(payload: CreateRoomPayload): Promise<Creat
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  const data = (await res.json()) as Partial<CreateRoomResult> & { error?: string };
+  const rawText = await res.text();
+  let data: (Partial<CreateRoomResult> & { error?: string }) = {};
+  try {
+    data = rawText ? (JSON.parse(rawText) as Partial<CreateRoomResult> & { error?: string }) : {};
+  } catch {
+    throw new Error('تعذر التواصل مع سيرفر الغرف المحلي، تأكد من تشغيل الخادم.');
+  }
   if (!res.ok || !data.room || !data.hostToken) {
-    throw new Error(data.error || 'تعذر إنشاء الغرفة على السيرفر المحلي.');
+    throw new Error(data.error || `تعذر إنشاء الغرفة على السيرفر المحلي (${res.status}).`);
   }
   return { room: data.room, hostToken: data.hostToken };
 }

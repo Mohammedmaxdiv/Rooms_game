@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { CHARACTER_MAP, WEAPON_RIFLE_MODEL_URL } from '../data/characters';
-import { CharacterCustomization, CharacterDef, CharacterId } from '../types/lobby';
+import { CHARACTER_MAP, SELECTABLE_WEAPON_MAP } from '../data/characters';
+import { CharacterCustomization, CharacterDef, CharacterId, WeaponSlotId } from '../types/lobby';
 
 export type AnimState =
   | 'idle'
@@ -17,6 +17,23 @@ export type AnimState =
 
 const gltfLoader = new GLTFLoader();
 const gltfCache = new Map<string, Promise<GLTF>>();
+
+const BUILTIN_WEAPON_NODES = new Set([
+  'AK',
+  'GrenadeLauncher',
+  'Knife_1',
+  'Knife_2',
+  'Pistol',
+  'Revolver',
+  'Revolver_Small',
+  'RocketLauncher',
+  'ShortCannon',
+  'Shotgun',
+  'Shovel',
+  'SMG',
+  'Sniper',
+  'Sniper_2',
+]);
 
 export function loadGltfCached(url: string): Promise<GLTF> {
   const existing = gltfCache.get(url);
@@ -36,20 +53,27 @@ export function loadGltfCached(url: string): Promise<GLTF> {
   return p;
 }
 
-function findRightHandBone(root: THREE.Object3D): THREE.Bone | THREE.Object3D | null {
-  let match: THREE.Object3D | null = null;
-  root.traverse((obj) => {
-    if (match) return;
-    const n = obj.name || '';
-    if (
-      /^(mixamorig:|Armature_mixamorig:)?RightHand$/i.test(n) ||
-      /^Hand\.R$/i.test(n) ||
-      (/righthand/i.test(n) && !/(thumb|index|middle|ring|pinky)/i.test(n))
-    ) {
-      match = obj;
-    }
-  });
-  return match;
+function findRightHandBone(root: THREE.Object3D): THREE.Object3D | null {
+  const priorities = [
+    /^mixamorig:RightHand$/i,
+    /^Armature_mixamorig:RightHand$/i,
+    /^FistR$/i,
+    /^Fist\.R$/i,
+    /^Middle1\.R$/i,
+    /^Hand\.R$/i,
+    /^LowerArmR$/i,
+    /^LowerArm\.R$/i,
+  ];
+  for (const regex of priorities) {
+    let found: THREE.Object3D | null = null;
+    root.traverse((obj) => {
+      if (!found && regex.test(obj.name || '')) {
+        found = obj;
+      }
+    });
+    if (found) return found;
+  }
+  return null;
 }
 
 function pickClip(clips: THREE.AnimationClip[], candidates: string[]): THREE.AnimationClip | null {
@@ -64,20 +88,53 @@ function pickClip(clips: THREE.AnimationClip[], candidates: string[]): THREE.Ani
   return null;
 }
 
-function classifyMaterial(name: string): 'hair' | 'visor' | 'skin' | 'body' {
-  const lower = name.toLowerCase();
+type MatRole = 'shirt' | 'pants' | 'hair' | 'visor' | 'skin' | 'accent';
+
+function classifyMaterial(name: string, meshName: string): MatRole {
+  const lower = (name || meshName || '').toLowerCase();
   if (lower.includes('visor')) return 'visor';
   if (lower.includes('hair')) return 'hair';
+  if (lower.includes('pant') || lower.includes('belt')) return 'pants';
   if (
     lower.includes('skin') ||
     lower.includes('face') ||
     lower.includes('pupil') ||
     lower.includes('iris') ||
-    lower.includes('white')
+    lower === 'white'
   ) {
     return 'skin';
   }
-  return 'body';
+  if (
+    lower.includes('shirt') ||
+    lower.includes('character_main') ||
+    lower.includes('enemy_red') ||
+    lower.includes('hazmat_main') ||
+    lower.includes('vanguardbodymat')
+  ) {
+    return 'shirt';
+  }
+  return 'accent';
+}
+
+function getWeaponWorldLength(weaponId: WeaponSlotId): number {
+  switch (weaponId) {
+    case 'sniper':
+      return 0.98;
+    case 'shotgun':
+      return 0.84;
+    case 'ar_heavy':
+      return 0.82;
+    case 'ak':
+      return 0.78;
+    case 'smg':
+      return 0.54;
+    case 'uzi_gold':
+      return 0.42;
+    case 'pistol':
+      return 0.3;
+    default:
+      return 0.7;
+  }
 }
 
 export interface RigInstance {
@@ -98,9 +155,9 @@ export interface RigInstance {
 }
 
 /**
- * Loads a real rigged .glb / .vrm humanoid character, attaches the real
- * assaultRifle_low.glb inside the character's RightHand bone socket,
- * and drives real skeletal animations via AnimationMixer crossFadeTo blending.
+ * Loads a real articulated humanoid shooter character with full skeletal joints,
+ * real clothing material slots (shirt/pants/hair/visor), selectable bone-attached
+ * 3D firearms (built-in or CC0 GLB), and AnimationMixer crossFadeTo blending.
  */
 export async function createCharacterRigInstance(
   characterId: CharacterId,
@@ -118,6 +175,16 @@ export async function createCharacterRigInstance(
   clonedScene.scale.set(1, 1, 1);
   clonedScene.updateMatrixWorld(true);
 
+  // Measure body bounding box WITHOUT hidden built-in guns throwing off height
+  const builtInGuns = new Map<string, THREE.Object3D>();
+  clonedScene.traverse((obj) => {
+    if (BUILTIN_WEAPON_NODES.has(obj.name)) {
+      builtInGuns.set(obj.name, obj);
+      obj.visible = false;
+    }
+  });
+
+  clonedScene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(clonedScene);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
@@ -127,17 +194,29 @@ export async function createCharacterRigInstance(
   clonedScene.scale.setScalar(scale);
   clonedScene.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
   clonedScene.rotation.y = def.facingOffsetRad;
+  clonedScene.updateMatrixWorld(true);
 
   const matMeta: {
     mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial | THREE.MeshPhongMaterial;
     baseColor: THREE.Color;
-    kind: 'hair' | 'visor' | 'skin' | 'body';
+    kind: MatRole;
+    isWeaponMesh: boolean;
   }[] = [];
+
+  const isInsideBuiltInGun = (obj: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur) {
+      if (BUILTIN_WEAPON_NODES.has(cur.name)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
 
   clonedScene.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
+      const gunMesh = isInsideBuiltInGun(obj);
       obj.castShadow = true;
-      obj.receiveShadow = true;
+      obj.receiveShadow = !gunMesh;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       const clonedMats = mats.map((m) => {
         const clone = m.clone();
@@ -149,7 +228,8 @@ export async function createCharacterRigInstance(
           matMeta.push({
             mat: clone,
             baseColor: clone.color.clone(),
-            kind: classifyMaterial(clone.name || obj.name || ''),
+            kind: classifyMaterial(clone.name || '', obj.name || ''),
+            isWeaponMesh: gunMesh,
           });
         }
         return clone;
@@ -161,55 +241,96 @@ export async function createCharacterRigInstance(
   modelWrap.add(clonedScene);
   root.add(modelWrap);
 
-  // Attach real assaultRifle_low.glb directly to RightHand bone socket when available
   const handBone = findRightHandBone(clonedScene);
-  let weaponPivot: THREE.Group | null = null;
-  let hasHandSocket = false;
+  const hasHandSocket = Boolean(handBone);
+  const hasBuiltInWeapons = builtInGuns.size > 0;
 
-  try {
-    const rifleGltf = await loadGltfCached(WEAPON_RIFLE_MODEL_URL);
-    const rifleClone = rifleGltf.scene.clone(true);
-    const rBox = new THREE.Box3().setFromObject(rifleClone);
-    const rSize = rBox.getSize(new THREE.Vector3());
-    const rMax = Math.max(rSize.x, rSize.y, rSize.z, 0.001);
-    // Normalize weapon size against world length ~0.78m (compensated by bone scale)
-    const invParentScale = handBone ? 1 / Math.max(scale, 0.001) : 1;
-    const targetLen = 0.78 * (handBone ? invParentScale : 1);
-    const rs = targetLen / rMax;
-    rifleClone.scale.setScalar(rs);
-    const rCenter = rBox.getCenter(new THREE.Vector3());
-    rifleClone.position.sub(rCenter.multiplyScalar(rs));
+  let externalWeaponPivot: THREE.Group | null = null;
+  let loadedExternalWeaponId: WeaponSlotId | null = null;
+  let weaponReqId = 0;
 
-    rifleClone.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.castShadow = true;
-        o.receiveShadow = false;
-      }
-    });
-
-    weaponPivot = new THREE.Group();
-    weaponPivot.add(rifleClone);
-
-    if (handBone) {
-      hasHandSocket = true;
-      // Align rifle grip cleanly inside Mixamo / Robot RightHand socket
-      if (def.id === 'robot_expressive') {
-        weaponPivot.position.set(0, 0.05 * invParentScale, 0.16 * invParentScale);
-        weaponPivot.rotation.set(Math.PI * 0.45, 0, Math.PI * 0.5);
-      } else {
-        weaponPivot.position.set(0.03 * invParentScale, 0.12 * invParentScale, 0.14 * invParentScale);
-        weaponPivot.rotation.set(Math.PI * 0.5, Math.PI, Math.PI * 0.5);
-      }
-      handBone.add(weaponPivot);
-    } else {
-      // Fallback for cesium_man (19 joints without hand bone): mount closely to right side of torso
-      weaponPivot.position.set(0.32, 1.05, 0.25);
-      weaponPivot.rotation.set(0, Math.PI * 0.5, 0);
-      root.add(weaponPivot);
+  const clearExternalWeapon = () => {
+    if (externalWeaponPivot) {
+      externalWeaponPivot.parent?.remove(externalWeaponPivot);
+      externalWeaponPivot.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          const ms = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of ms) m.dispose();
+        }
+      });
+      externalWeaponPivot = null;
+      loadedExternalWeaponId = null;
     }
-  } catch {
-    weaponPivot = null;
-  }
+  };
+
+  const attachExternalWeapon = async (weaponId: WeaponSlotId, show: boolean) => {
+    if (weaponId === 'none' || !show) {
+      clearExternalWeapon();
+      return;
+    }
+    if (loadedExternalWeaponId === weaponId && externalWeaponPivot) {
+      externalWeaponPivot.visible = show;
+      return;
+    }
+    const wDef = SELECTABLE_WEAPON_MAP[weaponId];
+    if (!wDef || !wDef.modelUrl || !handBone) return;
+
+    const req = ++weaponReqId;
+    try {
+      const wGltf = await loadGltfCached(wDef.modelUrl);
+      if (req !== weaponReqId) return;
+
+      clearExternalWeapon();
+      const gun = wGltf.scene.clone(true);
+      gun.updateMatrixWorld(true);
+      const gBox = new THREE.Box3().setFromObject(gun);
+      const gSize = gBox.getSize(new THREE.Vector3());
+      const gMax = Math.max(gSize.x, gSize.y, gSize.z, 0.001);
+
+      handBone.updateWorldMatrix(true, false);
+      const ws = new THREE.Vector3();
+      handBone.getWorldScale(ws);
+      const invScale = 1 / Math.max((ws.x + ws.y + ws.z) / 3, 0.001);
+
+      const targetWorldLen = getWeaponWorldLength(weaponId);
+      const s = (targetWorldLen / gMax) * invScale;
+      gun.scale.setScalar(s);
+      const gCenter = gBox.getCenter(new THREE.Vector3());
+      gun.position.set(-gCenter.x * s, -gCenter.y * s, -gCenter.z * s);
+
+      gun.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.castShadow = true;
+          o.receiveShadow = false;
+          if (o.material instanceof THREE.Material) {
+            o.material = o.material.clone();
+          }
+        }
+      });
+
+      const pivot = new THREE.Group();
+      pivot.add(gun);
+
+      if (def.id === 'qt_street_m' || def.id === 'qt_street_f' || def.id === 'qt_urban_m') {
+        pivot.position.set(0.02 * invScale, 0.08 * invScale, 0.14 * invScale);
+        pivot.rotation.set(0, 0, -Math.PI * 0.5);
+      } else if (def.id === 'qt_soldier' || def.id === 'qt_commando' || def.id === 'qt_hazmat') {
+        pivot.position.set(0, 0.08 * invScale, 0.16 * invScale);
+        pivot.rotation.set(0, 0, 0);
+      } else {
+        // Mixamo RightHand socket (soldier_alpha, hvgirl)
+        pivot.position.set(0.04 * invScale, 0.1 * invScale, 0.12 * invScale);
+        pivot.rotation.set(Math.PI * 0.5, 0, 0);
+      }
+
+      pivot.visible = show;
+      handBone.add(pivot);
+      externalWeaponPivot = pivot;
+      loadedExternalWeaponId = weaponId;
+    } catch {
+      // Weapon mesh optional if missing
+    }
+  };
 
   // Setup real AnimationMixer & Animation State Machine
   let mixer: THREE.AnimationMixer | null = null;
@@ -217,15 +338,15 @@ export async function createCharacterRigInstance(
   if (gltf.animations && gltf.animations.length > 0) {
     mixer = new THREE.AnimationMixer(clonedScene);
     const clipMap: Record<AnimState, string[]> = {
-      idle: [...def.idleClipNames, 'Standing', 'Idle', 'idle'],
-      walk: ['Walk', 'Walking', 'soldier_forward', 'walk'],
-      run: ['Run', 'Running', 'soldier_forward', 'run'],
-      jump: ['Jump', 'WalkJump', 'Run', 'Idle'],
-      crouch: ['sneak_pose', 'Sitting', 'Idle', 'idle'],
-      aim: ['Idle', 'idle', 'Standing', 'soldier_idle'],
-      fire: ['Punch', 'Idle', 'idle', 'soldier_idle'],
-      reload: ['Idle', 'idle', 'Standing'],
-      death: ['Death', 'soldier_death1', 'sad_pose'],
+      idle: [...def.idleClipNames, 'Idle', 'idle'],
+      walk: ['Walk_Shoot', 'Walk', 'Walking', 'walk'],
+      run: ['Run_Gun', 'Run_Shoot', 'Run', 'run'],
+      jump: ['Jump', 'Jump_Idle', 'Run'],
+      crouch: ['Duck', 'Idle', 'idle'],
+      aim: ['Idle_Shoot', 'Shoot_OneHanded', 'Idle', 'idle'],
+      fire: ['Idle_Shoot', 'Run_Shoot', 'Shoot_OneHanded', 'Punch', 'Idle'],
+      reload: ['Idle', 'idle'],
+      death: ['Death', 'death'],
     };
 
     for (const state of Object.keys(clipMap) as AnimState[]) {
@@ -265,42 +386,74 @@ export async function createCharacterRigInstance(
       }
       nextAction.play();
       if (prevAction) {
-        prevAction.crossFadeTo(nextAction, next === 'death' ? 0.12 : 0.18, true);
+        prevAction.crossFadeTo(nextAction, next === 'death' ? 0.12 : 0.16, true);
       }
     }
     currentState = next;
   };
 
   const applyCustomization = (custom: CharacterCustomization) => {
-    const outfitTint = new THREE.Color(custom.outfitTintHex || '#ffffff');
-    const hairColor = new THREE.Color(custom.hairColorHex || '#ffffff');
-    const visorColor = new THREE.Color(custom.visorHex || '#d4af37');
+    const shirtHex = custom.outfitTintHex || '#ffffff';
+    const pantsHex = custom.pantsHex || '#ffffff';
+    const hairHex = custom.hairColorHex || '#ffffff';
+    const visorHex = custom.visorHex || '#d4af37';
+
+    const shirtColor = new THREE.Color(shirtHex);
+    const pantsColor = new THREE.Color(pantsHex);
+    const hairColor = new THREE.Color(hairHex);
+    const visorColor = new THREE.Color(visorHex);
 
     for (const m of matMeta) {
+      if (m.isWeaponMesh) continue;
       if (m.kind === 'visor') {
         m.mat.color.copy(visorColor);
         if ('emissive' in m.mat && m.mat.emissive) {
           m.mat.emissive.copy(visorColor);
           if ('emissiveIntensity' in m.mat) {
-            m.mat.emissiveIntensity = 1.35;
+            m.mat.emissiveIntensity = 1.2;
           }
         }
       } else if (m.kind === 'hair') {
-        m.mat.color.copy(custom.hairColorHex.toLowerCase() === '#ffffff' ? m.baseColor : hairColor);
-      } else if (m.kind === 'body') {
-        if (custom.outfitTintHex.toLowerCase() === '#ffffff') {
+        m.mat.color.copy(hairHex.toLowerCase() === '#ffffff' ? m.baseColor : hairColor);
+      } else if (m.kind === 'shirt') {
+        if (shirtHex.toLowerCase() === '#ffffff' && custom.outfitId === 'outfit_default') {
           m.mat.color.copy(m.baseColor);
         } else {
-          m.mat.color.copy(m.baseColor).lerp(outfitTint, 0.56);
+          // Strong visible clothing swap (not barely tinted!)
+          m.mat.color.copy(shirtColor);
         }
+      } else if (m.kind === 'pants') {
+        if (pantsHex.toLowerCase() === '#ffffff') {
+          m.mat.color.copy(m.baseColor);
+        } else {
+          m.mat.color.copy(pantsColor);
+        }
+      } else if (m.kind === 'skin') {
+        m.mat.color.copy(m.baseColor);
       } else {
         m.mat.color.copy(m.baseColor);
       }
       m.mat.needsUpdate = true;
     }
 
-    if (weaponPivot) {
-      weaponPivot.visible = custom.equipRifle;
+    // Real weapon switching: built-in bone-rigged weapons OR external CC0 weapon GLBs
+    const chosenWeapon: WeaponSlotId = custom.equipRifle
+      ? custom.weaponId ?? 'ak'
+      : 'none';
+    const wDef = SELECTABLE_WEAPON_MAP[chosenWeapon];
+
+    if (hasBuiltInWeapons) {
+      for (const node of builtInGuns.values()) node.visible = false;
+      if (chosenWeapon !== 'none' && chosenWeapon !== 'uzi_gold' && wDef?.builtInNodeName && builtInGuns.has(wDef.builtInNodeName)) {
+        clearExternalWeapon();
+        builtInGuns.get(wDef.builtInNodeName)!.visible = true;
+      } else if (chosenWeapon === 'uzi_gold') {
+        void attachExternalWeapon('uzi_gold', true);
+      } else {
+        clearExternalWeapon();
+      }
+    } else {
+      void attachExternalWeapon(chosenWeapon, chosenWeapon !== 'none');
     }
   };
 
@@ -312,14 +465,11 @@ export async function createCharacterRigInstance(
     if (mixer) {
       mixer.update(delta);
     } else if (currentState !== 'death') {
-      // Natural procedural idle/run sway for VRM / un-animated models
       const speed = currentState === 'run' ? 9.5 : currentState === 'walk' ? 6.0 : 2.1;
       const amp = currentState === 'run' ? 0.045 : currentState === 'walk' ? 0.025 : 0.012;
       modelWrap.position.y = Math.sin(elapsed * speed) * amp;
-      modelWrap.rotation.z = Math.sin(elapsed * speed * 0.5) * amp * 0.9;
     }
 
-    // Crouch / Death posture layering
     const targetScaleY = currentState === 'crouch' ? 0.78 : 1;
     modelWrap.scale.y = THREE.MathUtils.damp(modelWrap.scale.y, targetScaleY, 12, delta);
 
@@ -341,15 +491,22 @@ export async function createCharacterRigInstance(
       return currentState;
     },
     hasHandSocket,
-    weaponPivot,
+    get weaponPivot() {
+      return externalWeaponPivot;
+    },
     muzzleOffset: new THREE.Vector3(0.28, 1.32, 0.72),
     setAnimState,
     setWeaponVisible: (v: boolean) => {
-      if (weaponPivot) weaponPivot.visible = v;
+      if (externalWeaponPivot) externalWeaponPivot.visible = v;
+      if (!v) {
+        for (const node of builtInGuns.values()) node.visible = false;
+      }
     },
     update,
     applyCustomization,
     dispose: () => {
+      weaponReqId += 1;
+      clearExternalWeapon();
       if (mixer) mixer.stopAllAction();
       for (const m of matMeta) m.mat.dispose();
     },

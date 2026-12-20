@@ -3,14 +3,24 @@ export type Language = 'ar' | 'en';
 export type GraphicsTier = 'low' | 'medium' | 'high';
 
 export type CharacterId =
+  | 'qt_soldier'
+  | 'qt_commando'
+  | 'qt_hazmat'
+  | 'qt_street_m'
+  | 'qt_street_f'
+  | 'qt_urban_m'
   | 'soldier_alpha'
-  | 'tactical_striker'
-  | 'michelle'
-  | 'hvgirl'
-  | 'xbot'
-  | 'robot_expressive'
-  | 'cesium_man'
-  | 'avatar_orion';
+  | 'hvgirl';
+
+export type WeaponSlotId =
+  | 'ak'
+  | 'ar_heavy'
+  | 'smg'
+  | 'shotgun'
+  | 'sniper'
+  | 'uzi_gold'
+  | 'pistol'
+  | 'none';
 
 export type ModelFormat = 'GLB' | 'VRM';
 
@@ -67,10 +77,12 @@ export type GlooWallSkinId = 'gloo_obsidian' | 'gloo_gold' | 'gloo_ivory';
 export interface CharacterCustomization {
   outfitId: string;
   outfitTintHex: string;
+  pantsHex?: string;
   hairStyleId: string;
   hairColorHex: string;
   visorHex: string;
   equipRifle: boolean;
+  weaponId?: WeaponSlotId;
   glooSkinId?: GlooWallSkinId;
 }
 

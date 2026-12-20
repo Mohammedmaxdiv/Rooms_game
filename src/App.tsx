@@ -911,6 +911,12 @@ export default function App() {
               visorHex,
             })
           }
+          onEquipWeapon={(weaponId) =>
+            store.updateCharacterCustomization(profile.selectedCharacterId, {
+              weaponId,
+              equipRifle: weaponId !== 'none',
+            })
+          }
           onEquipGlooSkin={(glooSkinId: GlooWallSkinId) =>
             store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId })
           }

@@ -1,7 +1,12 @@
 import { useState } from 'react';
-import { Check, Shield, Shirt, Sparkles, Users, X } from 'lucide-react';
-import { CHARACTERS, HAIRSTYLE_CATALOG, OUTFIT_CATALOG } from '../data/characters';
-import { GlooWallSkinId, Language, PlayerProfile } from '../types/lobby';
+import { Check, Crosshair, Shield, Shirt, Sparkles, Users, X } from 'lucide-react';
+import {
+  CHARACTERS,
+  HAIRSTYLE_CATALOG,
+  OUTFIT_CATALOG,
+  SELECTABLE_WEAPONS,
+} from '../data/characters';
+import { GlooWallSkinId, Language, PlayerProfile, WeaponSlotId } from '../types/lobby';
 import { GLOO_WALL_SKINS } from '../weapons/weaponCatalog';
 import { OperatorGlyph } from './OperatorGlyph';
 
@@ -11,11 +16,12 @@ interface InventoryModalProps {
   onSelectCharacter: (id: PlayerProfile['selectedCharacterId']) => void;
   onEquipOutfit: (outfitId: string, tintHex: string) => void;
   onEquipHairstyle: (hairId: string, colorHex: string, visorHex: string) => void;
+  onEquipWeapon?: (weaponId: WeaponSlotId) => void;
   onEquipGlooSkin: (skinId: GlooWallSkinId) => void;
   onClose: () => void;
 }
 
-type InvTab = 'characters' | 'outfits' | 'hair' | 'gloo' | 'masks' | 'backpacks' | 'accessories';
+type InvTab = 'characters' | 'weapons' | 'outfits' | 'hair' | 'gloo';
 
 export function InventoryModal({
   profile,
@@ -23,6 +29,7 @@ export function InventoryModal({
   onSelectCharacter,
   onEquipOutfit,
   onEquipHairstyle,
+  onEquipWeapon,
   onEquipGlooSkin,
   onClose,
 }: InventoryModalProps) {
@@ -30,27 +37,15 @@ export function InventoryModal({
   const [tab, setTab] = useState<InvTab>('characters');
   const activeCustom = profile.customizations[profile.selectedCharacterId];
   const activeGloo: GlooWallSkinId = activeCustom.glooSkinId ?? 'gloo_obsidian';
+  const activeWeapon: WeaponSlotId = activeCustom.equipRifle ? (activeCustom.weaponId ?? 'ak') : 'none';
 
   const tabs: { id: InvTab; label: string }[] = [
     { id: 'characters', label: isAr ? `الشخصيات (${CHARACTERS.length})` : `Heroes (${CHARACTERS.length})` },
+    { id: 'weapons', label: isAr ? `الأسلحة (${SELECTABLE_WEAPONS.length - 1})` : `Weapons (${SELECTABLE_WEAPONS.length - 1})` },
     { id: 'outfits', label: isAr ? `الملابس (${OUTFIT_CATALOG.length})` : `Outfits (${OUTFIT_CATALOG.length})` },
-    { id: 'hair', label: isAr ? `التسريحات (${HAIRSTYLE_CATALOG.length})` : `Hair (${HAIRSTYLE_CATALOG.length})` },
+    { id: 'hair', label: isAr ? `الشعر (${HAIRSTYLE_CATALOG.length})` : `Hair (${HAIRSTYLE_CATALOG.length})` },
     { id: 'gloo', label: isAr ? `جدار Gloo (${GLOO_WALL_SKINS.length})` : `Gloo (${GLOO_WALL_SKINS.length})` },
-    { id: 'masks', label: isAr ? 'الأقنعة (0)' : 'Masks (0)' },
-    { id: 'backpacks', label: isAr ? 'الحقائب (0)' : 'Bags (0)' },
-    { id: 'accessories', label: isAr ? 'الإكسسوارات (0)' : 'Extras (0)' },
   ];
-
-  const renderEmptyAsset = (titleAr: string, titleEn: string) => (
-    <div className="rg-card rounded-2xl p-10 text-center space-y-2 max-w-md mx-auto">
-      <div className="text-sm font-extrabold text-[#d4af37]">{isAr ? titleAr : titleEn}</div>
-      <p className="text-xs text-[#949494] leading-relaxed">
-        {isAr
-          ? 'لا توجد ملفات GLB مستقلة مرفقة لهذه الفئة في النسخة المحلية الحالية.'
-          : 'No standalone 3D GLB assets are bundled for this category in the current offline build.'}
-      </p>
-    </div>
-  );
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85">
@@ -64,7 +59,7 @@ export function InventoryModal({
               {isAr ? 'المخزون' : 'Inventory'}
             </h2>
             <p className="text-[11px] text-[#949494]">
-              {isAr ? 'جميع الأصول المتاحة محلياً دون بيانات وهمية' : 'All locally bundled real assets'}
+              {isAr ? 'الشخصيات والأسلحة والملابس الجاهزة للتجهيز' : 'Characters, weapons, and outfits ready to equip'}
             </p>
           </div>
           <button
@@ -111,7 +106,7 @@ export function InventoryModal({
                     }`}
                   >
                     <div className="relative aspect-square rounded-xl overflow-hidden border border-white/10">
-                      <OperatorGlyph characterId={ch.id} showFormatBadge />
+                      <OperatorGlyph characterId={ch.id} />
                       {isSelected && (
                         <span className="absolute bottom-1 end-1 w-5 h-5 rounded-full bg-[#d4af37] text-[#050506] flex items-center justify-center">
                           <Check className="w-3 h-3 stroke-[3]" />
@@ -126,7 +121,36 @@ export function InventoryModal({
                       <div className="text-[10px] text-[#d4af37] font-semibold truncate">
                         {isAr ? ch.roleAr : ch.roleEn}
                       </div>
-                      <div className="text-[9px] text-[#949494] truncate mt-0.5">{ch.licenseLabel}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {tab === 'weapons' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {SELECTABLE_WEAPONS.filter((w) => w.id !== 'none').map((w) => {
+                const isEquipped = activeWeapon === w.id;
+                return (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => onEquipWeapon?.(w.id)}
+                    className={`text-start rounded-2xl border p-3.5 transition cursor-pointer space-y-2 ${
+                      isEquipped
+                        ? 'bg-[#1c1c21] border-[#d4af37]'
+                        : 'bg-[#0b0b0d] border-white/15 hover:border-[#8c6d1f]'
+                    }`}
+                  >
+                    <div className="h-14 rounded-xl bg-[#141418] border border-[#8c6d1f]/35 flex items-center justify-center">
+                      <Crosshair className="w-7 h-7 text-[#d4af37]" />
+                    </div>
+                    <div className="text-xs font-extrabold text-white truncate">
+                      {isAr ? w.nameAr : w.nameEn}
+                    </div>
+                    <div className="text-[10px] text-[#d4af37] font-bold">
+                      {isEquipped ? (isAr ? 'مُجهّز الآن' : 'Equipped') : isAr ? 'تجهيز' : 'Equip'}
                     </div>
                   </button>
                 );
@@ -149,22 +173,27 @@ export function InventoryModal({
                         : 'bg-[#0b0b0d] border-white/15 hover:border-[#8c6d1f]'
                     }`}
                   >
-                    <div className="h-24 rounded-xl overflow-hidden bg-[#141418] mb-2 flex items-center justify-center">
-                      {item.previewImageUrl ? (
-                        <img
-                          src={item.previewImageUrl}
-                          alt={isAr ? item.nameAr : item.nameEn}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <Shirt className="w-9 h-9 text-[#d4af37]" />
-                      )}
+                    <div
+                      className="h-20 rounded-xl mb-2 flex items-center justify-center border border-[#8c6d1f]/40"
+                      style={{ backgroundColor: item.tintHex }}
+                    >
+                      <Shirt
+                        className="w-8 h-8"
+                        style={{
+                          color:
+                            item.tintHex.toLowerCase() === '#ffffff' ||
+                            item.tintHex.toLowerCase() === '#f4f4f5' ||
+                            item.tintHex.toLowerCase() === '#d4af37'
+                              ? '#050506'
+                              : '#ffffff',
+                        }}
+                      />
                     </div>
                     <div className="text-xs font-extrabold text-white truncate">
                       {isAr ? item.nameAr : item.nameEn}
                     </div>
                     <div className="text-[10px] text-[#d4af37] mt-0.5 font-bold">
-                      {isEquipped ? (isAr ? 'مُجهّز' : 'Equipped') : isAr ? 'تجهيز' : 'Equip'}
+                      {isEquipped ? (isAr ? 'مُجهّز' : 'Equipped') : isAr ? 'ارتداء' : 'Equip'}
                     </div>
                   </button>
                 );
@@ -239,10 +268,6 @@ export function InventoryModal({
               })}
             </div>
           )}
-
-          {tab === 'masks' && renderEmptyAsset('الأقنعة غير مرفقة بعد', 'No Mask Assets Yet')}
-          {tab === 'backpacks' && renderEmptyAsset('الحقائب غير مرفقة بعد', 'No Backpack Assets Yet')}
-          {tab === 'accessories' && renderEmptyAsset('الإكسسوارات غير مرفقة بعد', 'No Accessory Assets Yet')}
         </div>
       </div>
     </div>

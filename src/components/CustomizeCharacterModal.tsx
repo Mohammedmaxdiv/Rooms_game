@@ -12,9 +12,23 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { CHARACTERS, CHARACTER_MAP, HAIRSTYLE_CATALOG, OUTFIT_CATALOG } from '../data/characters';
+import {
+  CHARACTERS,
+  CHARACTER_MAP,
+  HAIRSTYLE_CATALOG,
+  OUTFIT_CATALOG,
+  PANTS_SWATCHES,
+  SELECTABLE_WEAPONS,
+} from '../data/characters';
 import { CameraPreset } from '../three/LobbyScene';
-import { CharacterCustomization, CharacterId, GlooWallSkinId, Language, PlayerProfile } from '../types/lobby';
+import {
+  CharacterCustomization,
+  CharacterId,
+  GlooWallSkinId,
+  Language,
+  PlayerProfile,
+  WeaponSlotId,
+} from '../types/lobby';
 import { GLOO_WALL_SKINS } from '../weapons/weaponCatalog';
 import { OperatorGlyph } from './OperatorGlyph';
 
@@ -33,7 +47,7 @@ interface CustomizeCharacterModalProps {
   onResetCustomization: (id: CharacterId) => void;
 }
 
-type CustTab = 'characters' | 'outfits' | 'hair' | 'gloo' | 'accessories' | 'identity';
+type CustTab = 'characters' | 'outfits' | 'weapons' | 'hair' | 'gloo' | 'identity';
 
 const VISOR_SWATCHES = ['#d4af37', '#f2cf66', '#ffffff', '#d4d4d4', '#949494', '#1c1c21'];
 
@@ -60,6 +74,8 @@ export function CustomizeCharacterModal({
   const charDef = CHARACTER_MAP[charId];
   const custom = profile.customizations[charId];
   const activeGloo: GlooWallSkinId = custom.glooSkinId ?? 'gloo_obsidian';
+  const activeWeapon: WeaponSlotId = custom.equipRifle ? (custom.weaponId ?? 'ak') : 'none';
+  const activePantsHex = (custom.pantsHex ?? '#ffffff').toLowerCase();
 
   const handleSaveName = () => {
     if (!draftName.trim()) return;
@@ -78,67 +94,27 @@ export function CustomizeCharacterModal({
   const tabs: { id: CustTab; label: string; icon: React.ReactNode }[] = [
     { id: 'characters', label: isAr ? 'الشخصيات' : 'Heroes', icon: <Users className="w-3.5 h-3.5" /> },
     { id: 'outfits', label: isAr ? 'الملابس' : 'Outfits', icon: <Shirt className="w-3.5 h-3.5" /> },
-    { id: 'hair', label: isAr ? 'التسريحات' : 'Hair', icon: <Sparkles className="w-3.5 h-3.5" /> },
+    { id: 'weapons', label: isAr ? 'الأسلحة' : 'Weapons', icon: <Crosshair className="w-3.5 h-3.5" /> },
+    { id: 'hair', label: isAr ? 'الشعر' : 'Hair', icon: <Sparkles className="w-3.5 h-3.5" /> },
     { id: 'gloo', label: isAr ? 'جدار Gloo' : 'Gloo', icon: <Shield className="w-3.5 h-3.5" /> },
-    { id: 'accessories', label: isAr ? 'إضافات' : 'Extras', icon: <Crosshair className="w-3.5 h-3.5" /> },
     { id: 'identity', label: isAr ? 'الهوية' : 'ID', icon: <User className="w-3.5 h-3.5" /> },
   ];
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-end p-3 sm:p-5 pointer-events-none">
-      {/* Camera controls floating on the opposite side over the 3D viewport */}
+    <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-end p-2.5 sm:p-5 pointer-events-none">
+      {/* Single sleek side panel — no extra floating box obscuring the 3D character */}
       <div
-        className="fixed bottom-4 start-4 rg-panel rounded-2xl p-2.5 pointer-events-auto flex flex-col gap-2 w-60 max-w-[46vw]"
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#d4af37]">
-          <Camera className="w-3.5 h-3.5" />
-          <span>{isAr ? 'زاوية الكاميرا' : 'Camera View'}</span>
-        </div>
-        <div className="grid grid-cols-4 gap-1">
-          {presets.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => onChangeCameraPreset(p.id)}
-              className={`h-7 rounded-lg text-[10px] font-extrabold cursor-pointer transition ${
-                cameraPreset === p.id
-                  ? 'bg-[#d4af37] text-[#050506]'
-                  : 'bg-[#141418] text-white border border-[#8c6d1f]/40 hover:border-[#d4af37]'
-              }`}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex items-center gap-2">
-          <ZoomIn className="w-3.5 h-3.5 text-[#949494] shrink-0" />
-          <input
-            type="range"
-            min={0.65}
-            max={1.65}
-            step={0.05}
-            value={zoom}
-            onChange={(e) => onChangeZoom(Number(e.target.value))}
-            className="w-full accent-[#d4af37] cursor-pointer"
-          />
-          <span className="text-[10px] font-mono text-white w-8 text-end">{zoom.toFixed(1)}x</span>
-        </div>
-      </div>
-
-      {/* Main Customization Panel */}
-      <div
-        className="rg-panel w-full max-w-[400px] max-h-[85vh] flex flex-col rounded-2xl pointer-events-auto overflow-hidden"
+        className="rg-panel w-full max-w-[392px] max-h-[56vh] sm:max-h-[86vh] flex flex-col rounded-2xl pointer-events-auto overflow-hidden"
         dir={isAr ? 'rtl' : 'ltr'}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#8c6d1f]/40 bg-[#0b0b0d]">
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#8c6d1f]/40 bg-[#0b0b0d]">
           <div>
             <h2 className="text-sm sm:text-base font-extrabold text-white">
-              {isAr ? 'تخصيص الشخصية' : 'Customize Operator'}
+              {isAr ? 'تخصيص الشخصية' : 'Customize Character'}
             </h2>
             <p className="text-[11px] text-[#d4af37] font-semibold">
-              {isAr ? charDef.nameAr : charDef.nameEn} · {charDef.format}
+              {isAr ? charDef.nameAr : charDef.nameEn} · {isAr ? charDef.roleAr : charDef.roleEn}
             </p>
           </div>
           <button
@@ -151,8 +127,41 @@ export function CustomizeCharacterModal({
           </button>
         </div>
 
+        {/* Inline compact camera controls inside panel */}
+        <div className="px-3 py-2 border-b border-[#8c6d1f]/25 bg-[#050506] flex flex-wrap items-center gap-2">
+          <Camera className="w-3.5 h-3.5 text-[#d4af37] shrink-0" />
+          <div className="flex items-center gap-1 flex-1 min-w-[140px]">
+            {presets.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onChangeCameraPreset(p.id)}
+                className={`flex-1 h-6 rounded text-[10px] font-extrabold cursor-pointer transition ${
+                  cameraPreset === p.id
+                    ? 'bg-[#d4af37] text-[#050506]'
+                    : 'bg-[#141418] text-white border border-white/10 hover:border-[#8c6d1f]'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 w-24 shrink-0">
+            <ZoomIn className="w-3 h-3 text-[#949494]" />
+            <input
+              type="range"
+              min={0.65}
+              max={1.6}
+              step={0.05}
+              value={zoom}
+              onChange={(e) => onChangeZoom(Number(e.target.value))}
+              className="w-full accent-[#d4af37] cursor-pointer"
+            />
+          </div>
+        </div>
+
         {/* Category Tabs */}
-        <div className="grid grid-cols-3 gap-1 p-2 border-b border-[#8c6d1f]/30 bg-[#050506]">
+        <div className="grid grid-cols-3 gap-1 p-2 border-b border-[#8c6d1f]/30 bg-[#0b0b0d]">
           {tabs.map((item) => (
             <button
               key={item.id}
@@ -194,7 +203,9 @@ export function CustomizeCharacterModal({
                       <div className="text-xs font-extrabold text-white truncate">
                         {isAr ? ch.nameAr : ch.nameEn}
                       </div>
-                      <div className="text-[10px] text-[#d4af37] font-mono">{ch.format}</div>
+                      <div className="text-[10px] text-[#949494] truncate">
+                        {isAr ? ch.roleAr : ch.roleEn}
+                      </div>
                     </div>
                   </button>
                 );
@@ -204,87 +215,136 @@ export function CustomizeCharacterModal({
 
           {tab === 'outfits' && (
             <>
-              <div className="rg-card rounded-xl p-2.5 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Crosshair className="w-4 h-4 text-[#d4af37] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white truncate">
-                      {isAr ? 'إظهار البندقية باليد' : 'Equip Assault Rifle'}
-                    </div>
-                    <div className="text-[10px] text-[#949494] truncate">
-                      {isAr ? 'تركيب حقيقي على عظم اليد اليمنى' : 'Real RightHand bone socket'}
-                    </div>
-                  </div>
+              <div>
+                <div className="text-xs font-bold text-white mb-2">
+                  {isAr ? 'السترة / القميص التكتيكي' : 'Top / Tactical Outfit'}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onUpdateCustomization(charId, { equipRifle: !custom.equipRifle })}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-extrabold shrink-0 cursor-pointer ${
-                    custom.equipRifle
-                      ? 'bg-[#d4af37] text-[#050506]'
-                      : 'bg-[#141418] text-[#949494] border border-white/15'
-                  }`}
-                >
-                  {custom.equipRifle ? (isAr ? 'مفعّل' : 'ON') : isAr ? 'مخفي' : 'OFF'}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  {OUTFIT_CATALOG.map((item) => {
+                    const isEquipped = custom.outfitId === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateCustomization(charId, {
+                            outfitId: item.id,
+                            outfitTintHex: item.tintHex,
+                          })
+                        }
+                        className={`text-start rounded-xl border p-2 flex items-center gap-2.5 transition cursor-pointer ${
+                          isEquipped
+                            ? 'bg-[#1c1c21] border-[#d4af37]'
+                            : 'bg-[#0b0b0d] border-white/15 hover:border-[#8c6d1f]'
+                        }`}
+                      >
+                        <span
+                          className="w-9 h-9 rounded-lg border border-[#8c6d1f]/70 shrink-0 flex items-center justify-center"
+                          style={{ backgroundColor: item.tintHex }}
+                        >
+                          {isEquipped && (
+                            <Check
+                              className="w-4 h-4 stroke-[3]"
+                              style={{
+                                color:
+                                  item.tintHex.toLowerCase() === '#f4f4f5' ||
+                                  item.tintHex.toLowerCase() === '#ffffff' ||
+                                  item.tintHex.toLowerCase() === '#d4af37'
+                                    ? '#050506'
+                                    : '#ffffff',
+                              }}
+                            />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-bold text-white truncate">
+                            {isAr ? item.nameAr : item.nameEn}
+                          </div>
+                          <div className="text-[9px] text-[#d4af37]">
+                            {isEquipped ? (isAr ? 'مُجهّز' : 'Active') : isAr ? 'ارتداء' : 'Equip'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                {OUTFIT_CATALOG.map((item) => {
-                  const isEquipped = custom.outfitId === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() =>
-                        onUpdateCustomization(charId, {
-                          outfitId: item.id,
-                          outfitTintHex: item.tintHex,
-                        })
-                      }
-                      className={`text-start rounded-xl border p-2 transition cursor-pointer ${
-                        isEquipped
-                          ? 'bg-[#1c1c21] border-[#d4af37]'
-                          : 'bg-[#0b0b0d] border-white/15 hover:border-[#8c6d1f]'
-                      }`}
-                    >
-                      <div className="relative h-16 rounded-lg overflow-hidden bg-[#141418] mb-1.5 flex items-center justify-center">
-                        {item.previewImageUrl ? (
-                          <img
-                            src={item.previewImageUrl}
-                            alt={isAr ? item.nameAr : item.nameEn}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <Shirt className="w-7 h-7 text-[#d4af37]" />
-                        )}
-                        {isEquipped && (
-                          <span className="absolute top-1 end-1 rounded bg-[#d4af37] text-[#050506] px-1.5 py-0.5 text-[9px] font-extrabold">
-                            {isAr ? 'مُجهّز' : 'Active'}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] font-bold text-white truncate">
-                        {isAr ? item.nameAr : item.nameEn}
-                      </div>
-                      <div className="text-[10px] text-[#949494] mt-0.5 truncate">
-                        {item.sourceLabel}
-                      </div>
-                    </button>
-                  );
-                })}
+              <div>
+                <div className="text-xs font-bold text-white mb-2">
+                  {isAr ? 'لون البنطال' : 'Pants Color'}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {PANTS_SWATCHES.map((sw) => {
+                    const active = activePantsHex === sw.hex.toLowerCase();
+                    return (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        onClick={() => onUpdateCustomization(charId, { pantsHex: sw.hex })}
+                        className={`h-8 rounded-lg border px-2 flex items-center gap-1.5 text-[10px] font-bold cursor-pointer ${
+                          active
+                            ? 'bg-[#1c1c21] border-[#d4af37] text-[#f2cf66]'
+                            : 'bg-[#0b0b0d] border-white/15 text-white hover:border-[#8c6d1f]'
+                        }`}
+                      >
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-white/40 shrink-0"
+                          style={{ backgroundColor: sw.hex }}
+                        />
+                        <span className="truncate">{isAr ? sw.nameAr : sw.nameEn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </>
           )}
 
+          {tab === 'weapons' && (
+            <div className="space-y-2">
+              <p className="text-[11px] text-[#949494]">
+                {isAr
+                  ? 'اختر السلاح ليظهر مباشرة في يد الشخصية ثلاثية الأبعاد.'
+                  : 'Select a firearm to equip directly inside the character right hand.'}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {SELECTABLE_WEAPONS.map((w) => {
+                  const active = activeWeapon === w.id;
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateCustomization(charId, {
+                          weaponId: w.id,
+                          equipRifle: w.id !== 'none',
+                        })
+                      }
+                      className={`rounded-xl border p-2.5 text-start flex items-center justify-between gap-2 cursor-pointer transition ${
+                        active
+                          ? 'bg-[#1c1c21] border-[#d4af37]'
+                          : 'bg-[#0b0b0d] border-white/15 hover:border-[#8c6d1f]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-extrabold text-white truncate">
+                          {isAr ? w.nameAr : w.nameEn}
+                        </div>
+                        <div className="text-[9px] text-[#d4af37] uppercase font-mono">
+                          {w.category}
+                        </div>
+                      </div>
+                      {active && <Check className="w-4 h-4 text-[#d4af37] shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {tab === 'hair' && (
             <>
-              <div className="rg-card rounded-xl p-2.5 text-[11px] text-[#d4d4d4] leading-relaxed">
-                {isAr
-                  ? 'ملاحظة صادقة: الأصول المحلية الحالية تدعم تلوين القناع/العدسة والشعر المدمج في النماذج التي تحتوي على خامة منفصلة (مثل Nova). ملفات تسريحات شعر 3D مستقلة (GLB) غير مرفقة في الحزمة الحالية.'
-                  : 'Honest note: local rigs support visor/accent tinting and built-in hair tinting on models with separate hair meshes (e.g. Nova). Standalone 3D hairstyle GLB files are not bundled yet.'}
-              </div>
-
               <div className="grid grid-cols-2 gap-2">
                 {HAIRSTYLE_CATALOG.map((hs) => {
                   const isEquipped = custom.hairStyleId === hs.id;
@@ -314,7 +374,7 @@ export function CustomizeCharacterModal({
                           {isAr ? hs.nameAr : hs.nameEn}
                         </div>
                         <div className="text-[10px] text-[#d4af37]">
-                          {isEquipped ? (isAr ? 'مُفعّل' : 'Active') : isAr ? 'متاح' : 'Ready'}
+                          {isEquipped ? (isAr ? 'مُفعّل' : 'Active') : isAr ? 'اختيار' : 'Select'}
                         </div>
                       </div>
                     </button>
@@ -348,11 +408,6 @@ export function CustomizeCharacterModal({
 
           {tab === 'gloo' && (
             <div className="space-y-2.5">
-              <p className="text-[11px] text-[#949494]">
-                {isAr
-                  ? 'اختر مظهر جدار Gloo الذي يظهر داخل المباريات بأبعاد تصادم ثابتة ومتوازنة.'
-                  : 'Select the Gloo Wall finish used in matches with fixed competitive dimensions.'}
-              </p>
               {GLOO_WALL_SKINS.map((skin) => {
                 const selected = activeGloo === skin.id;
                 return (
@@ -379,7 +434,7 @@ export function CustomizeCharacterModal({
                           {isAr ? skin.nameAr : skin.nameEn}
                         </div>
                         <div className="text-[10px] text-[#949494]">
-                          {isAr ? 'متاح محلياً' : 'Locally Available'}
+                          {isAr ? 'متاح محلياً' : 'Available'}
                         </div>
                       </div>
                     </div>
@@ -387,21 +442,6 @@ export function CustomizeCharacterModal({
                   </button>
                 );
               })}
-            </div>
-          )}
-
-          {tab === 'accessories' && (
-            <div className="space-y-2.5">
-              <div className="rg-card rounded-xl p-4 text-center space-y-2">
-                <div className="text-xs font-extrabold text-[#d4af37]">
-                  {isAr ? 'الأقنعة والحقائب والإكسسوارات (GLB)' : 'Masks, Backpacks & Accessories'}
-                </div>
-                <p className="text-[11px] text-[#949494] leading-relaxed">
-                  {isAr
-                    ? 'غير مرفقة بأصول ثلاثية الأبعاد منفصلة في الحزمة المحلية الحالية. نعرض هذه الحالة بصدق دون عناصر وهمية.'
-                    : 'No standalone 3D GLB assets for masks, backpacks, or accessories are bundled in this offline package yet.'}
-                </p>
-              </div>
             </div>
           )}
 
@@ -425,7 +465,7 @@ export function CustomizeCharacterModal({
                     onClick={handleSaveName}
                     className="rg-btn-gold h-9 px-3 rounded-lg text-xs font-extrabold cursor-pointer"
                   >
-                    {savedNotice ? (isAr ? 'تم الحفظ' : 'Saved') : isAr ? 'حفظ' : 'Save'}
+                    {savedNotice ? (isAr ? 'تم' : 'Saved') : isAr ? 'حفظ' : 'Save'}
                   </button>
                 </div>
               </div>
@@ -463,7 +503,7 @@ export function CustomizeCharacterModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-[#8c6d1f]/30 bg-[#0b0b0d]">
+        <div className="flex items-center justify-between gap-2 px-4 py-2 border-t border-[#8c6d1f]/30 bg-[#0b0b0d]">
           <button
             type="button"
             onClick={() => onResetCustomization(charId)}
@@ -477,7 +517,7 @@ export function CustomizeCharacterModal({
             onClick={onClose}
             className="rg-btn-gold h-8 px-4 rounded-lg text-xs font-extrabold cursor-pointer"
           >
-            {isAr ? 'إغلاق' : 'Done'}
+            {isAr ? 'تم' : 'Done'}
           </button>
         </div>
       </div>
