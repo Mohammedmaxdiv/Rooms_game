@@ -3,14 +3,14 @@ export type Language = 'ar' | 'en';
 export type GraphicsTier = 'low' | 'medium' | 'high';
 
 export type CharacterId =
-  | 'qt_soldier'
-  | 'qt_commando'
-  | 'qt_hazmat'
-  | 'qt_street_m'
-  | 'qt_street_f'
-  | 'qt_urban_m'
+  | 'swat_ops'
+  | 'ely_commando'
   | 'soldier_alpha'
-  | 'hvgirl';
+  | 'arissa'
+  | 'eve_raider'
+  | 'maria_gold'
+  | 'akai_shadow'
+  | 'lola_striker';
 
 export type WeaponSlotId =
   | 'ak'

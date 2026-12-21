@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CHARACTER_MAP, SELECTABLE_WEAPON_MAP } from '../data/characters';
@@ -16,24 +17,20 @@ export type AnimState =
   | 'death';
 
 const gltfLoader = new GLTFLoader();
+const fbxLoader = new FBXLoader();
 const gltfCache = new Map<string, Promise<GLTF>>();
+const animClipCache = new Map<string, Promise<THREE.AnimationClip | null>>();
 
-const BUILTIN_WEAPON_NODES = new Set([
-  'AK',
-  'GrenadeLauncher',
-  'Knife_1',
-  'Knife_2',
-  'Pistol',
-  'Revolver',
-  'Revolver_Small',
-  'RocketLauncher',
-  'ShortCannon',
-  'Shotgun',
-  'Shovel',
-  'SMG',
-  'Sniper',
-  'Sniper_2',
-]);
+const SHARED_MIXAMO_ANIMS: Record<string, string> = {
+  idle: '/models/animations/idle.fbx',
+  rifle_idle: '/models/animations/rifle_idle.fbx',
+  walk: '/models/animations/walk.fbx',
+  run: '/models/animations/run.fbx',
+  rifle_run: '/models/animations/rifle_run.fbx',
+  rifle_fire: '/models/animations/rifle_fire.fbx',
+  jump: '/models/animations/jump.fbx',
+  death: '/models/animations/death.fbx',
+};
 
 export function loadGltfCached(url: string): Promise<GLTF> {
   const existing = gltfCache.get(url);
@@ -53,16 +50,87 @@ export function loadGltfCached(url: string): Promise<GLTF> {
   return p;
 }
 
+function loadMixamoClipCached(key: string): Promise<THREE.AnimationClip | null> {
+  const url = SHARED_MIXAMO_ANIMS[key];
+  if (!url) return Promise.resolve(null);
+  const existing = animClipCache.get(key);
+  if (existing) return existing;
+
+  const p = new Promise<THREE.AnimationClip | null>((resolve) => {
+    fbxLoader.load(
+      url,
+      (fbx) => {
+        const clip = fbx.animations && fbx.animations[0] ? fbx.animations[0] : null;
+        if (clip) clip.name = key;
+        resolve(clip);
+      },
+      undefined,
+      () => {
+        animClipCache.delete(key);
+        resolve(null);
+      },
+    );
+  });
+  animClipCache.set(key, p);
+  return p;
+}
+
+function canonicalBoneKey(raw: string): string {
+  return raw
+    .replace(/^Armature_/i, '')
+    .replace(/^mixamorig[:_]?/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
+
+/**
+ * Retargets a Mixamo FBX AnimationClip onto ANY Mixamo-rigged GLB character
+ * regardless of bone name prefix (`mixamorig:Hips` vs `mixamorigHips`).
+ * Uses scale-invariant `.quaternion` tracks only so limbs never explode, sink, or float.
+ */
+function retargetClipToRig(
+  clip: THREE.AnimationClip,
+  boneNameLookup: Map<string, string>,
+): THREE.AnimationClip | null {
+  const tracks: THREE.KeyframeTrack[] = [];
+  for (const track of clip.tracks) {
+    const dotIdx = track.name.lastIndexOf('.');
+    if (dotIdx <= 0) continue;
+    const rawBone = track.name.slice(0, dotIdx);
+    const prop = track.name.slice(dotIdx + 1);
+    if (prop !== 'quaternion') continue;
+
+    const targetBone = boneNameLookup.get(canonicalBoneKey(rawBone));
+    if (!targetBone) continue;
+
+    const cloned = track.clone();
+    cloned.name = `${targetBone}.quaternion`;
+    tracks.push(cloned);
+  }
+  if (tracks.length === 0) return null;
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+}
+
+function buildBoneLookup(root: THREE.Object3D): Map<string, string> {
+  const map = new Map<string, string>();
+  root.traverse((obj) => {
+    if (obj.name) {
+      const key = canonicalBoneKey(obj.name);
+      if (key && !map.has(key)) {
+        map.set(key, obj.name);
+      }
+    }
+  });
+  return map;
+}
+
 function findRightHandBone(root: THREE.Object3D): THREE.Object3D | null {
   const priorities = [
     /^mixamorig:RightHand$/i,
     /^Armature_mixamorig:RightHand$/i,
-    /^FistR$/i,
-    /^Fist\.R$/i,
-    /^Middle1\.R$/i,
+    /^mixamorigRightHand$/i,
+    /^RightHand$/i,
     /^Hand\.R$/i,
-    /^LowerArmR$/i,
-    /^LowerArm\.R$/i,
   ];
   for (const regex of priorities) {
     let found: THREE.Object3D | null = null;
@@ -76,64 +144,38 @@ function findRightHandBone(root: THREE.Object3D): THREE.Object3D | null {
   return null;
 }
 
-function pickClip(clips: THREE.AnimationClip[], candidates: string[]): THREE.AnimationClip | null {
-  for (const cand of candidates) {
-    const found = clips.find((c) => c.name.toLowerCase() === cand.toLowerCase());
-    if (found) return found;
-  }
-  for (const cand of candidates) {
-    const found = clips.find((c) => c.name.toLowerCase().includes(cand.toLowerCase()));
-    if (found) return found;
-  }
-  return null;
-}
-
-type MatRole = 'shirt' | 'pants' | 'hair' | 'visor' | 'skin' | 'accent';
+type MatRole = 'body' | 'skin' | 'eye' | 'visor';
 
 function classifyMaterial(name: string, meshName: string): MatRole {
   const lower = (name || meshName || '').toLowerCase();
-  if (lower.includes('visor')) return 'visor';
-  if (lower.includes('hair')) return 'hair';
-  if (lower.includes('pant') || lower.includes('belt')) return 'pants';
-  if (
-    lower.includes('skin') ||
-    lower.includes('face') ||
-    lower.includes('pupil') ||
-    lower.includes('iris') ||
-    lower === 'white'
-  ) {
+  if (lower.includes('visor') || lower.includes('glow')) return 'visor';
+  if (lower.includes('eye') || lower.includes('brow') || lower.includes('mouth') || lower.includes('teeth')) {
+    return 'eye';
+  }
+  if (lower.includes('head') || lower.includes('skin') || lower.includes('face')) {
     return 'skin';
   }
-  if (
-    lower.includes('shirt') ||
-    lower.includes('character_main') ||
-    lower.includes('enemy_red') ||
-    lower.includes('hazmat_main') ||
-    lower.includes('vanguardbodymat')
-  ) {
-    return 'shirt';
-  }
-  return 'accent';
+  return 'body';
 }
 
 function getWeaponWorldLength(weaponId: WeaponSlotId): number {
   switch (weaponId) {
     case 'sniper':
-      return 0.98;
+      return 1.02;
     case 'shotgun':
-      return 0.84;
+      return 0.86;
     case 'ar_heavy':
-      return 0.82;
+      return 0.84;
     case 'ak':
-      return 0.78;
+      return 0.8;
     case 'smg':
-      return 0.54;
+      return 0.56;
     case 'uzi_gold':
-      return 0.42;
+      return 0.44;
     case 'pistol':
-      return 0.3;
+      return 0.31;
     default:
-      return 0.7;
+      return 0.72;
   }
 }
 
@@ -155,16 +197,20 @@ export interface RigInstance {
 }
 
 /**
- * Loads a real articulated humanoid shooter character with full skeletal joints,
- * real clothing material slots (shirt/pants/hair/visor), selectable bone-attached
- * 3D firearms (built-in or CC0 GLB), and AnimationMixer crossFadeTo blending.
+ * Loads a high-detail AAA Mixamo humanoid shooter character (9K–27K tris, PBR textures,
+ * 49–73 skeletal joints), drives it with real motion-captured Mixamo FBX animations
+ * (quaternion-retargeted across all rigs), and mounts real 3D firearms on RightHand.
  */
 export async function createCharacterRigInstance(
   characterId: CharacterId,
   customization?: CharacterCustomization,
 ): Promise<RigInstance> {
   const def = CHARACTER_MAP[characterId];
-  const gltf = await loadGltfCached(def.modelUrl);
+  const [gltf, idleClipRaw, rifleIdleRaw] = await Promise.all([
+    loadGltfCached(def.modelUrl),
+    loadMixamoClipCached('idle'),
+    loadMixamoClipCached('rifle_idle'),
+  ]);
 
   const clonedScene = SkeletonUtils.clone(gltf.scene);
   const root = new THREE.Group();
@@ -175,16 +221,6 @@ export async function createCharacterRigInstance(
   clonedScene.scale.set(1, 1, 1);
   clonedScene.updateMatrixWorld(true);
 
-  // Measure body bounding box WITHOUT hidden built-in guns throwing off height
-  const builtInGuns = new Map<string, THREE.Object3D>();
-  clonedScene.traverse((obj) => {
-    if (BUILTIN_WEAPON_NODES.has(obj.name)) {
-      builtInGuns.set(obj.name, obj);
-      obj.visible = false;
-    }
-  });
-
-  clonedScene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(clonedScene);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
@@ -200,23 +236,12 @@ export async function createCharacterRigInstance(
     mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial | THREE.MeshPhongMaterial;
     baseColor: THREE.Color;
     kind: MatRole;
-    isWeaponMesh: boolean;
   }[] = [];
-
-  const isInsideBuiltInGun = (obj: THREE.Object3D): boolean => {
-    let cur: THREE.Object3D | null = obj;
-    while (cur) {
-      if (BUILTIN_WEAPON_NODES.has(cur.name)) return true;
-      cur = cur.parent;
-    }
-    return false;
-  };
 
   clonedScene.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
-      const gunMesh = isInsideBuiltInGun(obj);
       obj.castShadow = true;
-      obj.receiveShadow = !gunMesh;
+      obj.receiveShadow = true;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       const clonedMats = mats.map((m) => {
         const clone = m.clone();
@@ -225,11 +250,13 @@ export async function createCharacterRigInstance(
           clone instanceof THREE.MeshBasicMaterial ||
           clone instanceof THREE.MeshPhongMaterial
         ) {
+          if (clone instanceof THREE.MeshStandardMaterial) {
+            clone.roughness = Math.min(0.85, Math.max(0.32, clone.roughness));
+          }
           matMeta.push({
             mat: clone,
             baseColor: clone.color.clone(),
             kind: classifyMaterial(clone.name || '', obj.name || ''),
-            isWeaponMesh: gunMesh,
           });
         }
         return clone;
@@ -241,35 +268,35 @@ export async function createCharacterRigInstance(
   modelWrap.add(clonedScene);
   root.add(modelWrap);
 
+  const boneLookup = buildBoneLookup(clonedScene);
   const handBone = findRightHandBone(clonedScene);
   const hasHandSocket = Boolean(handBone);
-  const hasBuiltInWeapons = builtInGuns.size > 0;
 
-  let externalWeaponPivot: THREE.Group | null = null;
-  let loadedExternalWeaponId: WeaponSlotId | null = null;
+  let weaponPivot: THREE.Group | null = null;
+  let loadedWeaponId: WeaponSlotId | null = null;
   let weaponReqId = 0;
 
-  const clearExternalWeapon = () => {
-    if (externalWeaponPivot) {
-      externalWeaponPivot.parent?.remove(externalWeaponPivot);
-      externalWeaponPivot.traverse((o) => {
+  const clearWeapon = () => {
+    if (weaponPivot) {
+      weaponPivot.parent?.remove(weaponPivot);
+      weaponPivot.traverse((o) => {
         if (o instanceof THREE.Mesh) {
           const ms = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of ms) m.dispose();
         }
       });
-      externalWeaponPivot = null;
-      loadedExternalWeaponId = null;
+      weaponPivot = null;
+      loadedWeaponId = null;
     }
   };
 
-  const attachExternalWeapon = async (weaponId: WeaponSlotId, show: boolean) => {
+  const attachWeapon = async (weaponId: WeaponSlotId, show: boolean) => {
     if (weaponId === 'none' || !show) {
-      clearExternalWeapon();
+      clearWeapon();
       return;
     }
-    if (loadedExternalWeaponId === weaponId && externalWeaponPivot) {
-      externalWeaponPivot.visible = show;
+    if (loadedWeaponId === weaponId && weaponPivot) {
+      weaponPivot.visible = show;
       return;
     }
     const wDef = SELECTABLE_WEAPON_MAP[weaponId];
@@ -280,7 +307,7 @@ export async function createCharacterRigInstance(
       const wGltf = await loadGltfCached(wDef.modelUrl);
       if (req !== weaponReqId) return;
 
-      clearExternalWeapon();
+      clearWeapon();
       const gun = wGltf.scene.clone(true);
       gun.updateMatrixWorld(true);
       const gBox = new THREE.Box3().setFromObject(gun);
@@ -311,74 +338,88 @@ export async function createCharacterRigInstance(
       const pivot = new THREE.Group();
       pivot.add(gun);
 
-      if (def.id === 'qt_street_m' || def.id === 'qt_street_f' || def.id === 'qt_urban_m') {
-        pivot.position.set(0.02 * invScale, 0.08 * invScale, 0.14 * invScale);
-        pivot.rotation.set(0, 0, -Math.PI * 0.5);
-      } else if (def.id === 'qt_soldier' || def.id === 'qt_commando' || def.id === 'qt_hazmat') {
-        pivot.position.set(0, 0.08 * invScale, 0.16 * invScale);
-        pivot.rotation.set(0, 0, 0);
-      } else {
-        // Mixamo RightHand socket (soldier_alpha, hvgirl)
-        pivot.position.set(0.04 * invScale, 0.1 * invScale, 0.12 * invScale);
-        pivot.rotation.set(Math.PI * 0.5, 0, 0);
-      }
+      // RightHand bone grip alignment for Mixamo humanoid skeletons
+      pivot.position.set(0.03 * invScale, 0.08 * invScale, 0.1 * invScale);
+      pivot.rotation.set(Math.PI * 0.5, 0, Math.PI * 0.5);
 
       pivot.visible = show;
       handBone.add(pivot);
-      externalWeaponPivot = pivot;
-      loadedExternalWeaponId = weaponId;
+      weaponPivot = pivot;
+      loadedWeaponId = weaponId;
     } catch {
-      // Weapon mesh optional if missing
+      // Optional prop
     }
   };
 
-  // Setup real AnimationMixer & Animation State Machine
-  let mixer: THREE.AnimationMixer | null = null;
+  // Setup real AnimationMixer driven by motion-captured Mixamo FBX clips
+  const mixer = new THREE.AnimationMixer(clonedScene);
   const actions: Partial<Record<AnimState, THREE.AnimationAction>> = {};
-  if (gltf.animations && gltf.animations.length > 0) {
-    mixer = new THREE.AnimationMixer(clonedScene);
-    const clipMap: Record<AnimState, string[]> = {
-      idle: [...def.idleClipNames, 'Idle', 'idle'],
-      walk: ['Walk_Shoot', 'Walk', 'Walking', 'walk'],
-      run: ['Run_Gun', 'Run_Shoot', 'Run', 'run'],
-      jump: ['Jump', 'Jump_Idle', 'Run'],
-      crouch: ['Duck', 'Idle', 'idle'],
-      aim: ['Idle_Shoot', 'Shoot_OneHanded', 'Idle', 'idle'],
-      fire: ['Idle_Shoot', 'Run_Shoot', 'Shoot_OneHanded', 'Punch', 'Idle'],
-      reload: ['Idle', 'idle'],
-      death: ['Death', 'death'],
-    };
+  let disposed = false;
 
-    for (const state of Object.keys(clipMap) as AnimState[]) {
-      const clip = pickClip(gltf.animations, clipMap[state]);
-      if (clip) {
-        const action = mixer.clipAction(clip);
-        if (state === 'death') {
-          action.setLoop(THREE.LoopOnce, 1);
-          action.clampWhenFinished = true;
-        } else {
-          action.setLoop(THREE.LoopRepeat, Infinity);
-        }
-        actions[state] = action;
-      }
+  const registerClip = (state: AnimState, clip: THREE.AnimationClip | null, loopOnce = false) => {
+    if (!clip || disposed) return;
+    const action = mixer.clipAction(clip);
+    if (loopOnce) {
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = true;
+    } else {
+      action.setLoop(THREE.LoopRepeat, Infinity);
     }
+    actions[state] = action;
+  };
 
-    if (actions.idle) {
-      actions.idle.reset().play();
-    }
+  const hasWeaponEquipped = Boolean(
+    customization?.equipRifle && (customization?.weaponId ?? 'ak') !== 'none',
+  );
+  const retargetedIdle = idleClipRaw ? retargetClipToRig(idleClipRaw, boneLookup) : null;
+  const retargetedRifleIdle = rifleIdleRaw ? retargetClipToRig(rifleIdleRaw, boneLookup) : null;
+
+  // Prefer built-in Idle on soldier_alpha if retargeting didn't match, otherwise real Mixamo mocap
+  const initialIdleClip = hasWeaponEquipped
+    ? (retargetedRifleIdle ?? retargetedIdle)
+    : (retargetedIdle ?? retargetedRifleIdle);
+
+  const builtInIdle = gltf.animations?.find((c) => c.name.toLowerCase().includes('idle')) ?? null;
+  registerClip('idle', initialIdleClip ?? builtInIdle);
+  if (retargetedRifleIdle) registerClip('aim', retargetedRifleIdle);
+  if (actions.idle) {
+    actions.idle.reset().play();
+    mixer.update(0.016);
   }
+
+  // Stream remaining mocap combat animations in parallel without blocking initial hero spawn
+  void Promise.all([
+    loadMixamoClipCached('walk'),
+    loadMixamoClipCached('run'),
+    loadMixamoClipCached('rifle_run'),
+    loadMixamoClipCached('rifle_fire'),
+    loadMixamoClipCached('jump'),
+    loadMixamoClipCached('death'),
+  ]).then(([walkRaw, runRaw, rifleRunRaw, fireRaw, jumpRaw, deathRaw]) => {
+    if (disposed) return;
+    const rWalk = walkRaw ? retargetClipToRig(walkRaw, boneLookup) : null;
+    const rRun = runRaw ? retargetClipToRig(runRaw, boneLookup) : null;
+    const rRifleRun = rifleRunRaw ? retargetClipToRig(rifleRunRaw, boneLookup) : null;
+    const rFire = fireRaw ? retargetClipToRig(fireRaw, boneLookup) : null;
+    const rJump = jumpRaw ? retargetClipToRig(jumpRaw, boneLookup) : null;
+    const rDeath = deathRaw ? retargetClipToRig(deathRaw, boneLookup) : null;
+
+    registerClip('walk', rWalk ?? gltf.animations?.find((c) => /walk/i.test(c.name)) ?? null);
+    registerClip('run', rRifleRun ?? rRun ?? gltf.animations?.find((c) => /run/i.test(c.name)) ?? null);
+    registerClip('fire', rFire);
+    registerClip('jump', rJump);
+    registerClip('death', rDeath, true);
+  });
 
   let currentState: AnimState = 'idle';
   let fireKick = 0;
 
   const setAnimState = (next: AnimState) => {
-    if (next === 'fire') {
-      fireKick = 1.0;
-    }
+    if (next === 'fire') fireKick = 1.0;
     if (next === currentState) return;
     const prevAction = actions[currentState];
     const nextAction = actions[next] ?? actions.idle;
-    if (mixer && nextAction && nextAction !== prevAction) {
+    if (nextAction && nextAction !== prevAction) {
       nextAction.reset();
       if (next === 'death') {
         nextAction.setLoop(THREE.LoopOnce, 1);
@@ -386,74 +427,55 @@ export async function createCharacterRigInstance(
       }
       nextAction.play();
       if (prevAction) {
-        prevAction.crossFadeTo(nextAction, next === 'death' ? 0.12 : 0.16, true);
+        prevAction.crossFadeTo(nextAction, next === 'death' ? 0.14 : 0.18, true);
       }
     }
     currentState = next;
   };
 
   const applyCustomization = (custom: CharacterCustomization) => {
-    const shirtHex = custom.outfitTintHex || '#ffffff';
-    const pantsHex = custom.pantsHex || '#ffffff';
-    const hairHex = custom.hairColorHex || '#ffffff';
-    const visorHex = custom.visorHex || '#d4af37';
-
-    const shirtColor = new THREE.Color(shirtHex);
-    const pantsColor = new THREE.Color(pantsHex);
-    const hairColor = new THREE.Color(hairHex);
-    const visorColor = new THREE.Color(visorHex);
+    const outfitHex = custom.outfitTintHex || '#ffffff';
+    const isDefault =
+      custom.outfitId === 'outfit_default' && outfitHex.toLowerCase() === '#ffffff';
+    const outfitColor = new THREE.Color(outfitHex);
+    const visorColor = new THREE.Color(custom.visorHex || '#d4af37');
 
     for (const m of matMeta) {
-      if (m.isWeaponMesh) continue;
-      if (m.kind === 'visor') {
+      if (m.kind === 'eye' || m.kind === 'skin') {
+        // Keep faces, eyes, eyebrows, teeth, and skin 100% authentic natural human tones
+        m.mat.color.copy(m.baseColor);
+      } else if (m.kind === 'visor') {
         m.mat.color.copy(visorColor);
         if ('emissive' in m.mat && m.mat.emissive) {
           m.mat.emissive.copy(visorColor);
           if ('emissiveIntensity' in m.mat) {
-            m.mat.emissiveIntensity = 1.2;
+            m.mat.emissiveIntensity = 1.15;
           }
         }
-      } else if (m.kind === 'hair') {
-        m.mat.color.copy(hairHex.toLowerCase() === '#ffffff' ? m.baseColor : hairColor);
-      } else if (m.kind === 'shirt') {
-        if (shirtHex.toLowerCase() === '#ffffff' && custom.outfitId === 'outfit_default') {
-          m.mat.color.copy(m.baseColor);
-        } else {
-          // Strong visible clothing swap (not barely tinted!)
-          m.mat.color.copy(shirtColor);
-        }
-      } else if (m.kind === 'pants') {
-        if (pantsHex.toLowerCase() === '#ffffff') {
-          m.mat.color.copy(m.baseColor);
-        } else {
-          m.mat.color.copy(pantsColor);
-        }
-      } else if (m.kind === 'skin') {
+      } else if (isDefault) {
         m.mat.color.copy(m.baseColor);
       } else {
-        m.mat.color.copy(m.baseColor);
+        // Preserve underlying PBR leather/fabric texture shading while visibly swapping outfit tone
+        m.mat.color.copy(m.baseColor).lerp(outfitColor, 0.72);
       }
       m.mat.needsUpdate = true;
     }
 
-    // Real weapon switching: built-in bone-rigged weapons OR external CC0 weapon GLBs
     const chosenWeapon: WeaponSlotId = custom.equipRifle
-      ? custom.weaponId ?? 'ak'
+      ? (custom.weaponId ?? 'ak')
       : 'none';
-    const wDef = SELECTABLE_WEAPON_MAP[chosenWeapon];
+    void attachWeapon(chosenWeapon, chosenWeapon !== 'none');
 
-    if (hasBuiltInWeapons) {
-      for (const node of builtInGuns.values()) node.visible = false;
-      if (chosenWeapon !== 'none' && chosenWeapon !== 'uzi_gold' && wDef?.builtInNodeName && builtInGuns.has(wDef.builtInNodeName)) {
-        clearExternalWeapon();
-        builtInGuns.get(wDef.builtInNodeName)!.visible = true;
-      } else if (chosenWeapon === 'uzi_gold') {
-        void attachExternalWeapon('uzi_gold', true);
-      } else {
-        clearExternalWeapon();
+    // Switch idle pose between armed tactical stance and relaxed natural stance
+    if (retargetedRifleIdle && retargetedIdle && currentState === 'idle') {
+      const targetClip = chosenWeapon !== 'none' ? retargetedRifleIdle : retargetedIdle;
+      const curAction = actions.idle;
+      if (curAction && curAction.getClip() !== targetClip) {
+        const nextAction = mixer.clipAction(targetClip);
+        nextAction.reset().play();
+        curAction.crossFadeTo(nextAction, 0.25, true);
+        actions.idle = nextAction;
       }
-    } else {
-      void attachExternalWeapon(chosenWeapon, chosenWeapon !== 'none');
     }
   };
 
@@ -461,14 +483,8 @@ export async function createCharacterRigInstance(
     applyCustomization(customization);
   }
 
-  const update = (delta: number, elapsed: number) => {
-    if (mixer) {
-      mixer.update(delta);
-    } else if (currentState !== 'death') {
-      const speed = currentState === 'run' ? 9.5 : currentState === 'walk' ? 6.0 : 2.1;
-      const amp = currentState === 'run' ? 0.045 : currentState === 'walk' ? 0.025 : 0.012;
-      modelWrap.position.y = Math.sin(elapsed * speed) * amp;
-    }
+  const update = (delta: number, _elapsed: number) => {
+    mixer.update(delta);
 
     const targetScaleY = currentState === 'crouch' ? 0.78 : 1;
     modelWrap.scale.y = THREE.MathUtils.damp(modelWrap.scale.y, targetScaleY, 12, delta);
@@ -492,22 +508,20 @@ export async function createCharacterRigInstance(
     },
     hasHandSocket,
     get weaponPivot() {
-      return externalWeaponPivot;
+      return weaponPivot;
     },
     muzzleOffset: new THREE.Vector3(0.28, 1.32, 0.72),
     setAnimState,
     setWeaponVisible: (v: boolean) => {
-      if (externalWeaponPivot) externalWeaponPivot.visible = v;
-      if (!v) {
-        for (const node of builtInGuns.values()) node.visible = false;
-      }
+      if (weaponPivot) weaponPivot.visible = v;
     },
     update,
     applyCustomization,
     dispose: () => {
+      disposed = true;
       weaponReqId += 1;
-      clearExternalWeapon();
-      if (mixer) mixer.stopAllAction();
+      clearWeapon();
+      mixer.stopAllAction();
       for (const m of matMeta) m.mat.dispose();
     },
   };

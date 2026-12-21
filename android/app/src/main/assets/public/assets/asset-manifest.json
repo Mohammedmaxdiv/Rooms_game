@@ -1,169 +1,35 @@
 {
-  "manifestVersion": "2.0.0",
+  "manifestVersion": "3.0.0",
   "project": "ROOM GAMES",
-  "generatedAt": "2026-12-20",
-  "policy": "Only locally bundled, openly available CC0/public sample 3D assets verified as valid glTF 2.0 binaries. No external runtime links. No unauthorized copyrighted game rips.",
+  "generatedAt": "2026-12-21",
+  "policy": "Locally bundled, high-detail rigged humanoid 3D characters, Mixamo motion-capture animations, and CC0 3D weapons. No external runtime dependencies.",
   "characters": [
-    {
-      "id": "qt_soldier",
-      "name": "Wolf",
-      "path": "/models/characters/qt_soldier.glb",
-      "bytes": 1396864,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal (Quaternius)",
-      "jointCount": 43,
-      "animations": ["Death", "Duck", "HitReact", "Idle", "Idle_Shoot", "Jump", "Jump_Idle", "Jump_Land", "No", "Punch", "Run", "Run_Gun", "Run_Shoot", "Walk", "Walk_Shoot", "Wave", "Yes"],
-      "builtInWeapons": 14,
-      "status": "integrated"
-    },
-    {
-      "id": "qt_commando",
-      "name": "Falcon",
-      "path": "/models/characters/qt_commando.glb",
-      "bytes": 1346008,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal (Quaternius)",
-      "jointCount": 43,
-      "animations": ["Death", "Duck", "HitReact", "Idle", "Idle_Shoot", "Jump", "Jump_Idle", "Jump_Land", "No", "Punch", "Run", "Run_Gun", "Run_Shoot", "Walk", "Walk_Shoot", "Wave", "Yes"],
-      "builtInWeapons": 14,
-      "status": "integrated"
-    },
-    {
-      "id": "qt_hazmat",
-      "name": "Viper",
-      "path": "/models/characters/qt_hazmat.glb",
-      "bytes": 1385752,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal (Quaternius)",
-      "jointCount": 43,
-      "animations": ["Death", "Duck", "HitReact", "Idle", "Idle_Shoot", "Jump", "Jump_Idle", "Jump_Land", "No", "Punch", "Run", "Run_Gun", "Run_Shoot", "Walk", "Walk_Shoot", "Wave", "Yes"],
-      "builtInWeapons": 14,
-      "status": "integrated"
-    },
-    {
-      "id": "qt_street_m",
-      "name": "Rami",
-      "path": "/models/characters/qt_street_m.glb",
-      "bytes": 1179188,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal (Quaternius)",
-      "jointCount": 23,
-      "rightHandBone": "FistR",
-      "animations": ["Death", "Idle", "Jump", "Punch", "RecieveHit", "Roll", "Run", "Victory", "Walk"],
-      "status": "integrated"
-    },
-    {
-      "id": "qt_street_f",
-      "name": "Layla",
-      "path": "/models/characters/qt_street_f.glb",
-      "bytes": 1187024,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal (Quaternius)",
-      "jointCount": 23,
-      "rightHandBone": "FistR",
-      "animations": ["Death", "Idle", "Jump", "Punch", "RecieveHit", "Roll", "Run", "Victory", "Walk"],
-      "status": "integrated"
-    },
-    {
-      "id": "qt_urban_m",
-      "name": "Karim",
-      "path": "/models/characters/qt_urban_m.glb",
-      "bytes": 1028980,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal (Quaternius)",
-      "jointCount": 23,
-      "rightHandBone": "FistR",
-      "animations": ["Death", "Idle", "Jump", "Run", "Shoot_OneHanded", "Walk"],
-      "status": "integrated"
-    },
-    {
-      "id": "soldier_alpha",
-      "name": "Vanguard",
-      "path": "/models/characters/soldier_alpha.glb",
-      "bytes": 2160468,
-      "source": "https://github.com/mrdoob/three.js/blob/dev/examples/models/gltf/Soldier.glb",
-      "license": "Mixamo / Three.js Sample Asset",
-      "jointCount": 49,
-      "rightHandBone": "mixamorig:RightHand",
-      "animations": ["Idle", "Run", "TPose", "Walk"],
-      "status": "integrated"
-    },
-    {
-      "id": "hvgirl",
-      "name": "Nova",
-      "path": "/models/characters/hvgirl.glb",
-      "bytes": 2920060,
-      "source": "https://github.com/BabylonJS/Assets",
-      "license": "BabylonJS Public Sample Asset",
-      "jointCount": 49,
-      "rightHandBone": "mixamorig:RightHand",
-      "animations": ["Idle", "Samba", "Walking", "WalkingBack"],
-      "status": "integrated"
-    }
+    { "id": "swat_ops", "name": "SWAT Ops", "path": "/models/characters/swat_ops.glb", "tris": 19450, "joints": 69, "source": "Mixamo (SWAT)", "status": "integrated" },
+    { "id": "ely_commando", "name": "Wolf Commando", "path": "/models/characters/ely_commando.glb", "tris": 14808, "joints": 67, "source": "Mixamo (Ely Vanguard)", "status": "integrated" },
+    { "id": "soldier_alpha", "name": "Vanguard", "path": "/models/characters/soldier_alpha.glb", "tris": 11376, "joints": 49, "source": "Mixamo / Three.js Soldier.glb", "status": "integrated" },
+    { "id": "arissa", "name": "Arissa", "path": "/models/characters/arissa.glb", "tris": 8970, "joints": 73, "source": "Mixamo (Arissa)", "status": "integrated" },
+    { "id": "eve_raider", "name": "Eve Raider", "path": "/models/characters/eve_raider.glb", "tris": 27207, "joints": 65, "source": "Mixamo (Eve)", "status": "integrated" },
+    { "id": "maria_gold", "name": "Maria Gold", "path": "/models/characters/maria_gold.glb", "tris": 14566, "joints": 65, "source": "Mixamo (Maria)", "status": "integrated" },
+    { "id": "akai_shadow", "name": "Akai Shadow", "path": "/models/characters/akai_shadow.glb", "tris": 10386, "joints": 65, "source": "Mixamo (Akai)", "status": "integrated" },
+    { "id": "lola_striker", "name": "Lola Striker", "path": "/models/characters/lola_striker.glb", "tris": 9825, "joints": 67, "source": "Mixamo (Lola)", "status": "integrated" }
+  ],
+  "animations": [
+    { "id": "idle", "path": "/models/animations/idle.fbx" },
+    { "id": "rifle_idle", "path": "/models/animations/rifle_idle.fbx" },
+    { "id": "walk", "path": "/models/animations/walk.fbx" },
+    { "id": "run", "path": "/models/animations/run.fbx" },
+    { "id": "rifle_run", "path": "/models/animations/rifle_run.fbx" },
+    { "id": "rifle_fire", "path": "/models/animations/rifle_fire.fbx" },
+    { "id": "jump", "path": "/models/animations/jump.fbx" },
+    { "id": "death", "path": "/models/animations/death.fbx" }
   ],
   "weapons": [
-    {
-      "id": "ar_tactical",
-      "name": "AK Tactical",
-      "path": "/models/weapons/ar_tactical.glb",
-      "bytes": 69492,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal",
-      "status": "integrated"
-    },
-    {
-      "id": "ar_heavy",
-      "name": "M4 Heavy",
-      "path": "/models/weapons/ar_heavy.glb",
-      "bytes": 74732,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal",
-      "status": "integrated"
-    },
-    {
-      "id": "smg_rapid",
-      "name": "MP5 Rapid",
-      "path": "/models/weapons/smg_rapid.glb",
-      "bytes": 62980,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal",
-      "status": "integrated"
-    },
-    {
-      "id": "shotgun_pump",
-      "name": "M1014 Shotgun",
-      "path": "/models/weapons/shotgun_pump.glb",
-      "bytes": 67768,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal",
-      "status": "integrated"
-    },
-    {
-      "id": "sniper_elite",
-      "name": "AWM Sniper",
-      "path": "/models/weapons/sniper_elite.glb",
-      "bytes": 79524,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal",
-      "status": "integrated"
-    },
-    {
-      "id": "uzi_gold",
-      "name": "Gold UZI",
-      "path": "/models/weapons/uzi_gold.glb",
-      "bytes": 37120,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal",
-      "status": "integrated"
-    },
-    {
-      "id": "pistol_ops",
-      "name": "Tactical Pistol",
-      "path": "/models/weapons/pistol_ops.glb",
-      "bytes": 61520,
-      "source": "https://github.com/Touhid-HZ/shooter-asset-library",
-      "license": "CC0 1.0 Universal",
-      "status": "integrated"
-    }
+    { "id": "ar_tactical", "path": "/models/weapons/ar_tactical.glb", "license": "CC0 1.0" },
+    { "id": "ar_heavy", "path": "/models/weapons/ar_heavy.glb", "license": "CC0 1.0" },
+    { "id": "smg_rapid", "path": "/models/weapons/smg_rapid.glb", "license": "CC0 1.0" },
+    { "id": "shotgun_pump", "path": "/models/weapons/shotgun_pump.glb", "license": "CC0 1.0" },
+    { "id": "sniper_elite", "path": "/models/weapons/sniper_elite.glb", "license": "CC0 1.0" },
+    { "id": "uzi_gold", "path": "/models/weapons/uzi_gold.glb", "license": "CC0 1.0" },
+    { "id": "pistol_ops", "path": "/models/weapons/pistol_ops.glb", "license": "CC0 1.0" }
   ]
 }
