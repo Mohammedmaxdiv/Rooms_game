@@ -4,7 +4,7 @@ import { CHARACTER_MAP } from '../data/characters';
 import { CharacterCustomization, CharacterId } from '../types/lobby';
 import { createCharacterRigInstance } from './rigController';
 
-const CACHE_KEY_PREFIX = 'rg_portrait_v3_';
+const CACHE_KEY_PREFIX = 'rg_portrait_v4_';
 const SIZE = 192;
 
 const memoryCache = new Map<string, string>();
@@ -149,12 +149,14 @@ export function requestCharacterPortrait(
           scene.environment = sharedEnvTarget.texture;
         }
 
-        const hemi = new THREE.HemisphereLight('#ffffff', '#1b1508', 1.15);
-        const keyLight = new THREE.DirectionalLight('#fff6e5', 2.4);
+        const hemi = new THREE.HemisphereLight('#ffffff', '#1b1508', 1.2);
+        const keyLight = new THREE.DirectionalLight('#fff6e5', 2.3);
         keyLight.position.set(1.8, 3.0, 2.8);
-        const rimGold = new THREE.DirectionalLight('#d4af37', 1.8);
+        const faceFill = new THREE.DirectionalLight('#fff2e0', 0.95);
+        faceFill.position.set(-1.5, 2.0, 3.2);
+        const rimGold = new THREE.DirectionalLight('#d4af37', 1.6);
         rimGold.position.set(-2.2, 2.2, -1.8);
-        scene.add(hemi, keyLight, rimGold);
+        scene.add(hemi, keyLight, faceFill, rimGold);
 
         const snapCustom: CharacterCustomization = {
           ...(custom ?? CHARACTER_MAP[id].defaultCustomization),
@@ -164,19 +166,19 @@ export function requestCharacterPortrait(
         rig = await createCharacterRigInstance(id, snapCustom);
         rig.setAnimState('idle');
         rig.update(0.05, 0.05);
-        rig.root.rotation.y = 0.22;
+        rig.root.rotation.y = 0.2;
         scene.add(rig.root);
 
         // Compute upper-body portrait framing from actual world bounds
         rig.root.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(rig.root);
         const h = Math.max(box.max.y - box.min.y, 1.0);
-        const headY = box.min.y + h * 0.78;
-        const dist = Math.max(0.85, h * 0.65);
+        const headY = box.min.y + h * 0.81;
+        const dist = Math.max(0.82, h * 0.62);
 
         const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
-        camera.position.set(0, headY + 0.03, dist);
-        camera.lookAt(0, headY - 0.05, 0);
+        camera.position.set(0, headY + 0.02, dist);
+        camera.lookAt(0, headY - 0.04, 0);
 
         renderer.render(scene, camera);
         const dataUrl = renderer.domElement.toDataURL('image/png');

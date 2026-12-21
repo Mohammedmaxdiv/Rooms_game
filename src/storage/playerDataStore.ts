@@ -35,8 +35,8 @@ export function createInitialPlayerProfile(): PlayerProfile {
   return {
     playerId: generateLocalId(),
     playerName: `Player_${suffix}`,
-    avatarCharacterId: 'swat_ops',
-    selectedCharacterId: 'swat_ops',
+    avatarCharacterId: 'swat_guy',
+    selectedCharacterId: 'swat_guy',
     totalXp: 0, // Dynamic: starts at 0 -> calculated level is Lv.1
     coins: 0,
     gems: 0,

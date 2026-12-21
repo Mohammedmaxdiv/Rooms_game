@@ -28,14 +28,14 @@ const ALLOWED_MODES = new Map<string, number>([
 
 const ALLOWED_MAPS = new Set(['white_room', 'small_island', 'tower_room', 'jungle_ruins']);
 const ALLOWED_CHARS = new Set([
+  'swat_guy',
   'swat_ops',
   'ely_commando',
-  'soldier_alpha',
-  'arissa',
-  'eve_raider',
-  'maria_gold',
-  'akai_shadow',
-  'lola_striker',
+  'remy_pro',
+  'alex_hunter',
+  'david_striker',
+  'racer_apex',
+  'ninja_shade',
 ]);
 
 type TeamId = 'alpha' | 'bravo' | 'spectator';
@@ -448,7 +448,7 @@ async function startServer(): Promise<void> {
         const playerId = sanitizeText(msg.playerId, 80);
         const playerName = sanitizeText(msg.playerName, 20);
         const rawChar = typeof msg.characterId === 'string' ? msg.characterId : '';
-        const characterId = ALLOWED_CHARS.has(rawChar) ? rawChar : 'swat_ops';
+        const characterId = ALLOWED_CHARS.has(rawChar) ? rawChar : 'swat_guy';
         const role = msg.role === 'spectator' ? 'spectator' : 'player';
         const password = typeof msg.password === 'string' ? msg.password.trim() : '';
         const hostToken = msg.hostToken;

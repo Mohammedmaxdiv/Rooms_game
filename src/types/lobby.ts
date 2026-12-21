@@ -3,14 +3,14 @@ export type Language = 'ar' | 'en';
 export type GraphicsTier = 'low' | 'medium' | 'high';
 
 export type CharacterId =
+  | 'swat_guy'
   | 'swat_ops'
   | 'ely_commando'
-  | 'soldier_alpha'
-  | 'arissa'
-  | 'eve_raider'
-  | 'maria_gold'
-  | 'akai_shadow'
-  | 'lola_striker';
+  | 'remy_pro'
+  | 'alex_hunter'
+  | 'david_striker'
+  | 'racer_apex'
+  | 'ninja_shade';
 
 export type WeaponSlotId =
   | 'ak'

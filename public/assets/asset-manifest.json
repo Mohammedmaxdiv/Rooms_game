@@ -1,17 +1,17 @@
 {
-  "manifestVersion": "3.0.0",
+  "manifestVersion": "4.0.0",
   "project": "ROOM GAMES",
   "generatedAt": "2026-12-21",
-  "policy": "Locally bundled, high-detail rigged humanoid 3D characters, Mixamo motion-capture animations, and CC0 3D weapons. No external runtime dependencies.",
+  "policy": "Locally bundled, ultra-high-poly realistic humanoid 3D characters, Mixamo motion-capture animations, and CC0 3D weapons. No external runtime dependencies.",
   "characters": [
+    { "id": "swat_guy", "name": "Apex SWAT", "path": "/models/characters/swat_guy.glb", "tris": 46301, "joints": 65, "source": "Mixamo (SWAT Guy)", "status": "integrated" },
     { "id": "swat_ops", "name": "SWAT Ops", "path": "/models/characters/swat_ops.glb", "tris": 19450, "joints": 69, "source": "Mixamo (SWAT)", "status": "integrated" },
     { "id": "ely_commando", "name": "Wolf Commando", "path": "/models/characters/ely_commando.glb", "tris": 14808, "joints": 67, "source": "Mixamo (Ely Vanguard)", "status": "integrated" },
-    { "id": "soldier_alpha", "name": "Vanguard", "path": "/models/characters/soldier_alpha.glb", "tris": 11376, "joints": 49, "source": "Mixamo / Three.js Soldier.glb", "status": "integrated" },
-    { "id": "arissa", "name": "Arissa", "path": "/models/characters/arissa.glb", "tris": 8970, "joints": 73, "source": "Mixamo (Arissa)", "status": "integrated" },
-    { "id": "eve_raider", "name": "Eve Raider", "path": "/models/characters/eve_raider.glb", "tris": 27207, "joints": 65, "source": "Mixamo (Eve)", "status": "integrated" },
-    { "id": "maria_gold", "name": "Maria Gold", "path": "/models/characters/maria_gold.glb", "tris": 14566, "joints": 65, "source": "Mixamo (Maria)", "status": "integrated" },
-    { "id": "akai_shadow", "name": "Akai Shadow", "path": "/models/characters/akai_shadow.glb", "tris": 10386, "joints": 65, "source": "Mixamo (Akai)", "status": "integrated" },
-    { "id": "lola_striker", "name": "Lola Striker", "path": "/models/characters/lola_striker.glb", "tris": 9825, "joints": 67, "source": "Mixamo (Lola)", "status": "integrated" }
+    { "id": "remy_pro", "name": "Karim", "path": "/models/characters/remy_pro.glb", "tris": 35196, "joints": 67, "source": "Mixamo (Remy)", "status": "integrated" },
+    { "id": "alex_hunter", "name": "Alex Hunter", "path": "/models/characters/alex_hunter.glb", "tris": 41532, "joints": 65, "source": "Mixamo (Alex)", "status": "integrated" },
+    { "id": "david_striker", "name": "Tarek", "path": "/models/characters/david_striker.glb", "tris": 47869, "joints": 65, "source": "Mixamo (David)", "status": "integrated" },
+    { "id": "racer_apex", "name": "Apex Racer", "path": "/models/characters/racer_apex.glb", "tris": 49867, "joints": 65, "source": "Mixamo (Racer)", "status": "integrated" },
+    { "id": "ninja_shade", "name": "Phantom Ops", "path": "/models/characters/ninja_shade.glb", "tris": 24780, "joints": 65, "source": "Mixamo (Ninja)", "status": "integrated" }
   ],
   "animations": [
     { "id": "idle", "path": "/models/animations/idle.fbx" },

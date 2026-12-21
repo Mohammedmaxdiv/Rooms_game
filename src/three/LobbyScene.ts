@@ -151,8 +151,6 @@ export class LobbySceneController {
   private loadRequestId = 0;
   private onLoadState?: LoadStateCallback;
 
-  private outerRingMat!: THREE.MeshStandardMaterial;
-  private innerRingMat!: THREE.MeshStandardMaterial;
   private dustPoints!: THREE.Points;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private disposableTextures: THREE.Texture[] = [];
@@ -210,7 +208,7 @@ export class LobbySceneController {
     this.setupLighting();
     this.buildObsidianArena();
 
-    this.characterHolder.position.set(0, 0.07, 0);
+    this.characterHolder.position.set(0, 0, 0);
     this.scene.add(this.characterHolder);
 
     this.updateCameraFraming(width, height);
@@ -236,26 +234,31 @@ export class LobbySceneController {
 
   private setupLighting(): void {
     // Luxury warm-white key + brushed gold rim + crisp ivory fill
-    const hemi = new THREE.HemisphereLight('#f5f5f5', '#17140d', 1.1);
+    const hemi = new THREE.HemisphereLight('#f8f8fa', '#161410', 1.15);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#fff8eb', 2.45);
-    keyLight.position.set(3.2, 6.4, 4.5);
+    const keyLight = new THREE.DirectionalLight('#fff8eb', 2.4);
+    keyLight.position.set(2.8, 6.2, 4.4);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 1024;
     keyLight.shadow.mapSize.height = 1024;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 16;
-    const d = 3.2;
+    const d = 2.8;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
     keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
+    keyLight.shadow.bias = -0.00025;
+    keyLight.shadow.normalBias = 0.015;
     this.scene.add(keyLight);
 
-    const goldRimL = new THREE.SpotLight('#d4af37', 42, 18, Math.PI / 4, 0.55, 1.4);
+    // Soft front face & eye fill so facial features and hair depth read naturally
+    const faceFill = new THREE.DirectionalLight('#fff2e0', 0.95);
+    faceFill.position.set(-1.6, 2.0, 3.8);
+    this.scene.add(faceFill);
+
+    const goldRimL = new THREE.SpotLight('#d4af37', 40, 18, Math.PI / 4, 0.55, 1.4);
     goldRimL.position.set(-3.8, 3.5, -2.5);
     goldRimL.target.position.set(0, 1.0, 0);
     this.scene.add(goldRimL, goldRimL.target);
@@ -265,8 +268,8 @@ export class LobbySceneController {
     whiteRimR.target.position.set(0, 1.0, 0);
     this.scene.add(whiteRimR, whiteRimR.target);
 
-    const floorBounce = new THREE.PointLight('#d4af37', 1.9, 5.5, 2);
-    floorBounce.position.set(0, 0.35, 1.1);
+    const floorBounce = new THREE.PointLight('#d4af37', 1.4, 5.2, 2);
+    floorBounce.position.set(0, 0.45, 1.25);
     this.scene.add(floorBounce);
   }
 
@@ -292,66 +295,7 @@ export class LobbySceneController {
     this.disposableGeometries.push(floorGeo);
     this.disposableMaterials.push(floorMat);
 
-    // Circular black-and-gold luxury pedestal
-    const baseGeo = new THREE.CylinderGeometry(1.06, 1.18, 0.07, 48);
-    const baseMat = new THREE.MeshStandardMaterial({
-      color: '#111114',
-      roughness: 0.26,
-      metalness: 0.85,
-    });
-    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
-    baseMesh.position.y = 0.035;
-    baseMesh.receiveShadow = true;
-    this.scene.add(baseMesh);
-    this.disposableGeometries.push(baseGeo);
-    this.disposableMaterials.push(baseMat);
-
-    const outerGeo = new THREE.RingGeometry(0.98, 1.07, 48);
-    this.outerRingMat = new THREE.MeshStandardMaterial({
-      color: '#d4af37',
-      emissive: '#d4af37',
-      emissiveIntensity: 1.85,
-      roughness: 0.2,
-      metalness: 0.9,
-      side: THREE.DoubleSide,
-    });
-    const outerMesh = new THREE.Mesh(outerGeo, this.outerRingMat);
-    outerMesh.rotation.x = -Math.PI / 2;
-    outerMesh.position.y = 0.072;
-    this.scene.add(outerMesh);
-
-    const innerGeo = new THREE.RingGeometry(0.7, 0.74, 48);
-    this.innerRingMat = new THREE.MeshStandardMaterial({
-      color: '#f2cf66',
-      emissive: '#8c6d1f',
-      emissiveIntensity: 1.4,
-      roughness: 0.2,
-      metalness: 0.85,
-      side: THREE.DoubleSide,
-    });
-    const innerMesh = new THREE.Mesh(innerGeo, this.innerRingMat);
-    innerMesh.rotation.x = -Math.PI / 2;
-    innerMesh.position.y = 0.073;
-    this.scene.add(innerMesh);
-    this.disposableGeometries.push(outerGeo, innerGeo);
-    this.disposableMaterials.push(this.outerRingMat, this.innerRingMat);
-
-    // Contact shadow plane beneath character feet
-    const shadowTex = createSoftRadialTexture('rgba(0,0,0,0.85)', 'rgba(0,0,0,0.22)');
-    this.disposableTextures.push(shadowTex);
-    const contactGeo = new THREE.PlaneGeometry(1.4, 1.4);
-    const contactMat = new THREE.MeshBasicMaterial({
-      map: shadowTex,
-      transparent: true,
-      depthWrite: false,
-      opacity: 0.82,
-    });
-    const contact = new THREE.Mesh(contactGeo, contactMat);
-    contact.rotation.x = -Math.PI / 2;
-    contact.position.y = 0.074;
-    this.scene.add(contact);
-    this.disposableGeometries.push(contactGeo);
-    this.disposableMaterials.push(contactMat);
+    // Shoes rest directly on the obsidian floor with real PCFSoftShadowMap shadows (no pedestal or disc)
 
     // Back architectural pillars with gold edge trim
     const pillarGeo = new THREE.BoxGeometry(0.42, 4.4, 0.42);

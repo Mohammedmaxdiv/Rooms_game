@@ -144,16 +144,40 @@ function findRightHandBone(root: THREE.Object3D): THREE.Object3D | null {
   return null;
 }
 
-type MatRole = 'body' | 'skin' | 'eye' | 'visor';
+type MatRole = 'body' | 'skin' | 'eye' | 'hair' | 'top' | 'bottom' | 'shoes' | 'visor';
 
 function classifyMaterial(name: string, meshName: string): MatRole {
-  const lower = (name || meshName || '').toLowerCase();
-  if (lower.includes('visor') || lower.includes('glow')) return 'visor';
-  if (lower.includes('eye') || lower.includes('brow') || lower.includes('mouth') || lower.includes('teeth')) {
+  const matL = (name || '').toLowerCase();
+  const meshL = (meshName || '').toLowerCase();
+  const combined = `${matL} ${meshL}`;
+  if (combined.includes('visor') || combined.includes('glow')) return 'visor';
+  if (
+    combined.includes('eyelash') ||
+    combined.includes('eye') ||
+    combined.includes('brow') ||
+    combined.includes('mouth') ||
+    combined.includes('teeth')
+  ) {
     return 'eye';
   }
-  if (lower.includes('head') || lower.includes('skin') || lower.includes('face')) {
+  if (combined.includes('hair')) return 'hair';
+  if (
+    matL.includes('bodymat') ||
+    matL.includes('skin') ||
+    matL.includes('head') ||
+    matL.includes('face') ||
+    meshL === 'body'
+  ) {
     return 'skin';
+  }
+  if (matL.includes('topmat') || meshL === 'tops' || matL.includes('shirt') || matL.includes('jacket')) {
+    return 'top';
+  }
+  if (matL.includes('bottommat') || meshL === 'bottoms' || matL.includes('pants')) {
+    return 'bottom';
+  }
+  if (matL.includes('shoesmat') || meshL === 'shoes' || matL.includes('boot')) {
+    return 'shoes';
   }
   return 'body';
 }
@@ -238,8 +262,19 @@ export async function createCharacterRigInstance(
     kind: MatRole;
   }[] = [];
 
+  const hairMeshes: THREE.Object3D[] = [];
+  let hasHatOrHelmetMesh = false;
+
   clonedScene.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
+      const meshLower = (obj.name || '').toLowerCase();
+      if (/hat|helmet|cap|beanie/.test(meshLower)) {
+        hasHatOrHelmetMesh = true;
+      }
+      if (/hair/.test(meshLower)) {
+        hairMeshes.push(obj);
+      }
+
       obj.castShadow = true;
       obj.receiveShadow = true;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -250,13 +285,41 @@ export async function createCharacterRigInstance(
           clone instanceof THREE.MeshBasicMaterial ||
           clone instanceof THREE.MeshPhongMaterial
         ) {
+          const kind = classifyMaterial(clone.name || '', obj.name || '');
           if (clone instanceof THREE.MeshStandardMaterial) {
-            clone.roughness = Math.min(0.85, Math.max(0.32, clone.roughness));
+            if (kind === 'skin') {
+              // Authentic natural skin matte finish (never shiny plastic)
+              clone.roughness = Math.min(0.8, Math.max(0.58, clone.roughness));
+              clone.metalness = 0;
+              clone.side = THREE.FrontSide;
+            } else if (kind === 'hair') {
+              // Crisp hair cards with clean alpha cutout & zero back-face holes
+              clone.roughness = Math.min(0.75, Math.max(0.5, clone.roughness));
+              clone.metalness = 0.08;
+              if (clone.map) {
+                clone.alphaTest = 0.35;
+                clone.transparent = true;
+                clone.side = THREE.DoubleSide;
+              }
+            } else if (kind === 'eye') {
+              if (meshLower.includes('eyelash') || (clone.name || '').toLowerCase().includes('eyelash')) {
+                clone.alphaTest = 0.35;
+                clone.transparent = true;
+                clone.side = THREE.DoubleSide;
+              } else {
+                clone.roughness = 0.14;
+                clone.metalness = 0.05;
+              }
+            } else {
+              // Fitted clothing & tactical gear: clean front-face rendering prevents z-fighting
+              clone.roughness = Math.min(0.84, Math.max(0.32, clone.roughness));
+              clone.side = THREE.FrontSide;
+            }
           }
           matMeta.push({
             mat: clone,
             baseColor: clone.color.clone(),
-            kind: classifyMaterial(clone.name || '', obj.name || ''),
+            kind,
           });
         }
         return clone;
@@ -264,6 +327,13 @@ export async function createCharacterRigInstance(
       obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
     }
   });
+
+  // Guard against hair clipping through any separate hat/helmet geometry
+  if (hasHatOrHelmetMesh && hairMeshes.length > 0) {
+    for (const hm of hairMeshes) {
+      hm.visible = false;
+    }
+  }
 
   modelWrap.add(clonedScene);
   root.add(modelWrap);
@@ -374,7 +444,6 @@ export async function createCharacterRigInstance(
   const retargetedIdle = idleClipRaw ? retargetClipToRig(idleClipRaw, boneLookup) : null;
   const retargetedRifleIdle = rifleIdleRaw ? retargetClipToRig(rifleIdleRaw, boneLookup) : null;
 
-  // Prefer built-in Idle on soldier_alpha if retargeting didn't match, otherwise real Mixamo mocap
   const initialIdleClip = hasWeaponEquipped
     ? (retargetedRifleIdle ?? retargetedIdle)
     : (retargetedIdle ?? retargetedRifleIdle);
@@ -385,6 +454,14 @@ export async function createCharacterRigInstance(
   if (actions.idle) {
     actions.idle.reset().play();
     mixer.update(0.016);
+  }
+
+  // Re-ground shoes flush on y = 0 AFTER the Mixamo idle pose is applied
+  clonedScene.updateMatrixWorld(true);
+  const posedBox = new THREE.Box3().setFromObject(clonedScene);
+  if (Number.isFinite(posedBox.min.y)) {
+    clonedScene.position.y -= posedBox.min.y;
+    clonedScene.updateMatrixWorld(true);
   }
 
   // Stream remaining mocap combat animations in parallel without blocking initial hero spawn
@@ -435,15 +512,32 @@ export async function createCharacterRigInstance(
 
   const applyCustomization = (custom: CharacterCustomization) => {
     const outfitHex = custom.outfitTintHex || '#ffffff';
-    const isDefault =
+    const isDefaultOutfit =
       custom.outfitId === 'outfit_default' && outfitHex.toLowerCase() === '#ffffff';
     const outfitColor = new THREE.Color(outfitHex);
+    const pantsHex = custom.pantsHex || '#ffffff';
+    const isDefaultPants = pantsHex.toLowerCase() === '#ffffff';
+    const pantsColor = new THREE.Color(pantsHex);
+    const hairHex = custom.hairColorHex || '#ffffff';
+    const isDefaultHair =
+      custom.hairStyleId === 'hair_default' && hairHex.toLowerCase() === '#ffffff';
+    const hairColor = new THREE.Color(hairHex);
     const visorColor = new THREE.Color(custom.visorHex || '#d4af37');
 
     for (const m of matMeta) {
       if (m.kind === 'eye' || m.kind === 'skin') {
-        // Keep faces, eyes, eyebrows, teeth, and skin 100% authentic natural human tones
+        // Keep faces, eyes, eyelashes, eyebrows, teeth, and skin 100% authentic natural human tones
         m.mat.color.copy(m.baseColor);
+      } else if (m.kind === 'hair') {
+        // Color separated hair meshes independently without touching clothes or skin
+        if (isDefaultHair) m.mat.color.copy(m.baseColor);
+        else m.mat.color.copy(m.baseColor).lerp(hairColor, 0.78);
+      } else if (m.kind === 'top') {
+        if (isDefaultOutfit) m.mat.color.copy(m.baseColor);
+        else m.mat.color.copy(m.baseColor).lerp(outfitColor, 0.8);
+      } else if (m.kind === 'bottom' || m.kind === 'shoes') {
+        if (isDefaultPants) m.mat.color.copy(m.baseColor);
+        else m.mat.color.copy(m.baseColor).lerp(pantsColor, 0.78);
       } else if (m.kind === 'visor') {
         m.mat.color.copy(visorColor);
         if ('emissive' in m.mat && m.mat.emissive) {
@@ -452,7 +546,7 @@ export async function createCharacterRigInstance(
             m.mat.emissiveIntensity = 1.15;
           }
         }
-      } else if (isDefault) {
+      } else if (isDefaultOutfit) {
         m.mat.color.copy(m.baseColor);
       } else {
         // Preserve underlying PBR leather/fabric texture shading while visibly swapping outfit tone
