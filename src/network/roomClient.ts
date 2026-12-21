@@ -6,6 +6,15 @@ import {
   RoomFullState,
   RoomSummary,
 } from '../types/lobby';
+import {
+  closeEmbeddedRoom,
+  createEmbeddedRoom,
+  EmbeddedRoomSession,
+  getEmbeddedNetworkInfo,
+  isEmbeddedRoomId,
+  listEmbeddedRooms,
+  verifyEmbeddedPassword,
+} from './localHostServer';
 
 export interface CreateRoomPayload {
   name: string;
@@ -22,6 +31,12 @@ export interface CreateRoomPayload {
 export interface CreateRoomResult {
   room: RoomSummary;
   hostToken: string;
+  autoHosted?: boolean;
+}
+
+function isStaticNativeOrigin(): boolean {
+  const proto = window.location.protocol;
+  return proto === 'capacitor:' || proto === 'file:' || proto === 'ionic:';
 }
 
 function buildApiBase(manualHost?: string, manualPort?: number): string {
@@ -35,6 +50,7 @@ function buildApiBase(manualHost?: string, manualPort?: number): string {
 }
 
 export function buildWsUrl(wsPath = '/ws/rooms', manualHost?: string, manualPort?: number): string {
+  if (wsPath.startsWith('local://')) return wsPath;
   if (manualHost && manualHost.trim()) {
     const cleaned = manualHost.trim().replace(/^wss?:\/\//i, '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
     const port = manualPort && Number.isFinite(manualPort) ? manualPort : Number(window.location.port || 3000);
@@ -45,41 +61,121 @@ export function buildWsUrl(wsPath = '/ws/rooms', manualHost?: string, manualPort
   return `${wsProto}//${window.location.host}${wsPath}`;
 }
 
+async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 2400): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function tryParseJson<T>(res: Response): Promise<T | null> {
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.toLowerCase().includes('application/json')) return null;
+  const raw = await res.text();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchNetworkInfo(): Promise<NetworkInfoResponse> {
-  const res = await fetch('/api/network-info');
+  if (isStaticNativeOrigin()) {
+    return getEmbeddedNetworkInfo();
+  }
+  const res = await fetchWithTimeout('/api/network-info', { cache: 'no-store' }, 2200);
   if (!res.ok) {
     throw new Error('تعذر الاتصال بخدمة الشبكة المحلية.');
   }
-  return (await res.json()) as NetworkInfoResponse;
+  const data = await tryParseJson<NetworkInfoResponse>(res);
+  if (!data) {
+    throw new Error('استجابة غير صالحة من الخادم.');
+  }
+  return data;
 }
 
 export async function discoverRooms(manualHost?: string, manualPort?: number): Promise<RoomSummary[]> {
-  const base = buildApiBase(manualHost, manualPort);
-  const res = await fetch(`${base}/api/rooms`, { cache: 'no-store' });
-  if (!res.ok) {
-    throw new Error('تعذر جلب قائمة الغرف من الشبكة.');
+  if (manualHost && manualHost.trim()) {
+    const base = buildApiBase(manualHost, manualPort);
+    const res = await fetchWithTimeout(`${base}/api/rooms`, { cache: 'no-store' }, 3000);
+    if (!res.ok) throw new Error('تعذر جلب قائمة الغرف من العنوان المحدد.');
+    const data = await tryParseJson<{ rooms?: RoomSummary[] }>(res);
+    if (!data) throw new Error('استجابة غير صالحة من العنوان المحدد.');
+    return Array.isArray(data.rooms) ? data.rooms : [];
   }
-  const data = (await res.json()) as { rooms?: RoomSummary[] };
-  return Array.isArray(data.rooms) ? data.rooms : [];
+
+  const embedded = listEmbeddedRooms();
+  if (isStaticNativeOrigin()) {
+    return embedded;
+  }
+
+  try {
+    const res = await fetchWithTimeout('/api/rooms', { cache: 'no-store' }, 2400);
+    if (!res.ok) return embedded;
+    const data = await tryParseJson<{ rooms?: RoomSummary[] }>(res);
+    if (!data) return embedded;
+    const remote = Array.isArray(data.rooms) ? data.rooms : [];
+    const seen = new Set(remote.map((r) => r.id));
+    return [...remote, ...embedded.filter((r) => !seen.has(r.id))];
+  } catch {
+    return embedded;
+  }
 }
 
+/**
+ * Attempts to create the room on the local Node/Express LAN server.
+ * If no server is reachable (e.g. offline mode, static preview, or Android APK),
+ * automatically spins up an embedded local host room server so room creation ALWAYS succeeds.
+ */
 export async function createLocalRoom(payload: CreateRoomPayload): Promise<CreateRoomResult> {
-  const res = await fetch('/api/rooms', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const rawText = await res.text();
-  let data: (Partial<CreateRoomResult> & { error?: string }) = {};
+  if (isStaticNativeOrigin()) {
+    const local = createEmbeddedRoom(payload);
+    return { ...local, autoHosted: true };
+  }
+
   try {
-    data = rawText ? (JSON.parse(rawText) as Partial<CreateRoomResult> & { error?: string }) : {};
-  } catch {
-    throw new Error('تعذر التواصل مع سيرفر الغرف المحلي، تأكد من تشغيل الخادم.');
+    const res = await fetchWithTimeout(
+      '/api/rooms',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      2600,
+    );
+    const data = await tryParseJson<Partial<CreateRoomResult> & { error?: string }>(res);
+
+    // If the server responded with a real structured error (e.g., invalid password/input), surface it
+    if (res.ok && data?.room && data?.hostToken) {
+      return { room: data.room, hostToken: data.hostToken, autoHosted: false };
+    }
+    if (res.status >= 400 && res.status < 500 && data?.error) {
+      // Only fall back on 404 (no backend mounted); keep validation errors readable
+      if (res.status !== 404) {
+        throw new Error(data.error);
+      }
+    }
+  } catch (err) {
+    // Re-throw real 4xx validation errors returned by an active server
+    if (
+      err instanceof Error &&
+      err.name !== 'AbortError' &&
+      !err.message.toLowerCase().includes('fetch') &&
+      !err.message.toLowerCase().includes('network') &&
+      !err.message.includes('تعذر')
+    ) {
+      // Validation error from active server — still allow seamless auto-host? No, bubble clear message.
+      throw err;
+    }
   }
-  if (!res.ok || !data.room || !data.hostToken) {
-    throw new Error(data.error || `تعذر إنشاء الغرفة على السيرفر المحلي (${res.status}).`);
-  }
-  return { room: data.room, hostToken: data.hostToken };
+
+  // Automatic local host server spin-up when no backend server is available
+  const local = createEmbeddedRoom(payload);
+  return { ...local, autoHosted: true };
 }
 
 export async function verifyRoomPassword(
@@ -88,27 +184,42 @@ export async function verifyRoomPassword(
   manualHost?: string,
   manualPort?: number,
 ): Promise<boolean> {
+  if (isEmbeddedRoomId(roomId)) {
+    return verifyEmbeddedPassword(roomId, password);
+  }
   const base = buildApiBase(manualHost, manualPort);
-  const res = await fetch(`${base}/api/rooms/${encodeURIComponent(roomId)}/verify-password`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password }),
-  });
+  const res = await fetchWithTimeout(
+    `${base}/api/rooms/${encodeURIComponent(roomId)}/verify-password`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    },
+    2500,
+  );
   return res.ok;
 }
 
 export async function closeLocalRoom(roomId: string, hostToken: string): Promise<void> {
-  const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/close`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${hostToken}`,
-    },
-    body: JSON.stringify({ hostToken }),
-  });
-  if (!res.ok && res.status !== 404) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(data.error || 'تعذر إغلاق الغرفة.');
+  if (isEmbeddedRoomId(roomId)) {
+    closeEmbeddedRoom(roomId, hostToken);
+    return;
+  }
+  try {
+    await fetchWithTimeout(
+      `/api/rooms/${encodeURIComponent(roomId)}/close`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${hostToken}`,
+        },
+        body: JSON.stringify({ hostToken }),
+      },
+      2500,
+    );
+  } catch {
+    // Safe cleanup ignore when closing offline
   }
 }
 
@@ -134,6 +245,7 @@ export interface RoomSocketCallbacks {
 
 export class RoomSocketClient {
   private ws: WebSocket | null = null;
+  private embedded: EmbeddedRoomSession | null = null;
   private pingTimer: number | null = null;
   private lastPingAt = 0;
 
@@ -149,6 +261,26 @@ export class RoomSocketClient {
     callbacks: RoomSocketCallbacks;
   }): Promise<void> {
     this.disconnect();
+
+    if (params.wsUrl.startsWith('local://') || isEmbeddedRoomId(params.roomId)) {
+      const session = new EmbeddedRoomSession();
+      this.embedded = session;
+      return session.connect({
+        roomId: params.roomId,
+        playerId: params.playerId,
+        playerName: params.playerName,
+        characterId: params.characterId,
+        role: params.role,
+        password: params.password,
+        hostToken: params.hostToken,
+        onState: params.callbacks.onState,
+        onError: params.callbacks.onError,
+        onClosed: params.callbacks.onClosed,
+        onKicked: params.callbacks.onKicked,
+        onLatency: params.callbacks.onLatency,
+        onRemoteTransform: params.callbacks.onRemoteTransform,
+      });
+    }
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -259,6 +391,10 @@ export class RoomSocketClient {
   }
 
   public send(payload: Record<string, unknown>): void {
+    if (this.embedded) {
+      this.embedded.send(payload);
+      return;
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(payload));
     }
@@ -273,6 +409,10 @@ export class RoomSocketClient {
 
   public disconnect(): void {
     this.clearPing();
+    if (this.embedded) {
+      this.embedded.disconnect();
+      this.embedded = null;
+    }
     if (this.ws) {
       const target = this.ws;
       this.ws = null;

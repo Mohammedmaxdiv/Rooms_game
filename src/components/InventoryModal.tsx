@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Check, Crosshair, Shield, Shirt, Sparkles, Users, X } from 'lucide-react';
+import { Check, Crosshair, Shield, Shirt, Sparkles, Users } from 'lucide-react';
+import { PageHeader } from './PageHeader';
 import {
   CHARACTERS,
   HAIRSTYLE_CATALOG,
@@ -48,48 +49,40 @@ export function InventoryModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85">
-      <div
-        className="rg-panel w-full max-w-3xl max-h-[86vh] flex flex-col rounded-2xl overflow-hidden"
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        <div className="px-4 py-3.5 border-b border-[#8c6d1f]/40 bg-[#0b0b0d] flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-white">
-              {isAr ? 'المخزون' : 'Inventory'}
-            </h2>
-            <p className="text-[11px] text-[#949494]">
-              {isAr ? 'الشخصيات والأسلحة والملابس الجاهزة للتجهيز' : 'Characters, weapons, and outfits ready to equip'}
-            </p>
-          </div>
+    <div
+      className="fixed inset-0 z-40 flex flex-col bg-[#050506]"
+      dir={isAr ? 'rtl' : 'ltr'}
+    >
+      <PageHeader
+        lang={lang}
+        title={isAr ? 'المخزون' : 'Inventory'}
+        subtitle={
+          isAr
+            ? 'الشخصيات والأسلحة والملابس الجاهزة للتجهيز'
+            : 'Characters, weapons, and outfits ready to equip'
+        }
+        onBack={onClose}
+      />
+
+      <div className="flex items-center gap-2 px-4 sm:px-6 py-2.5 border-b border-[#8c6d1f]/30 bg-[#0b0b0d] overflow-x-auto shrink-0">
+        {tabs.map((item) => (
           <button
+            key={item.id}
             type="button"
-            onClick={onClose}
-            className="rg-btn-dark w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
+            onClick={() => setTab(item.id)}
+            className={`h-9 px-3.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer transition ${
+              tab === item.id
+                ? 'bg-[#d4af37] text-[#050506]'
+                : 'bg-[#141418] text-white border border-white/10 hover:border-[#8c6d1f]'
+            }`}
           >
-            <X className="w-4 h-4" />
+            {item.label}
           </button>
-        </div>
+        ))}
+      </div>
 
-        <div className="flex items-center gap-1.5 p-2.5 border-b border-[#8c6d1f]/30 bg-[#050506] overflow-x-auto">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`h-8 px-3 rounded-lg text-[11px] font-extrabold whitespace-nowrap cursor-pointer transition ${
-                tab === item.id
-                  ? 'bg-[#d4af37] text-[#050506]'
-                  : 'bg-[#141418] text-white border border-white/10 hover:border-[#8c6d1f]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4">
+      <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="max-w-5xl mx-auto">
           {tab === 'characters' && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {CHARACTERS.map((ch) => {
@@ -269,7 +262,7 @@ export function InventoryModal({
             </div>
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

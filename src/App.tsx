@@ -8,11 +8,11 @@ import {
   Sliders,
   Trophy,
   User,
+  Users,
   Wifi,
-  WifiOff,
 } from 'lucide-react';
 import { playUiTone } from './audio/uiAudio';
-import { CharacterSelectorPanel } from './components/CharacterSelectorPanel';
+import { CharactersPage } from './components/CharactersPage';
 import { CreateRoomModal } from './components/CreateRoomModal';
 import { CustomizeCharacterModal } from './components/CustomizeCharacterModal';
 import { InventoryModal } from './components/InventoryModal';
@@ -413,11 +413,11 @@ export default function App() {
     }
   };
 
-  // Action: Auto Enter Room
+  // Action: Auto Enter Room (joins open room, or automatically starts a host server & creates one)
   const handleAutoEnter = async () => {
     if (autoStatus) return;
     playUiTone('select', settings.sfxEnabled);
-    setAutoStatus(isAr ? 'جاري البحث عن غرف متاحة...' : 'Scanning LAN rooms...');
+    setAutoStatus(isAr ? 'جاري البحث عن غرف متاحة...' : 'Scanning rooms...');
     try {
       const rooms = await discoverRooms();
       const openRoom = rooms.find(
@@ -432,24 +432,34 @@ export default function App() {
         setAutoStatus(null);
         return;
       }
+
+      // No room or server found -> automatically spin up a host server & room right away!
+      setAutoStatus(isAr ? 'جاري إنشاء سيرفر وغرفة تلقائياً...' : 'Auto-starting host server...');
+      const created = await createLocalRoom({
+        name: defaultRoomName,
+        hostPlayerId: profile.playerId,
+        hostName: profile.playerName,
+        mapId: 'white_room',
+        mode: '2v2',
+        roundsToWin: 3,
+        fillBots: true,
+        allowSpectators: true,
+      });
+      setHostToken(created.hostToken);
+      store.recordRoomCreated();
+      await connectToRoom(created.room, 'player', { hostToken: created.hostToken });
+      playUiTone('confirm', settings.sfxEnabled);
       setAutoStatus(null);
-      setCreateError('');
+    } catch (err) {
+      setAutoStatus(null);
+      setCreateError(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? 'تعذر بدء الغرفة.'
+            : 'Unable to start room.',
+      );
       setScreen('create_room');
-      showToast(
-        'info',
-        isAr
-          ? 'لم يتم العثور على غرفة مفتوحة، يمكنك إنشاء غرفة جديدة الآن.'
-          : 'No open room found — create one now.',
-      );
-    } catch {
-      setAutoStatus(null);
-      setScreen('join_rooms');
-      showToast(
-        'error',
-        isAr
-          ? 'تعذر الاتصال بالسيرفر المحلي. يمكنك المحاولة يدوياً.'
-          : 'Local server unreachable. Try manual IP connect.',
-      );
     }
   };
 
@@ -556,12 +566,12 @@ export default function App() {
         />
       )}
 
-      {/* Main Lobby Overlay */}
+      {/* Main Lobby Overlay — Clean, organized, 3D character 100% unobstructed */}
       {screen === 'main' && (
         <div className="relative z-10 flex flex-col justify-between h-full p-3 sm:p-5 pointer-events-none">
           {/* Top Bar */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex flex-col gap-2 pointer-events-auto">
+          <div className="flex items-start justify-between gap-3 pt-[max(0.25rem,env(safe-area-inset-top))]">
+            <div className="pointer-events-auto">
               <TopPlayerBar
                 profile={profile}
                 levelPrefix="Lv."
@@ -583,31 +593,28 @@ export default function App() {
               />
             </div>
 
-            <div className="hidden sm:flex flex-col items-end gap-2">
+            <div className="hidden sm:flex fixed top-2.5 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
               <RoomGamesLogo />
             </div>
           </div>
 
-          {/* Center Side Rails (Leaves the center 3D character unobstructed!) */}
-          <div className="flex-1 flex items-center justify-between gap-3 my-2 min-h-0">
-            {/* Start Side: Compact 8-Character Selector */}
-            <div className="pointer-events-auto">
-              <CharacterSelectorPanel
-                selectedId={profile.selectedCharacterId}
-                lang={lang}
-                title={isAr ? 'اختر شخصيتك' : 'Select Hero'}
-                editLabel={isAr ? 'تعديل' : 'Customize'}
-                onSelect={(id) => {
-                  playUiTone('select', settings.sfxEnabled);
-                  store.selectCharacter(id);
-                }}
-                onOpenCustomize={handleOpenCustomize}
-              />
-            </div>
-
-            {/* End Side: Vertical Action Rail */}
-            <div className="flex flex-col gap-2 pointer-events-auto">
+          {/* Slim Organized Side Rail — Zero floating panels over the character */}
+          <div className="flex-1 flex items-center justify-end my-2 min-h-0">
+            <nav
+              aria-label={isAr ? 'القائمة' : 'Menu'}
+              className="flex flex-col gap-2 pointer-events-auto"
+            >
               {[
+                {
+                  id: 'characters' as const,
+                  label: isAr ? 'الشخصيات' : 'Characters',
+                  icon: <Users className="w-4 h-4 text-[#d4af37]" />,
+                },
+                {
+                  id: 'customize' as const,
+                  label: isAr ? 'تخصيص' : 'Customize',
+                  icon: <Sliders className="w-4 h-4 text-[#d4af37]" />,
+                },
                 {
                   id: 'inventory' as const,
                   label: isAr ? 'المخزون' : 'Inventory',
@@ -633,57 +640,61 @@ export default function App() {
                   key={btn.id}
                   type="button"
                   onClick={() => {
-                    playUiTone('open', settings.sfxEnabled);
-                    setScreen(btn.id);
+                    if (btn.id === 'customize') {
+                      handleOpenCustomize();
+                    } else {
+                      playUiTone('open', settings.sfxEnabled);
+                      setScreen(btn.id);
+                    }
                   }}
-                  className="rg-panel h-11 px-3 rounded-xl flex items-center gap-2 text-xs font-extrabold text-white hover:border-[#d4af37] transition cursor-pointer"
+                  className="rg-panel h-11 px-3.5 rounded-xl flex items-center gap-2.5 text-xs font-extrabold text-white hover:border-[#f2cf66] transition cursor-pointer"
                 >
                   {btn.icon}
                   <span className="hidden sm:inline">{btn.label}</span>
                 </button>
               ))}
-            </div>
+            </nav>
           </div>
 
-          {/* Bottom Dock: Developer Credit + LAN Status + Primary CTA "بدء روم" */}
+          {/* Bottom Dock: Developer Credit + Selected Hero Chip + Primary CTA "بدء روم" */}
           <div className="flex flex-wrap items-end justify-between gap-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-            {/* Footer Credit strictly محمد عاصم / Mohammed Asim */}
-            <div className="rg-panel rounded-xl px-3 py-2 flex items-center gap-2.5 pointer-events-auto">
-              <Crown className="w-4 h-4 text-[#d4af37] fill-[#d4af37] shrink-0" />
-              <div className="leading-tight">
-                <div className="text-[10px] text-[#949494] font-semibold">
-                  {isAr ? 'تطوير' : 'Developed by'}
+            <div className="flex items-center gap-2.5 pointer-events-auto">
+              {/* Footer Credit strictly محمد عاصم / Mohammed Asim */}
+              <div className="rg-panel rounded-xl px-3.5 py-2 flex items-center gap-2.5">
+                <Crown className="w-4 h-4 text-[#d4af37] fill-[#d4af37] shrink-0" />
+                <div className="leading-tight">
+                  <div className="text-[10px] text-[#949494] font-semibold">
+                    {isAr ? 'تطوير' : 'Developed by'}
+                  </div>
+                  <div className="text-xs font-extrabold text-white">
+                    {isAr ? 'محمد عاصم' : 'Mohammed Asim'}
+                  </div>
                 </div>
-                <div className="text-xs font-extrabold text-white">
-                  {isAr ? 'محمد عاصم' : 'Mohammed Asim'}
-                </div>
+              </div>
+
+              <div className="rg-panel rounded-xl px-3 py-2 hidden md:flex items-center gap-2 text-[11px] font-bold">
+                <Wifi className="w-4 h-4 text-[#d4af37]" />
+                <span className="text-white">
+                  {lanState === 'connected'
+                    ? networkInfo?.primaryIp ?? (isAr ? 'خادم متصل' : 'Server Online')
+                    : isAr
+                      ? 'خادم تلقائي جاهز'
+                      : 'Auto-Host Ready'}
+                </span>
               </div>
             </div>
 
-            {/* Center/End CTA */}
             <div className="flex items-center gap-2.5 pointer-events-auto">
-              <div className="rg-panel rounded-xl px-3 py-2 hidden md:flex items-center gap-2 text-[11px] font-bold">
-                {lanState === 'connected' ? (
-                  <Wifi className="w-4 h-4 text-[#d4af37]" />
-                ) : (
-                  <WifiOff className="w-4 h-4 text-[#949494]" />
-                )}
-                <span className="text-white">
-                  {lanState === 'connected'
-                    ? networkInfo?.primaryIp ?? 'LAN Ready'
-                    : isAr
-                      ? 'وضع غير متصل'
-                      : 'Offline'}
-                </span>
-              </div>
-
               <button
                 type="button"
-                onClick={handleOpenCustomize}
-                className="rg-btn-dark h-12 px-4 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                onClick={() => {
+                  playUiTone('open', settings.sfxEnabled);
+                  setScreen('characters');
+                }}
+                className="rg-btn-dark h-12 sm:h-14 px-4 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer"
               >
-                <Sliders className="w-4 h-4 text-[#d4af37]" />
-                <span className="hidden sm:inline">{isAr ? 'تعديل الشخصية' : 'Customize'}</span>
+                <Users className="w-4 h-4 text-[#d4af37]" />
+                <span>{isAr ? activeCharacter.nameAr : activeCharacter.nameEn}</span>
               </button>
 
               <button
@@ -692,7 +703,7 @@ export default function App() {
                   playUiTone('confirm', settings.sfxEnabled);
                   setScreen('rooms_gateway');
                 }}
-                className="rg-btn-gold rg-gold-glow h-12 sm:h-14 px-6 sm:px-9 rounded-2xl text-sm sm:text-base font-extrabold flex items-center gap-2 cursor-pointer"
+                className="rg-btn-gold rg-gold-glow h-12 sm:h-14 px-7 sm:px-10 rounded-2xl text-sm sm:text-base font-extrabold flex items-center gap-2 cursor-pointer"
               >
                 <Play className="w-5 h-5 fill-current" />
                 <span>{isAr ? 'بدء روم' : 'Start Room'}</span>
@@ -791,7 +802,21 @@ export default function App() {
         />
       )}
 
-      {/* Modals & Screens */}
+      {/* Dedicated Full-Screen Characters Page */}
+      {screen === 'characters' && (
+        <CharactersPage
+          selectedId={profile.selectedCharacterId}
+          lang={lang}
+          onSelect={(id) => {
+            playUiTone('select', settings.sfxEnabled);
+            store.selectCharacter(id);
+          }}
+          onOpenCustomize={handleOpenCustomize}
+          onBack={() => setScreen('main')}
+        />
+      )}
+
+      {/* Full-Screen Pages */}
       {screen === 'profile' && (
         <ProfileModal
           profile={profile}

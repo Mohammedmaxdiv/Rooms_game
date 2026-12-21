@@ -32,6 +32,7 @@ export type VoiceMode = 'off' | 'listen' | 'talk' | 'both';
 
 export type LobbyScreen =
   | 'main'
+  | 'characters'
   | 'profile'
   | 'customize'
   | 'rooms_gateway'

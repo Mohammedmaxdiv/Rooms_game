@@ -52,13 +52,13 @@ function createObsidianFloorTexture(maxAnisotropy: number): THREE.CanvasTexture 
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#09090b';
+  ctx.fillStyle = '#050506';
   ctx.fillRect(0, 0, size, size);
 
   const step = 128;
   for (let y = 0; y < size; y += step) {
     for (let x = 0; x < size; x += step) {
-      ctx.fillStyle = ((x + y) / step) % 2 === 0 ? '#111114' : '#0b0b0d';
+      ctx.fillStyle = ((x + y) / step) % 2 === 0 ? '#0c0c0f' : '#070709';
       ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
     }
   }
@@ -178,7 +178,7 @@ export class LobbySceneController {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.22;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && tier !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.applyPixelRatio(tier);
@@ -233,11 +233,11 @@ export class LobbySceneController {
   }
 
   private setupLighting(): void {
-    // Luxury warm-white key + brushed gold rim + crisp ivory fill
-    const hemi = new THREE.HemisphereLight('#f8f8fa', '#161410', 1.15);
+    // Luxury warm-white key + brushed gold rim + controlled ivory fill
+    const hemi = new THREE.HemisphereLight('#f0f0f5', '#0b0a08', 0.85);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#fff8eb', 2.4);
+    const keyLight = new THREE.DirectionalLight('#fff5e4', 2.05);
     keyLight.position.set(2.8, 6.2, 4.4);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 1024;
@@ -254,21 +254,21 @@ export class LobbySceneController {
     this.scene.add(keyLight);
 
     // Soft front face & eye fill so facial features and hair depth read naturally
-    const faceFill = new THREE.DirectionalLight('#fff2e0', 0.95);
+    const faceFill = new THREE.DirectionalLight('#fff0dc', 0.65);
     faceFill.position.set(-1.6, 2.0, 3.8);
     this.scene.add(faceFill);
 
-    const goldRimL = new THREE.SpotLight('#d4af37', 40, 18, Math.PI / 4, 0.55, 1.4);
+    const goldRimL = new THREE.SpotLight('#d4af37', 34, 18, Math.PI / 4, 0.55, 1.4);
     goldRimL.position.set(-3.8, 3.5, -2.5);
     goldRimL.target.position.set(0, 1.0, 0);
     this.scene.add(goldRimL, goldRimL.target);
 
-    const whiteRimR = new THREE.SpotLight('#ffffff', 28, 18, Math.PI / 4, 0.55, 1.4);
+    const whiteRimR = new THREE.SpotLight('#ffffff', 22, 18, Math.PI / 4, 0.55, 1.4);
     whiteRimR.position.set(3.8, 3.4, -2.4);
     whiteRimR.target.position.set(0, 1.0, 0);
     this.scene.add(whiteRimR, whiteRimR.target);
 
-    const floorBounce = new THREE.PointLight('#d4af37', 1.4, 5.2, 2);
+    const floorBounce = new THREE.PointLight('#d4af37', 0.65, 4.8, 2);
     floorBounce.position.set(0, 0.45, 1.25);
     this.scene.add(floorBounce);
   }
@@ -280,9 +280,11 @@ export class LobbySceneController {
     this.disposableTextures.push(floorTex);
     const floorGeo = new THREE.PlaneGeometry(38, 28);
     const floorMat = new THREE.MeshStandardMaterial({
+      color: '#343438',
       map: floorTex,
-      roughness: 0.22,
-      metalness: 0.55,
+      roughness: 0.78,
+      metalness: 0.08,
+      envMapIntensity: 0.14,
       polygonOffset: true,
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,

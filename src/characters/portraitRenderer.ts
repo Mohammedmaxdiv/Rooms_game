@@ -4,7 +4,7 @@ import { CHARACTER_MAP } from '../data/characters';
 import { CharacterCustomization, CharacterId } from '../types/lobby';
 import { createCharacterRigInstance } from './rigController';
 
-const CACHE_KEY_PREFIX = 'rg_portrait_v4_';
+const CACHE_KEY_PREFIX = 'rg_portrait_v6_';
 const SIZE = 192;
 
 const memoryCache = new Map<string, string>();
@@ -36,7 +36,7 @@ function getOrCreatePortraitRenderer(): THREE.WebGLRenderer {
   renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.24;
+  renderer.toneMappingExposure = 1.05;
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = new RoomEnvironment();
@@ -149,12 +149,12 @@ export function requestCharacterPortrait(
           scene.environment = sharedEnvTarget.texture;
         }
 
-        const hemi = new THREE.HemisphereLight('#ffffff', '#1b1508', 1.2);
-        const keyLight = new THREE.DirectionalLight('#fff6e5', 2.3);
+        const hemi = new THREE.HemisphereLight('#f5f5f8', '#141008', 0.85);
+        const keyLight = new THREE.DirectionalLight('#fff5e4', 1.9);
         keyLight.position.set(1.8, 3.0, 2.8);
-        const faceFill = new THREE.DirectionalLight('#fff2e0', 0.95);
+        const faceFill = new THREE.DirectionalLight('#fff0dc', 0.6);
         faceFill.position.set(-1.5, 2.0, 3.2);
-        const rimGold = new THREE.DirectionalLight('#d4af37', 1.6);
+        const rimGold = new THREE.DirectionalLight('#d4af37', 1.35);
         rimGold.position.set(-2.2, 2.2, -1.8);
         scene.add(hemi, keyLight, faceFill, rimGold);
 

@@ -19,7 +19,18 @@ export type AnimState =
 const gltfLoader = new GLTFLoader();
 const fbxLoader = new FBXLoader();
 const gltfCache = new Map<string, Promise<GLTF>>();
-const animClipCache = new Map<string, Promise<THREE.AnimationClip | null>>();
+interface BoneRestInfo {
+  name: string;
+  worldQuat: THREE.Quaternion;
+  parentWorldQuat: THREE.Quaternion;
+}
+
+interface LoadedMixamoAnim {
+  clip: THREE.AnimationClip;
+  restByCanonical: Map<string, BoneRestInfo>;
+}
+
+const animClipCache = new Map<string, Promise<LoadedMixamoAnim | null>>();
 
 const SHARED_MIXAMO_ANIMS: Record<string, string> = {
   idle: '/models/animations/idle.fbx',
@@ -50,19 +61,50 @@ export function loadGltfCached(url: string): Promise<GLTF> {
   return p;
 }
 
-function loadMixamoClipCached(key: string): Promise<THREE.AnimationClip | null> {
+function canonicalBoneKey(raw: string): string {
+  return raw
+    .replace(/^Armature_/i, '')
+    .replace(/^mixamorig[:_]?/i, '')
+    .replace(/[^a-z0-9]/gi, '')
+    .toLowerCase();
+}
+
+function buildBoneRestMap(root: THREE.Object3D): Map<string, BoneRestInfo> {
+  const map = new Map<string, BoneRestInfo>();
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    if (!obj.name) return;
+    const key = canonicalBoneKey(obj.name);
+    if (!key || map.has(key)) return;
+    const worldQuat = new THREE.Quaternion();
+    const parentWorldQuat = new THREE.Quaternion();
+    obj.getWorldQuaternion(worldQuat);
+    if (obj.parent) {
+      obj.parent.getWorldQuaternion(parentWorldQuat);
+    }
+    map.set(key, { name: obj.name, worldQuat, parentWorldQuat });
+  });
+  return map;
+}
+
+function loadMixamoClipCached(key: string): Promise<LoadedMixamoAnim | null> {
   const url = SHARED_MIXAMO_ANIMS[key];
   if (!url) return Promise.resolve(null);
   const existing = animClipCache.get(key);
   if (existing) return existing;
 
-  const p = new Promise<THREE.AnimationClip | null>((resolve) => {
+  const p = new Promise<LoadedMixamoAnim | null>((resolve) => {
     fbxLoader.load(
       url,
       (fbx) => {
         const clip = fbx.animations && fbx.animations[0] ? fbx.animations[0] : null;
-        if (clip) clip.name = key;
-        resolve(clip);
+        if (!clip) {
+          resolve(null);
+          return;
+        }
+        clip.name = key;
+        const restByCanonical = buildBoneRestMap(fbx);
+        resolve({ clip, restByCanonical });
       },
       undefined,
       () => {
@@ -75,53 +117,67 @@ function loadMixamoClipCached(key: string): Promise<THREE.AnimationClip | null> 
   return p;
 }
 
-function canonicalBoneKey(raw: string): string {
-  return raw
-    .replace(/^Armature_/i, '')
-    .replace(/^mixamorig[:_]?/i, '')
-    .replace(/[^a-z0-9]/gi, '')
-    .toLowerCase();
-}
-
 /**
  * Retargets a Mixamo FBX AnimationClip onto ANY Mixamo-rigged GLB character
- * regardless of bone name prefix (`mixamorig:Hips` vs `mixamorigHips`).
- * Uses scale-invariant `.quaternion` tracks only so limbs never explode, sink, or float.
+ * using exact parent/bone rest-pose basis conversion:
+ *   q_target(t) = inv(W_parent_target) * W_parent_src * q_src(t) * inv(W_bone_src) * W_bone_target
+ *
+ * This preserves the GLB's Armature/Hips coordinate frame (fixing the 90° Z-up->Y-up
+ * offset where Armature = Rx(+90°) and Hips rest = Rx(-90°)), matches T-pose/A-pose
+ * arm/hand angles accurately, and maintains quaternion sign continuity.
  */
 function retargetClipToRig(
-  clip: THREE.AnimationClip,
-  boneNameLookup: Map<string, string>,
+  loaded: LoadedMixamoAnim,
+  targetRestMap: Map<string, BoneRestInfo>,
 ): THREE.AnimationClip | null {
   const tracks: THREE.KeyframeTrack[] = [];
-  for (const track of clip.tracks) {
+  const leftBasis = new THREE.Quaternion();
+  const rightBasis = new THREE.Quaternion();
+  const srcQ = new THREE.Quaternion();
+  const outQ = new THREE.Quaternion();
+  const prevQ = new THREE.Quaternion();
+
+  for (const track of loaded.clip.tracks) {
     const dotIdx = track.name.lastIndexOf('.');
     if (dotIdx <= 0) continue;
     const rawBone = track.name.slice(0, dotIdx);
     const prop = track.name.slice(dotIdx + 1);
     if (prop !== 'quaternion') continue;
 
-    const targetBone = boneNameLookup.get(canonicalBoneKey(rawBone));
-    if (!targetBone) continue;
+    const key = canonicalBoneKey(rawBone);
+    const targetInfo = targetRestMap.get(key);
+    const srcInfo = loaded.restByCanonical.get(key);
+    if (!targetInfo || !srcInfo) continue;
 
-    const cloned = track.clone();
-    cloned.name = `${targetBone}.quaternion`;
-    tracks.push(cloned);
+    // leftBasis  = inv(W_parent_target) * W_parent_src
+    // rightBasis = inv(W_bone_src)      * W_bone_target
+    leftBasis.copy(targetInfo.parentWorldQuat).invert().multiply(srcInfo.parentWorldQuat);
+    rightBasis.copy(srcInfo.worldQuat).invert().multiply(targetInfo.worldQuat);
+
+    const srcValues = track.values;
+    const outValues = new Float32Array(srcValues.length);
+    for (let i = 0; i < srcValues.length; i += 4) {
+      srcQ.set(srcValues[i], srcValues[i + 1], srcValues[i + 2], srcValues[i + 3]).normalize();
+      outQ.copy(leftBasis).multiply(srcQ).multiply(rightBasis).normalize();
+      if (i > 0 && prevQ.dot(outQ) < 0) {
+        outQ.set(-outQ.x, -outQ.y, -outQ.z, -outQ.w);
+      }
+      prevQ.copy(outQ);
+      outValues[i] = outQ.x;
+      outValues[i + 1] = outQ.y;
+      outValues[i + 2] = outQ.z;
+      outValues[i + 3] = outQ.w;
+    }
+
+    const retargeted = new THREE.QuaternionKeyframeTrack(
+      `${targetInfo.name}.quaternion`,
+      Array.from(track.times),
+      Array.from(outValues),
+    );
+    tracks.push(retargeted);
   }
   if (tracks.length === 0) return null;
-  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
-}
-
-function buildBoneLookup(root: THREE.Object3D): Map<string, string> {
-  const map = new Map<string, string>();
-  root.traverse((obj) => {
-    if (obj.name) {
-      const key = canonicalBoneKey(obj.name);
-      if (key && !map.has(key)) {
-        map.set(key, obj.name);
-      }
-    }
-  });
-  return map;
+  return new THREE.AnimationClip(loaded.clip.name, loaded.clip.duration, tracks);
 }
 
 function findRightHandBone(root: THREE.Object3D): THREE.Object3D | null {
@@ -166,17 +222,29 @@ function classifyMaterial(name: string, meshName: string): MatRole {
     matL.includes('skin') ||
     matL.includes('head') ||
     matL.includes('face') ||
-    meshL === 'body'
+    meshL === 'body' ||
+    meshL.includes('_body')
   ) {
     return 'skin';
   }
-  if (matL.includes('topmat') || meshL === 'tops' || matL.includes('shirt') || matL.includes('jacket')) {
+  if (
+    matL.includes('topmat') ||
+    meshL === 'tops' ||
+    meshL.includes('hood') ||
+    matL.includes('shirt') ||
+    matL.includes('jacket')
+  ) {
     return 'top';
   }
-  if (matL.includes('bottommat') || meshL === 'bottoms' || matL.includes('pants')) {
+  if (matL.includes('bottommat') || meshL === 'bottoms' || meshL.includes('pant') || matL.includes('pants')) {
     return 'bottom';
   }
-  if (matL.includes('shoesmat') || meshL === 'shoes' || matL.includes('boot')) {
+  if (
+    matL.includes('shoesmat') ||
+    meshL === 'shoes' ||
+    meshL.includes('sneaker') ||
+    matL.includes('boot')
+  ) {
     return 'shoes';
   }
   return 'body';
@@ -251,6 +319,9 @@ export async function createCharacterRigInstance(
   const rawHeight = Math.max(size.y, 0.001);
   const scale = def.targetHeight / rawHeight;
 
+  // Capture the GLB skeleton's true rest-pose world quaternions BEFORE applying facingOffsetRad or animations
+  const targetRestMap = buildBoneRestMap(clonedScene);
+
   clonedScene.scale.setScalar(scale);
   clonedScene.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
   clonedScene.rotation.y = def.facingOffsetRad;
@@ -287,33 +358,59 @@ export async function createCharacterRigInstance(
         ) {
           const kind = classifyMaterial(clone.name || '', obj.name || '');
           if (clone instanceof THREE.MeshStandardMaterial) {
-            if (kind === 'skin') {
-              // Authentic natural skin matte finish (never shiny plastic)
-              clone.roughness = Math.min(0.8, Math.max(0.58, clone.roughness));
-              clone.metalness = 0;
-              clone.side = THREE.FrontSide;
-            } else if (kind === 'hair') {
-              // Crisp hair cards with clean alpha cutout & zero back-face holes
-              clone.roughness = Math.min(0.75, Math.max(0.5, clone.roughness));
-              clone.metalness = 0.08;
+            if (kind === 'hair') {
+              // Crisp hair cards with alpha cutout, depthWrite ON so hair never disappears behind skin
+              clone.roughness = 0.78;
+              clone.metalness = 0.04;
+              clone.envMapIntensity = 0.28;
+              clone.depthWrite = true;
               if (clone.map) {
-                clone.alphaTest = 0.35;
-                clone.transparent = true;
+                clone.alphaTest = 0.14;
+                clone.transparent = false;
                 clone.side = THREE.DoubleSide;
               }
             } else if (kind === 'eye') {
               if (meshLower.includes('eyelash') || (clone.name || '').toLowerCase().includes('eyelash')) {
-                clone.alphaTest = 0.35;
+                clone.alphaTest = 0.25;
                 clone.transparent = true;
+                clone.depthWrite = false;
                 clone.side = THREE.DoubleSide;
               } else {
-                clone.roughness = 0.14;
-                clone.metalness = 0.05;
+                clone.transparent = false;
+                clone.depthWrite = true;
+                clone.roughness = 0.18;
+                clone.metalness = 0.04;
               }
+            } else if (kind === 'visor') {
+              clone.transparent = false;
+              clone.depthWrite = true;
+              clone.roughness = 0.2;
+              clone.metalness = 0.65;
             } else {
-              // Fitted clothing & tactical gear: clean front-face rendering prevents z-fighting
-              clone.roughness = Math.min(0.84, Math.max(0.32, clone.roughness));
+              // Force opaque depth-sorted rendering on all body/skin/clothing meshes
+              // (fixes Mixamo GLBs like david_striker exported with alphaMode=BLEND which pops eyeballs through the skull!)
+              clone.transparent = false;
+              clone.depthWrite = true;
+              clone.alphaTest = 0;
               clone.side = THREE.FrontSide;
+              // Replace wet-plastic Mixamo baked metallic/roughness gloss with realistic matte skin & tactical fabric
+              clone.roughnessMap = null;
+              clone.metalnessMap = null;
+              clone.envMapIntensity = kind === 'skin' ? 0.22 : 0.3;
+              if (kind === 'skin') {
+                clone.roughness = 0.76;
+                clone.metalness = 0;
+              } else if (kind === 'top' || kind === 'bottom') {
+                clone.roughness = 0.84;
+                clone.metalness = 0.04;
+              } else if (kind === 'shoes') {
+                clone.roughness = 0.64;
+                clone.metalness = 0.08;
+              } else {
+                // Tactical armor / blended body suits (SWAT, Commando, Racer, Ninja)
+                clone.roughness = 0.66;
+                clone.metalness = 0.14;
+              }
             }
           }
           matMeta.push({
@@ -338,7 +435,6 @@ export async function createCharacterRigInstance(
   modelWrap.add(clonedScene);
   root.add(modelWrap);
 
-  const boneLookup = buildBoneLookup(clonedScene);
   const handBone = findRightHandBone(clonedScene);
   const hasHandSocket = Boolean(handBone);
 
@@ -395,6 +491,13 @@ export async function createCharacterRigInstance(
       const gCenter = gBox.getCenter(new THREE.Vector3());
       gun.position.set(-gCenter.x * s, -gCenter.y * s, -gCenter.z * s);
 
+      // Normalize weapon GLBs whose barrel runs along Z (e.g. uzi_gold) to match X-axis rifle models
+      const weaponNormalize = new THREE.Group();
+      weaponNormalize.add(gun);
+      if (gSize.z > gSize.x * 1.35) {
+        weaponNormalize.rotation.y = Math.PI * 0.5;
+      }
+
       gun.traverse((o) => {
         if (o instanceof THREE.Mesh) {
           o.castShadow = true;
@@ -406,11 +509,19 @@ export async function createCharacterRigInstance(
       });
 
       const pivot = new THREE.Group();
-      pivot.add(gun);
+      pivot.add(weaponNormalize);
 
-      // RightHand bone grip alignment for Mixamo humanoid skeletons
-      pivot.position.set(0.03 * invScale, 0.08 * invScale, 0.1 * invScale);
-      pivot.rotation.set(Math.PI * 0.5, 0, Math.PI * 0.5);
+      // Exact Mixamo RightHand local basis alignment measured in rifle_idle:
+      //   +Y_hand points along forearm/toward LeftHand (barrel forward)
+      //   +X_hand points UP (scope/top of receiver)
+      //   -Z_hand points forward-out (right-handed weapon thickness)
+      const basisMat = new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(0, 0, -1),
+      );
+      pivot.quaternion.setFromRotationMatrix(basisMat);
+      pivot.position.set(-0.02 * invScale, 0.1 * invScale, -0.02 * invScale);
 
       pivot.visible = show;
       handBone.add(pivot);
@@ -441,8 +552,8 @@ export async function createCharacterRigInstance(
   const hasWeaponEquipped = Boolean(
     customization?.equipRifle && (customization?.weaponId ?? 'ak') !== 'none',
   );
-  const retargetedIdle = idleClipRaw ? retargetClipToRig(idleClipRaw, boneLookup) : null;
-  const retargetedRifleIdle = rifleIdleRaw ? retargetClipToRig(rifleIdleRaw, boneLookup) : null;
+  const retargetedIdle = idleClipRaw ? retargetClipToRig(idleClipRaw, targetRestMap) : null;
+  const retargetedRifleIdle = rifleIdleRaw ? retargetClipToRig(rifleIdleRaw, targetRestMap) : null;
 
   const initialIdleClip = hasWeaponEquipped
     ? (retargetedRifleIdle ?? retargetedIdle)
@@ -474,12 +585,12 @@ export async function createCharacterRigInstance(
     loadMixamoClipCached('death'),
   ]).then(([walkRaw, runRaw, rifleRunRaw, fireRaw, jumpRaw, deathRaw]) => {
     if (disposed) return;
-    const rWalk = walkRaw ? retargetClipToRig(walkRaw, boneLookup) : null;
-    const rRun = runRaw ? retargetClipToRig(runRaw, boneLookup) : null;
-    const rRifleRun = rifleRunRaw ? retargetClipToRig(rifleRunRaw, boneLookup) : null;
-    const rFire = fireRaw ? retargetClipToRig(fireRaw, boneLookup) : null;
-    const rJump = jumpRaw ? retargetClipToRig(jumpRaw, boneLookup) : null;
-    const rDeath = deathRaw ? retargetClipToRig(deathRaw, boneLookup) : null;
+    const rWalk = walkRaw ? retargetClipToRig(walkRaw, targetRestMap) : null;
+    const rRun = runRaw ? retargetClipToRig(runRaw, targetRestMap) : null;
+    const rRifleRun = rifleRunRaw ? retargetClipToRig(rifleRunRaw, targetRestMap) : null;
+    const rFire = fireRaw ? retargetClipToRig(fireRaw, targetRestMap) : null;
+    const rJump = jumpRaw ? retargetClipToRig(jumpRaw, targetRestMap) : null;
+    const rDeath = deathRaw ? retargetClipToRig(deathRaw, targetRestMap) : null;
 
     registerClip('walk', rWalk ?? gltf.animations?.find((c) => /walk/i.test(c.name)) ?? null);
     registerClip('run', rRifleRun ?? rRun ?? gltf.animations?.find((c) => /run/i.test(c.name)) ?? null);

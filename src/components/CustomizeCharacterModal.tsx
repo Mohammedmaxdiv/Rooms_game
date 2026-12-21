@@ -9,9 +9,9 @@ import {
   Sparkles,
   User,
   Users,
-  X,
   ZoomIn,
 } from 'lucide-react';
+import { PageHeader } from './PageHeader';
 import {
   CHARACTERS,
   CHARACTER_MAP,
@@ -101,31 +101,34 @@ export function CustomizeCharacterModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-end p-2.5 sm:p-5 pointer-events-none">
-      {/* Single sleek side panel — no extra floating box obscuring the 3D character */}
-      <div
-        className="rg-panel w-full max-w-[392px] max-h-[56vh] sm:max-h-[86vh] flex flex-col rounded-2xl pointer-events-auto overflow-hidden"
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[#8c6d1f]/40 bg-[#0b0b0d]">
-          <div>
-            <h2 className="text-sm sm:text-base font-extrabold text-white">
-              {isAr ? 'تخصيص الشخصية' : 'Customize Character'}
-            </h2>
-            <p className="text-[11px] text-[#d4af37] font-semibold">
-              {isAr ? charDef.nameAr : charDef.nameEn} · {isAr ? charDef.roleAr : charDef.roleEn}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rg-btn-dark w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <div
+      className="fixed inset-0 z-40 flex flex-col pointer-events-none"
+      dir={isAr ? 'rtl' : 'ltr'}
+    >
+      {/* Full-width top header bar with Back button */}
+      <div className="pointer-events-auto">
+        <PageHeader
+          lang={lang}
+          title={isAr ? 'تخصيص الشخصية' : 'Customize Character'}
+          subtitle={`${isAr ? charDef.nameAr : charDef.nameEn} · ${isAr ? charDef.roleAr : charDef.roleEn}`}
+          onBack={onClose}
+          rightSlot={
+            <button
+              type="button"
+              onClick={() => onResetCustomization(charId)}
+              className="rg-btn-dark h-9 px-3 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-[#d4af37]" />
+              <span className="hidden sm:inline">{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+            </button>
+          }
+        />
+      </div>
+
+      {/* Main split: unobstructed 3D showcase + docked full-height studio drawer */}
+      <div className="flex-1 flex flex-col lg:flex-row justify-end min-h-0">
+        <div className="flex-1 pointer-events-none" />
+        <aside className="w-full lg:w-[400px] h-[48vh] lg:h-full bg-[#0b0b0d] border-t lg:border-t-0 lg:border-s border-[#8c6d1f]/40 flex flex-col pointer-events-auto overflow-hidden">
 
         {/* Inline compact camera controls inside panel */}
         <div className="px-3 py-2 border-b border-[#8c6d1f]/25 bg-[#050506] flex flex-wrap items-center gap-2">
@@ -503,7 +506,7 @@ export function CustomizeCharacterModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-2 px-4 py-2 border-t border-[#8c6d1f]/30 bg-[#0b0b0d]">
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-[#8c6d1f]/30 bg-[#0b0b0d] shrink-0 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => onResetCustomization(charId)}
@@ -515,11 +518,12 @@ export function CustomizeCharacterModal({
           <button
             type="button"
             onClick={onClose}
-            className="rg-btn-gold h-8 px-4 rounded-lg text-xs font-extrabold cursor-pointer"
+            className="rg-btn-gold h-9 px-6 rounded-xl text-xs font-extrabold cursor-pointer"
           >
-            {isAr ? 'تم' : 'Done'}
+            {isAr ? 'اعتماد والعودة' : 'Done'}
           </button>
         </div>
+        </aside>
       </div>
     </div>
   );

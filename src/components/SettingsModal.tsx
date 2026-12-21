@@ -11,8 +11,8 @@ import {
   Volume2,
   VolumeX,
   Wifi,
-  X,
 } from 'lucide-react';
+import { PageHeader } from './PageHeader';
 import { AppSettings, GraphicsTier, Language, NetworkInfoResponse, VoiceMode } from '../types/lobby';
 
 interface SettingsModalProps {
@@ -60,45 +60,42 @@ export function SettingsModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85">
-      <div
-        className="rg-panel w-full max-w-lg max-h-[88vh] flex flex-col rounded-2xl overflow-hidden"
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-[#8c6d1f]/40 bg-[#0b0b0d]">
-          <h2 className="text-base font-extrabold text-white">
-            {isAr ? 'الإعدادات' : 'Settings'}
-          </h2>
+    <div
+      className="fixed inset-0 z-40 flex flex-col bg-[#050506]"
+      dir={isAr ? 'rtl' : 'ltr'}
+    >
+      <PageHeader
+        lang={settings.language}
+        title={isAr ? 'الإعدادات' : 'Settings'}
+        subtitle={
+          isAr
+            ? 'الرسومات، الصوت، التحكم، الشبكة، واللغة'
+            : 'Graphics, audio, controls, network, and language'
+        }
+        onBack={onClose}
+      />
+
+      {/* Category Tabs */}
+      <div className="flex items-center gap-2 px-4 sm:px-6 py-2.5 border-b border-[#8c6d1f]/30 bg-[#0b0b0d] overflow-x-auto shrink-0">
+        {tabs.map((item) => (
           <button
+            key={item.id}
             type="button"
-            onClick={onClose}
-            className="rg-btn-dark w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
+            onClick={() => setTab(item.id)}
+            className={`h-9 px-3.5 rounded-xl flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap cursor-pointer ${
+              tab === item.id
+                ? 'bg-[#d4af37] text-[#050506]'
+                : 'bg-[#141418] text-white border border-white/10 hover:border-[#8c6d1f]'
+            }`}
           >
-            <X className="w-4 h-4" />
+            {item.icon}
+            <span>{item.label}</span>
           </button>
-        </div>
+        ))}
+      </div>
 
-        {/* Category Tabs */}
-        <div className="flex items-center gap-1.5 p-2 border-b border-[#8c6d1f]/30 bg-[#050506] overflow-x-auto">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`h-8 px-2.5 rounded-lg flex items-center gap-1.5 text-[11px] font-extrabold whitespace-nowrap cursor-pointer ${
-                tab === item.id
-                  ? 'bg-[#d4af37] text-[#050506]'
-                  : 'bg-[#141418] text-white border border-white/10 hover:border-[#8c6d1f]'
-              }`}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <main className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-2xl mx-auto space-y-4">
           {tab === 'graphics' && (
             <>
               <div>
@@ -424,7 +421,7 @@ export function SettingsModal({
             </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

@@ -1,4 +1,5 @@
-import { Award, CheckCircle2, History, Lock, Trophy, X } from 'lucide-react';
+import { Award, CheckCircle2, History, Lock } from 'lucide-react';
+import { PageHeader } from './PageHeader';
 import { calculateLevelFromXp, computeAchievements } from '../data/progression';
 import { MAP_DEFS } from '../maps/mapDefs';
 import { Language, PlayerProfile } from '../types/lobby';
@@ -30,34 +31,23 @@ export function StatsModal({ profile, lang, onClose }: StatsModalProps) {
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85">
-      <div
-        className="rg-panel w-full max-w-2xl max-h-[86vh] flex flex-col rounded-2xl overflow-hidden"
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        <div className="px-4 py-3.5 border-b border-[#8c6d1f]/40 bg-[#0b0b0d] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Trophy className="w-5 h-5 text-[#d4af37] shrink-0" />
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
-                {isAr ? 'الإحصائيات وسجل المباريات' : 'Stats & Match History'}
-              </h2>
-              <p className="text-[11px] text-[#949494] truncate">
-                {isAr ? 'بيانات حقيقية محسوبة من نشاطك المحلي فقط' : 'Calculated from real local gameplay only'}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rg-btn-dark w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer"
-            aria-label={isAr ? 'إغلاق' : 'Close'}
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <div
+      className="fixed inset-0 z-40 flex flex-col bg-[#050506]"
+      dir={isAr ? 'rtl' : 'ltr'}
+    >
+      <PageHeader
+        lang={lang}
+        title={isAr ? 'الإحصائيات وسجل المباريات' : 'Stats & Match History'}
+        subtitle={
+          isAr
+            ? 'بيانات حقيقية محسوبة من نشاطك المحلي فقط'
+            : 'Calculated from real local gameplay only'
+        }
+        onBack={onClose}
+      />
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <main className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-4xl mx-auto space-y-5">
           {/* Level & XP Curve */}
           <div className="rg-card rounded-2xl p-3.5 border-[#8c6d1f]/50">
             <div className="flex items-center gap-3">
@@ -197,7 +187,7 @@ export function StatsModal({ profile, lang, onClose }: StatsModalProps) {
             </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

@@ -27,28 +27,28 @@ export function RoomsGatewayPage({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex flex-col bg-[#050506]/96"
+      className="fixed inset-0 z-40 flex flex-col bg-[#050506]"
       dir={isAr ? 'rtl' : 'ltr'}
     >
       {/* Header */}
-      <div className="px-4 sm:px-6 py-3.5 border-b border-[#8c6d1f]/40 bg-[#0b0b0d] flex items-center justify-between gap-3">
+      <div className="px-4 sm:px-6 py-3.5 border-b border-[#8c6d1f]/40 bg-[#0b0b0d] flex items-center justify-between gap-3 shrink-0 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="rg-btn-dark h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-bold cursor-pointer shrink-0"
+            className="rg-btn-dark h-10 px-3.5 rounded-xl flex items-center gap-1.5 text-xs font-extrabold cursor-pointer shrink-0 hover:border-[#f2cf66]"
           >
             <BackIcon className="w-4 h-4 text-[#d4af37]" />
             <span>{isAr ? 'رجوع' : 'Back'}</span>
           </button>
           <div className="min-w-0">
             <h1 className="text-base sm:text-xl font-extrabold text-white truncate">
-              {isAr ? 'صفحة الغرف المحلية' : 'Local LAN Rooms'}
+              {isAr ? 'الغرف المحلية' : 'Local Rooms'}
             </h1>
             <p className="text-[11px] text-[#949494] truncate">
               {isAr
-                ? 'لا يبدأ السيرفر تلقائياً — اختر إنشاء غرفة أو الانضمام عبر الشبكة المحلية'
-                : 'No server starts automatically — choose to host or join over local Wi-Fi'}
+                ? 'ينشئ سيرفراً تلقائياً فوراً عند بدء روم أو إنشاء غرفة إذا لم يوجد خادم'
+                : 'Automatically spins up a local host server if none is running'}
             </p>
           </div>
         </div>
@@ -57,15 +57,15 @@ export function RoomsGatewayPage({
           {lanState === 'connected' ? (
             <Wifi className="w-4 h-4 text-[#d4af37]" />
           ) : lanState === 'offline' ? (
-            <WifiOff className="w-4 h-4 text-[#949494]" />
+            <WifiOff className="w-4 h-4 text-[#d4af37]" />
           ) : (
             <Loader2 className="w-4 h-4 text-[#d4af37] animate-spin" />
           )}
           <span className="font-bold text-white hidden sm:inline">
             {lanState === 'connected'
-              ? isAr ? 'متصل محلياً' : 'LAN Online'
+              ? isAr ? 'خادم متصل' : 'Server Online'
               : lanState === 'offline'
-                ? isAr ? 'غير متصل' : 'Offline'
+                ? isAr ? 'استضافة تلقائية جاهزة' : 'Auto-Host Ready'
                 : isAr ? 'جاري الفحص...' : 'Checking...'}
           </span>
           {networkInfo && (
@@ -102,8 +102,8 @@ export function RoomsGatewayPage({
                 </h2>
                 <p className="text-xs text-[#d4d4d4] leading-relaxed">
                   {isAr
-                    ? 'افتح إعدادات الغرفة واختر الخريطة ونمط الفريق (1v1 حتى 4v4) والبوتات، ثم أكد بدء السيرفر.'
-                    : 'Configure map, team size (1v1 to 4v4), rounds, and bots, then confirm to launch the room server.'}
+                    ? 'اختر الخريطة ونمط الفريق (1v1 حتى 4v4) والجولات والبوتات، وسيتم تشغيل السيرفر تلقائياً.'
+                    : 'Choose map, mode (1v1 to 4v4), rounds, and bots — the host server starts automatically.'}
                 </p>
               </div>
               <span className="inline-flex items-center justify-center w-full h-10 rounded-xl rg-btn-gold text-xs font-extrabold">
@@ -111,7 +111,7 @@ export function RoomsGatewayPage({
               </span>
             </button>
 
-            {/* 2. Enter Room (Auto-Discover) */}
+            {/* 2. Enter Room (Auto-Discover + Auto-Host) */}
             <button
               type="button"
               onClick={onAutoEnter}
@@ -123,16 +123,16 @@ export function RoomsGatewayPage({
                   <DoorOpen className="w-6 h-6" />
                 </div>
                 <h2 className="text-lg font-extrabold text-white group-hover:text-[#f2cf66] transition">
-                  {isAr ? 'دخول روم' : 'Quick Enter'}
+                  {isAr ? 'بدء سريع' : 'Quick Start'}
                 </h2>
                 <p className="text-xs text-[#d4d4d4] leading-relaxed">
                   {isAr
-                    ? 'يبحث تلقائياً عن أي غرفة مفتوحة على الشبكة المحلية، وإن لم يجد يقترح إنشاء غرفة جديدة.'
-                    : 'Scans the LAN automatically for an open lobby, or prompts to create a new room if none exist.'}
+                    ? 'يدخل أول غرفة متاحة فوراً، وإذا لم توجد أي غرفة أو سيرفر ينشئ سيرفراً وغرفة تلقائياً.'
+                    : 'Joins the first open room immediately, or auto-creates a server & room if none exist.'}
                 </p>
               </div>
               <span className="inline-flex items-center justify-center w-full h-10 rounded-xl rg-btn-dark text-xs font-extrabold text-[#f2cf66]">
-                {isAr ? 'بحث ودخول تلقائي' : 'Auto Scan & Join'}
+                {isAr ? 'تشغيل ودخول فوري' : 'Auto Start & Join'}
               </span>
             </button>
 
