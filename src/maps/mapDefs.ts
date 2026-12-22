@@ -25,6 +25,8 @@ export interface MapDefinition {
   subtitleAr: string;
   subtitleEn: string;
   arenaHalfSize: number;
+  arenaHalfX?: number;
+  arenaHalfZ?: number;
   skyTopHex: string;
   skyHorizonHex: string;
   fogHex: string;
@@ -39,33 +41,36 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
     id: 'white_room',
     nameAr: 'الغرفة البيضاء',
     nameEn: 'WHITE ROOM',
-    subtitleAr: 'مبنيان أبيضان وتغطية متوازنة فوق أرض عشبية',
-    subtitleEn: 'Two white buildings, crisp cover walls, grass floor',
-    arenaHalfSize: 28,
-    skyTopHex: '#3b6ea5',
-    skyHorizonHex: '#c8dce8',
-    fogHex: '#b8cedc',
-    fogDensity: 0.011,
+    subtitleAr: 'ساحة بيضاء مغلقة بالكامل بطول 88م مع غرفتين مرتفعتين بدون أبواب',
+    subtitleEn: '88m sealed white arena with two open raised opposing rooms',
+    arenaHalfSize: 44,
+    arenaHalfX: 43.2,
+    arenaHalfZ: 15.2,
+    skyTopHex: '#f4f4f5',
+    skyHorizonHex: '#e4e4e7',
+    fogHex: '#f0f0f2',
+    fogDensity: 0.0045,
     alphaSpawns: [
-      { x: -11.5, y: 0, z: -1.8 },
-      { x: -11.5, y: 0, z: 1.8 },
-      { x: -13.0, y: 0, z: -1.2 },
-      { x: -13.0, y: 0, z: 1.2 },
+      { x: -38.5, y: 1.0, z: -2.6 },
+      { x: -38.5, y: 1.0, z: 2.6 },
+      { x: -40.5, y: 1.0, z: -4.2 },
+      { x: -40.5, y: 1.0, z: 4.2 },
     ],
     bravoSpawns: [
-      { x: 11.5, y: 0, z: 1.8 },
-      { x: 11.5, y: 0, z: -1.8 },
-      { x: 13.0, y: 0, z: 1.2 },
-      { x: 13.0, y: 0, z: -1.2 },
+      { x: 38.5, y: 1.0, z: 2.6 },
+      { x: 38.5, y: 1.0, z: -2.6 },
+      { x: 40.5, y: 1.0, z: 4.2 },
+      { x: 40.5, y: 1.0, z: -4.2 },
     ],
     lootSpawns: [
-      { x: -4.2, y: 0, z: 0 },
-      { x: 4.2, y: 0, z: 0 },
-      { x: 0, y: 0, z: -10.5 },
-      { x: 0, y: 0, z: 10.5 },
-      { x: -6.8, y: 0, z: 3.4 },
-      { x: 6.8, y: 0, z: -3.4 },
-      { x: -9, y: 0, z: -13 },
+      { x: -35.2, y: 1.0, z: -5.2 },
+      { x: -35.2, y: 1.0, z: 5.2 },
+      { x: 35.2, y: 1.0, z: -5.2 },
+      { x: 35.2, y: 1.0, z: 5.2 },
+      { x: -16, y: 0, z: -11.5 },
+      { x: 16, y: 0, z: 11.5 },
+      { x: 0, y: 0, z: -12.5 },
+      { x: 0, y: 0, z: 12.5 },
     ],
   },
   small_island: {
@@ -92,13 +97,13 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
       { x: 16, y: 0, z: -11 },
     ],
     lootSpawns: [
-      { x: 0, y: 0, z: 0 },
+      { x: -4.8, y: 0, z: 0 },
+      { x: 4.8, y: 0, z: 0 },
       { x: -6, y: 0, z: -9 },
       { x: 6, y: 0, z: 9 },
-      { x: 0, y: 2.7, z: -12 },
-      { x: 0, y: 2.7, z: 12 },
-      { x: -11, y: 0, z: 0 },
-      { x: 11, y: 0, z: 0 },
+      { x: 0, y: 3.0, z: -12 },
+      { x: 0, y: 3.0, z: 12 },
+      { x: -11, y: 0, z: -2 },
     ],
   },
   tower_room: {
@@ -125,7 +130,7 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
       { x: 14, y: 0, z: -13 },
     ],
     lootSpawns: [
-      { x: 0, y: 0, z: 0 },
+      { x: 0, y: 0, z: 6.5 },
       { x: 0, y: 3.6, z: 0 },
       { x: -12, y: 3.6, z: 0 },
       { x: 12, y: 3.6, z: 0 },

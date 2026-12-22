@@ -146,83 +146,92 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
   };
 
   if (mapId === 'white_room') {
-    const grassTex = trackTex(
+    // Pure white minimalist room tiles so 3D depth/distance read crisply while keeping the entire arena pure white
+    const whiteFloorTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
-          ctx.fillStyle = '#4e7c44';
+          ctx.fillStyle = '#f2f2f4';
           ctx.fillRect(0, 0, s, s);
-          for (let i = 0; i < 420; i++) {
-            const gx = (i * 73) % s;
-            const gy = (i * 41) % s;
-            ctx.fillStyle = i % 2 === 0 ? 'rgba(105,148,80,0.45)' : 'rgba(54,90,46,0.45)';
-            ctx.fillRect(gx, gy, 5, 10);
-          }
+          ctx.strokeStyle = 'rgba(180,182,188,0.42)';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(2, 2, s - 4, s - 4);
         },
-        18,
-        18,
+        22,
+        8,
         maxAniso,
       ),
     );
     const whiteWallTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
-          ctx.fillStyle = '#ececec';
+          ctx.fillStyle = '#f7f7f8';
           ctx.fillRect(0, 0, s, s);
-          ctx.strokeStyle = 'rgba(180,180,180,0.45)';
-          ctx.lineWidth = 4;
-          ctx.strokeRect(4, 4, s - 8, s - 8);
+          ctx.strokeStyle = 'rgba(195,197,204,0.38)';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(3, 3, s - 6, s - 6);
           ctx.beginPath();
           ctx.moveTo(0, s / 2);
           ctx.lineTo(s, s / 2);
           ctx.stroke();
         },
-        2,
-        1,
+        8,
+        3,
         maxAniso,
       ),
     );
 
+    const whiteFloorMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: whiteFloorTex, roughness: 0.62, metalness: 0.04 }),
+    );
+    const whiteWallMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: whiteWallTex, roughness: 0.55, metalness: 0.05 }),
+    );
+    const whitePlatformMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#ebebef', roughness: 0.5, metalness: 0.06 }),
+    );
+    const edgeLineMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#d4d4dc', roughness: 0.45, metalness: 0.1 }),
+    );
+
+    // Flat pure white arena floor inside the sealed rectangular room (88m x 32m)
     const floor = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(180, 180)),
-      trackMat(new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92, metalness: 0.02 })),
+      trackGeo(new THREE.PlaneGeometry(92, 36)),
+      whiteFloorMat,
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     group.add(floor);
 
-    const whiteMat = trackMat(
-      new THREE.MeshStandardMaterial({ map: whiteWallTex, roughness: 0.45, metalness: 0.06 }),
+    // Subtle sealed white perimeter walls — 16m HIGH so nobody can ever see outside or exit!
+    const wallH = 16;
+    const wallT = 1.6;
+    addBox('wr_outer_n', 0, 0, -16.8, 91.2, wallH, wallT, whiteWallMat, { walkableTop: false });
+    addBox('wr_outer_s', 0, 0, 16.8, 91.2, wallH, wallT, whiteWallMat, { walkableTop: false });
+    addBox('wr_outer_w', -44.8, 0, 0, wallT, wallH, 35.2, whiteWallMat, { walkableTop: false });
+    addBox('wr_outer_e', 44.8, 0, 0, wallT, wallH, 35.2, whiteWallMat, { walkableTop: false });
+
+    // Alpha Open Base (West short end: x = -44 to -33.5, width = 14m, raised floor y = 1.0m, NO doors!)
+    addBox('wr_a_floor', -38.75, 0, 0, 10.5, 1.0, 14.0, whitePlatformMat, { walkableTop: true });
+    addBox('wr_a_step', -32.7, 0, 0, 1.6, 0.5, 14.0, edgeLineMat, { walkableTop: true });
+    addBox('wr_a_side_n', -38.75, 1.0, -7.4, 10.5, 4.4, 0.8, whiteWallMat);
+    addBox('wr_a_side_s', -38.75, 1.0, 7.4, 10.5, 4.4, 0.8, whiteWallMat);
+    addBox('wr_a_roof', -38.75, 5.4, 0, 11.2, 0.55, 15.6, whiteWallMat, { walkableTop: false });
+
+    // Bravo Open Base (East short end: x = +33.5 to +44, ~74m spawn-to-spawn distance, completely open field between!)
+    addBox('wr_b_floor', 38.75, 0, 0, 10.5, 1.0, 14.0, whitePlatformMat, { walkableTop: true });
+    addBox('wr_b_step', 32.7, 0, 0, 1.6, 0.5, 14.0, edgeLineMat, { walkableTop: true });
+    addBox('wr_b_side_n', 38.75, 1.0, -7.4, 10.5, 4.4, 0.8, whiteWallMat);
+    addBox('wr_b_side_s', 38.75, 1.0, 7.4, 10.5, 4.4, 0.8, whiteWallMat);
+    addBox('wr_b_roof', 38.75, 5.4, 0, 11.2, 0.55, 15.6, whiteWallMat, { walkableTop: false });
+
+    // Faint flat floor center stripe (no obstacle, zero height collision) for spatial orientation
+    const centerLine = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(0.45, 32)),
+      edgeLineMat,
     );
-    const trimGoldMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#d4af37', roughness: 0.28, metalness: 0.72 }),
-    );
-
-    // Two opposing white buildings with doorways
-    addBox('wr_b1_l', -15, 0, -6.5, 1.2, 4.4, 9, whiteMat);
-    addBox('wr_b1_r', -15, 0, 6.5, 1.2, 4.4, 9, whiteMat);
-    addBox('wr_b1_back', -22, 0, 0, 1.2, 4.4, 22, whiteMat);
-    addBox('wr_b1_roof', -18.5, 4.4, 0, 8.2, 0.45, 22.4, whiteMat);
-    addBox('wr_b1_trim', -14.3, 4.45, 0, 0.3, 0.25, 22.4, trimGoldMat, { blocksBullets: false });
-
-    addBox('wr_b2_l', 15, 0, -6.5, 1.2, 4.4, 9, whiteMat);
-    addBox('wr_b2_r', 15, 0, 6.5, 1.2, 4.4, 9, whiteMat);
-    addBox('wr_b2_back', 22, 0, 0, 1.2, 4.4, 22, whiteMat);
-    addBox('wr_b2_roof', 18.5, 4.4, 0, 8.2, 0.45, 22.4, whiteMat);
-    addBox('wr_b2_trim', 14.3, 4.45, 0, 0.3, 0.25, 22.4, trimGoldMat, { blocksBullets: false });
-
-    // Balanced mid white cover walls
-    addBox('wr_mid_c', 0, 0, 0, 2.6, 1.85, 6.2, whiteMat);
-    addBox('wr_cov_1', -7.5, 0, -6, 1.1, 1.6, 5.2, whiteMat);
-    addBox('wr_cov_2', 7.5, 0, 6, 1.1, 1.6, 5.2, whiteMat);
-    addBox('wr_cov_3', -7.5, 0, 7, 4.4, 1.5, 1.1, whiteMat);
-    addBox('wr_cov_4', 7.5, 0, -7, 4.4, 1.5, 1.1, whiteMat);
-    addBox('wr_side_n', 0, 0, -14.5, 9.5, 1.7, 1.2, whiteMat);
-    addBox('wr_side_s', 0, 0, 14.5, 9.5, 1.7, 1.2, whiteMat);
-
-    // Subtle low tactical perimeter fences + natural trees outside
-    addBox('wr_f_n', 0, 0, -25, 52, 1.4, 0.8, whiteMat);
-    addBox('wr_f_s', 0, 0, 25, 52, 1.4, 0.8, whiteMat);
-    addPerimeterTrees(36, 33, 56, '#3b6a35');
+    centerLine.rotation.x = -Math.PI / 2;
+    centerLine.position.y = 0.015;
+    group.add(centerLine);
   } else if (mapId === 'small_island') {
     const sandTex = trackTex(
       createCanvasTexture(
@@ -267,11 +276,18 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     addBox('si_c4', -8, 0, 10, 6.0, 2.4, 2.6, containerMatB);
     addBox('si_c5', 8, 0, -10, 6.0, 2.4, 2.6, containerMatA);
 
-    // Houses / elevated platforms
+    // Houses / elevated platforms with smooth climbable stairs (0.60m per step)
     addBox('si_h1', 0, 0, -12, 8.5, 2.7, 5.5, houseMat);
     addBox('si_h1_r', 0, 2.7, -12, 9.0, 0.3, 6.0, roofMat, { walkableTop: true });
     addBox('si_h2', 0, 0, 12, 8.5, 2.7, 5.5, houseMat);
     addBox('si_h2_r', 0, 2.7, 12, 9.0, 0.3, 6.0, roofMat, { walkableTop: true });
+
+    for (let i = 0; i < 5; i++) {
+      // Steps climbing west side of house 1 (-12)
+      addBox(`si_st_1_${i}`, -5.0 - i * 1.15, 0, -12, 1.15, (5 - i) * 0.6, 2.4, houseMat, { walkableTop: true });
+      // Steps climbing east side of house 2 (+12)
+      addBox(`si_st_2_${i}`, 5.0 + i * 1.15, 0, 12, 1.15, (5 - i) * 0.6, 2.4, houseMat, { walkableTop: true });
+    }
 
     // Low rock cover
     const rockMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6b6f6a', roughness: 0.9 }));
@@ -323,10 +339,10 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     addBox('tr_br_l', -6.2, 3.3, 0, 6.4, 0.35, 2.6, stoneMat, { walkableTop: true });
     addBox('tr_br_r', 6.2, 3.3, 0, 6.4, 0.35, 2.6, stoneMat, { walkableTop: true });
 
-    // Stepped stair blocks to climb left/right towers
-    for (let i = 0; i < 4; i++) {
-      addBox(`tr_st_l_${i}`, -12, 0, 4.2 + i * 1.4, 2.6, (4 - i) * 0.85, 1.3, stoneMat, { walkableTop: true });
-      addBox(`tr_st_r_${i}`, 12, 0, -4.2 - i * 1.4, 2.6, (4 - i) * 0.85, 1.3, stoneMat, { walkableTop: true });
+    // Smooth stepped stair blocks to climb left/right towers (0.60m per step <= 0.76m auto-climb limit!)
+    for (let i = 0; i < 6; i++) {
+      addBox(`tr_st_l_${i}`, -12, 0, 3.4 + i * 1.25, 2.6, (6 - i) * 0.6, 1.25, stoneMat, { walkableTop: true });
+      addBox(`tr_st_r_${i}`, 12, 0, -3.4 - i * 1.25, 2.6, (6 - i) * 0.6, 1.25, stoneMat, { walkableTop: true });
     }
 
     // Tactical ground cover walls

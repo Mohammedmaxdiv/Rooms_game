@@ -662,6 +662,35 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      if (type === 'match_event') {
+        if (room.status !== 'in_match') return;
+        const event = msg.event;
+        if (!event || typeof event !== 'object' || Array.isArray(event)) return;
+        const raw = event as Record<string, unknown>;
+        const kind = typeof raw.kind === 'string' ? raw.kind : '';
+        if (
+          kind !== 'weapon_fire' &&
+          kind !== 'damage' &&
+          kind !== 'gloo_place' &&
+          kind !== 'gloo_break' &&
+          kind !== 'loot_open' &&
+          kind !== 'round_end'
+        ) {
+          return;
+        }
+        const relayPayload = {
+          type: 'match_event',
+          senderId: member.playerId,
+          event: raw,
+        };
+        for (const p of room.participants.values()) {
+          if (p.playerId !== member.playerId) {
+            sendJson(p.socket, relayPayload);
+          }
+        }
+        return;
+      }
+
       if (type === 'return_to_lobby' || type === 'match_end') {
         if (member.isHost && verifyHostToken(room, msg.hostToken)) {
           room.status = 'lobby';

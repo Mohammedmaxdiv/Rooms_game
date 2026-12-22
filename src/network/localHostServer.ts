@@ -38,6 +38,12 @@ type BroadcastPacket =
       yaw: number;
       hp: number;
       alive: boolean;
+    }
+  | {
+      kind: 'match_event';
+      roomId: string;
+      senderId: string;
+      event: Record<string, unknown>;
     };
 
 let sharedChannel: BroadcastChannel | null = null;
@@ -261,6 +267,7 @@ export class EmbeddedRoomSession {
       hp: number;
       alive: boolean;
     }) => void;
+    onMatchEvent?: (event: Record<string, unknown>) => void;
   }): Promise<void> {
     this.disconnect();
     this.roomId = params.roomId;
@@ -331,6 +338,8 @@ export class EmbeddedRoomSession {
           hp: pkt.hp,
           alive: pkt.alive,
         });
+      } else if (pkt.kind === 'match_event' && pkt.senderId !== this.playerId) {
+        params.onMatchEvent?.(pkt.event);
       }
     };
     this.onMessage = (pkt) => chHandler({ data: pkt } as MessageEvent<BroadcastPacket>);
@@ -380,6 +389,16 @@ export class EmbeddedRoomSession {
         yaw: Number(payload.yaw) || 0,
         hp: Number(payload.hp) || 0,
         alive: Boolean(payload.alive),
+      } satisfies BroadcastPacket);
+      return;
+    }
+
+    if (type === 'match_event' && payload.event && typeof payload.event === 'object') {
+      channel?.postMessage({
+        kind: 'match_event',
+        roomId: this.roomId,
+        senderId: this.playerId,
+        event: payload.event as Record<string, unknown>,
       } satisfies BroadcastPacket);
       return;
     }

@@ -246,6 +246,12 @@ export default function App() {
           ...state,
         });
       },
+      onSendMatchEvent: (event) => {
+        socketRef.current?.send({
+          type: 'match_event',
+          event,
+        });
+      },
     });
     matchEngineRef.current = engine;
 
@@ -281,11 +287,14 @@ export default function App() {
         return;
       }
       keys.add(e.code);
-      if (e.code === 'Space') engine.setInputState({ jumpQueued: true });
-      if (e.code === 'KeyR') engine.setInputState({ reloadQueued: true });
-      if (e.code === 'KeyG') engine.setInputState({ glooQueued: true });
-      if (e.code === 'KeyE') engine.setInputState({ lootQueued: true });
-      if (e.code === 'KeyQ') engine.setInputState({ switchWeaponQueued: true });
+      if (!e.repeat) {
+        if (e.code === 'Space') engine.setInputState({ jumpQueued: true });
+        if (e.code === 'KeyR') engine.setInputState({ reloadQueued: true });
+        if (e.code === 'KeyG') engine.setInputState({ glooQueued: true });
+        if (e.code === 'KeyX') engine.setInputState({ glooCancelQueued: true });
+        if (e.code === 'KeyE') engine.setInputState({ lootQueued: true });
+        if (e.code === 'KeyQ') engine.setInputState({ switchWeaponQueued: true });
+      }
       syncKeys();
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -366,6 +375,9 @@ export default function App() {
           onLatency: (ms) => setLatencyMs(ms),
           onRemoteTransform: (packet) => {
             matchEngineRef.current?.applyRemotePlayerState(packet.playerId, packet);
+          },
+          onMatchEvent: (event) => {
+            matchEngineRef.current?.applyRemoteMatchEvent(event);
           },
         },
       });

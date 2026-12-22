@@ -78,6 +78,13 @@ function getZoomLabel(scopeFov: number): string {
   return 'x2';
 }
 
+function formatTimer(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+}
+
 export function MatchHud({
   hud,
   layout,
@@ -117,7 +124,21 @@ export function MatchHud({
     ctx.lineTo(size, half);
     ctx.stroke();
 
-    const scale = (half - 8) / Math.max(10, hud.arenaHalfSize);
+    const halfX = hud.arenaHalfX ?? hud.arenaHalfSize;
+    const halfZ = hud.arenaHalfZ ?? hud.arenaHalfSize;
+    const maxSpan = Math.max(10, hud.arenaHalfSize, halfX, halfZ);
+    const scale = (half - 8) / maxSpan;
+
+    // Crisp gold boundary outline matching real arena aspect (rectangular for White Room!)
+    ctx.strokeStyle = 'rgba(212,175,55,0.65)';
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(
+      half - halfX * scale,
+      half - halfZ * scale,
+      halfX * 2 * scale,
+      halfZ * 2 * scale,
+    );
+
     for (const a of hud.minimapActors) {
       if (!a.alive) continue;
       const mx = half + a.x * scale;
@@ -127,7 +148,7 @@ export function MatchHud({
       ctx.fillStyle = a.isSelf ? '#f2cf66' : a.team === 'alpha' ? '#d4af37' : '#ffffff';
       ctx.fill();
     }
-  }, [hud.minimapActors, hud.arenaHalfSize]);
+  }, [hud.minimapActors, hud.arenaHalfSize, hud.arenaHalfX, hud.arenaHalfZ]);
 
   const placeStyle = (id: HudControlId): React.CSSProperties => {
     const c = layout[id];
@@ -320,8 +341,17 @@ export function MatchHud({
             <span className="font-mono text-base text-white">{hud.alphaScore}</span>
             <span className="text-[10px] text-[#949494]">({hud.alphaAlive})</span>
           </div>
-          <div className="text-[10px] font-mono text-[#d4af37] px-2 py-0.5 rounded bg-[#141418] border border-[#8c6d1f]/60">
-            R{hud.roundNumber}
+          <div className="flex flex-col items-center leading-none">
+            <div className="text-[10px] font-mono text-[#d4af37] px-2 py-0.5 rounded bg-[#141418] border border-[#8c6d1f]/60">
+              R{hud.roundNumber}
+            </div>
+            <div
+              className={`text-[11px] font-mono font-extrabold mt-0.5 ${
+                hud.roundTimeLeftSec <= 15 ? 'text-white animate-pulse' : 'text-[#f2cf66]'
+              }`}
+            >
+              {formatTimer(hud.roundTimeLeftSec)}
+            </div>
           </div>
           <div className="flex items-center gap-1.5 text-white">
             <span className="text-[10px] text-[#949494]">({hud.bravoAlive})</span>
@@ -458,7 +488,7 @@ export function MatchHud({
           >
             <BulletFireIcon className="w-9 h-9 text-[#050506]" />
             <span className="text-[10px] font-extrabold text-[#050506] leading-none">
-              {isAr ? 'إطلاق' : 'FIRE'}
+              {hud.isGlooPreviewing ? (isAr ? 'وضع' : 'PLACE') : isAr ? 'إطلاق' : 'FIRE'}
             </span>
           </button>
 
@@ -478,7 +508,7 @@ export function MatchHud({
           >
             <BulletFireIcon className="w-6 h-6 text-[#050506]" />
             <span className="text-[9px] font-extrabold text-[#050506] leading-none">
-              {isAr ? 'إطلاق' : 'FIRE'}
+              {hud.isGlooPreviewing ? (isAr ? 'وضع' : 'PLACE') : isAr ? 'إطلاق' : 'FIRE'}
             </span>
           </button>
 
@@ -549,7 +579,7 @@ export function MatchHud({
             <RefreshCw className={`w-5 h-5 text-[#d4af37] ${hud.isReloading ? 'animate-spin' : ''}`} />
           </button>
 
-          {/* Gloo Wall */}
+          {/* Gloo Wall (Preview Toggle / Confirm + Max-4 Active Indicator) */}
           <button
             type="button"
             style={placeStyle('gloo')}
@@ -557,12 +587,64 @@ export function MatchHud({
               e.stopPropagation();
               onInput({ glooQueued: true });
             }}
-            className="rg-btn-dark w-12 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer z-[30]"
+            className={`w-14 h-14 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer z-[30] border-2 ${
+              hud.isGlooPreviewing
+                ? 'bg-[#d4af37] text-[#050506] border-white'
+                : 'rg-btn-dark border-[#d4af37]/85 text-white'
+            }`}
             aria-label="Gloo Wall"
           >
-            <Shield className="w-4 h-4 text-[#f2cf66] shrink-0" />
-            <span className="text-[10px] font-mono font-bold text-white leading-none">{hud.glooCharges}</span>
+            <Shield
+              className={`w-4 h-4 shrink-0 ${
+                hud.isGlooPreviewing ? 'text-[#050506]' : 'text-[#f2cf66]'
+              }`}
+            />
+            <span className="text-[10px] font-mono font-extrabold leading-none">
+              {hud.glooCharges}
+            </span>
+            <span
+              className={`text-[8px] font-mono font-bold leading-none ${
+                hud.isGlooPreviewing ? 'text-[#050506]/85' : 'text-[#d4af37]'
+              }`}
+            >
+              {hud.activeGlooCount}/4
+            </span>
           </button>
+
+          {/* Compact Gloo Preview Confirm / Cancel Strip (clear of both compass and character/weapon card) */}
+          {hud.isGlooPreviewing && (
+            <div
+              dir={isAr ? 'rtl' : 'ltr'}
+              className="fixed left-1/2 top-[5.25rem] -translate-x-1/2 rg-panel rounded-xl px-3.5 py-1.5 flex items-center gap-2.5 z-[35] pointer-events-auto border border-[#d4af37]"
+            >
+              <Shield className="w-4 h-4 text-[#f2cf66] shrink-0" />
+              <span className="text-[11px] font-extrabold text-white whitespace-nowrap">
+                {isAr
+                  ? `معاينة الجدار (${hud.activeGlooCount}/4)`
+                  : `Gloo Preview (${hud.activeGlooCount}/4)`}
+              </span>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onInput({ glooQueued: true });
+                }}
+                className="rg-btn-gold h-7 px-3 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                {isAr ? 'تأكيد الوضع' : 'PLACE'}
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onInput({ glooCancelQueued: true });
+                }}
+                className="rg-btn-dark h-7 px-2.5 rounded-lg text-[11px] font-bold text-white cursor-pointer whitespace-nowrap"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+            </div>
+          )}
 
           {/* Loot Crate Pickup */}
           {hud.nearLootLabel && (

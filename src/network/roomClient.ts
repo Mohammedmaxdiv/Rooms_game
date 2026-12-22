@@ -243,6 +243,7 @@ export interface RoomSocketCallbacks {
   onDisconnect: () => void;
   onLatency?: (ms: number) => void;
   onRemoteTransform?: (packet: RemoteTransformPacket) => void;
+  onMatchEvent?: (event: Record<string, unknown>) => void;
 }
 
 export class RoomSocketClient {
@@ -281,6 +282,7 @@ export class RoomSocketClient {
         onKicked: params.callbacks.onKicked,
         onLatency: params.callbacks.onLatency,
         onRemoteTransform: params.callbacks.onRemoteTransform,
+        onMatchEvent: params.callbacks.onMatchEvent,
       });
     }
 
@@ -369,6 +371,10 @@ export class RoomSocketClient {
                 alive: Boolean(msg.alive),
               });
             }
+            return;
+          }
+          if (msg.type === 'match_event' && params.callbacks.onMatchEvent && msg.event && typeof msg.event === 'object') {
+            params.callbacks.onMatchEvent(msg.event as Record<string, unknown>);
           }
         } catch {
           // Ignore malformed packet
