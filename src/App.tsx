@@ -44,6 +44,7 @@ import {
 import { usePlayerData } from './storage/playerDataStore';
 import { CameraPreset } from './three/LobbyScene';
 import {
+  BotDifficulty,
   CharacterId,
   GameMode,
   GlooWallSkinId,
@@ -223,6 +224,7 @@ export default function App() {
       mapId: activeMatchRoom.mapId,
       mode: activeMatchRoom.mode,
       roundsToWin: activeMatchRoom.roundsToWin || 3,
+      botDifficulty: activeMatchRoom.botDifficulty ?? 'medium',
       participants,
       localPlayerId: profile.playerId,
       localCustomization: localCustom,
@@ -380,6 +382,7 @@ export default function App() {
     mapId: MapId;
     roundsToWin: number;
     fillBots: boolean;
+    botDifficulty: BotDifficulty;
     allowSpectators: boolean;
     voiceMode: VoiceMode;
   }) => {
@@ -396,6 +399,7 @@ export default function App() {
         password: payload.password,
         roundsToWin: payload.roundsToWin,
         fillBots: payload.fillBots,
+        botDifficulty: payload.botDifficulty,
         allowSpectators: payload.allowSpectators,
       });
       setHostToken(created.hostToken);
@@ -545,6 +549,7 @@ export default function App() {
           shadowsEnabled={settings.shadowsEnabled}
           autoRotate={settings.autoRotateCharacter && screen === 'main'}
           cameraPreset={screen === 'customize' ? cameraPreset : 'lobby'}
+          customizeOffset={screen === 'customize'}
           zoom={screen === 'customize' ? cameraZoom : 1}
           resetSignal={resetSignal}
           loadingLabel={isAr ? 'جاري تحميل الشخصية...' : 'Loading character...'}

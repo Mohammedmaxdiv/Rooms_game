@@ -125,21 +125,26 @@ export function CustomizeCharacterModal({
         />
       </div>
 
-      {/* Main split: unobstructed 3D showcase + docked full-height studio drawer */}
-      <div className="flex-1 flex flex-col lg:flex-row justify-end min-h-0">
-        <div className="flex-1 pointer-events-none" />
-        <aside className="w-full lg:w-[400px] h-[48vh] lg:h-full bg-[#0b0b0d] border-t lg:border-t-0 lg:border-s border-[#8c6d1f]/40 flex flex-col pointer-events-auto overflow-hidden">
+      {/* Main split: unobstructed 3D showcase on LEFT + full-height studio panel strictly on RIGHT */}
+      <div className="flex-1 flex flex-col sm:flex-row landscape:flex-row min-h-0" dir="ltr">
+        {/* Open 3D Character Viewport on Left */}
+        <div className="flex-1 pointer-events-none min-h-[34vh] sm:min-h-0" />
 
-        {/* Inline compact camera controls inside panel */}
-        <div className="px-3 py-2 border-b border-[#8c6d1f]/25 bg-[#050506] flex flex-wrap items-center gap-2">
+        {/* Full-height Docked Studio Drawer on Right Side */}
+        <aside
+          className="w-full sm:w-[340px] md:w-[370px] lg:w-[410px] h-[54vh] sm:h-full landscape:h-full bg-[#0b0b0d] border-t sm:border-t-0 sm:border-l border-[#8c6d1f]/45 flex flex-col pointer-events-auto overflow-hidden shrink-0"
+          dir={isAr ? 'rtl' : 'ltr'}
+        >
+        {/* Inline compact camera controls inside right panel */}
+        <div className="px-2.5 py-1.5 border-b border-[#8c6d1f]/25 bg-[#050506] flex items-center gap-1.5 shrink-0">
           <Camera className="w-3.5 h-3.5 text-[#d4af37] shrink-0" />
-          <div className="flex items-center gap-1 flex-1 min-w-[140px]">
+          <div className="flex items-center gap-1 flex-1 min-w-0">
             {presets.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => onChangeCameraPreset(p.id)}
-                className={`flex-1 h-6 rounded text-[10px] font-extrabold cursor-pointer transition ${
+                className={`flex-1 h-7 rounded-md text-[10px] font-extrabold cursor-pointer transition whitespace-nowrap px-1 ${
                   cameraPreset === p.id
                     ? 'bg-[#d4af37] text-[#050506]'
                     : 'bg-[#141418] text-white border border-white/10 hover:border-[#8c6d1f]'
@@ -149,8 +154,8 @@ export function CustomizeCharacterModal({
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-1.5 w-24 shrink-0">
-            <ZoomIn className="w-3 h-3 text-[#949494]" />
+          <div className="flex items-center gap-1 w-20 shrink-0">
+            <ZoomIn className="w-3 h-3 text-[#949494] shrink-0" />
             <input
               type="range"
               min={0.65}
@@ -164,26 +169,26 @@ export function CustomizeCharacterModal({
         </div>
 
         {/* Category Tabs */}
-        <div className="grid grid-cols-3 gap-1 p-2 border-b border-[#8c6d1f]/30 bg-[#0b0b0d]">
+        <div className="grid grid-cols-3 gap-1 p-1.5 border-b border-[#8c6d1f]/30 bg-[#0b0b0d] shrink-0">
           {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`h-8 rounded-lg flex items-center justify-center gap-1 text-[11px] font-extrabold transition cursor-pointer ${
+              className={`h-8 rounded-lg flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-extrabold transition cursor-pointer ${
                 tab === item.id
                   ? 'bg-[#d4af37] text-[#050506]'
                   : 'bg-[#141418] text-[#d4d4d4] border border-white/10 hover:border-[#d4af37]/60'
               }`}
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span className="truncate">{item.label}</span>
             </button>
           ))}
         </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+        {/* Scrollable Content Body */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-2.5 min-h-0">
           {tab === 'characters' && (
             <div className="grid grid-cols-2 gap-2">
               {CHARACTERS.map((ch) => {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Bot, Eye, Loader2, Lock, MapPin, Mic, Shield, Users } from 'lucide-react';
 import { PageHeader } from './PageHeader';
 import { MAPS_CATALOG } from '../data/characters';
-import { GameMode, Language, MapId, VoiceMode } from '../types/lobby';
+import { BotDifficulty, GameMode, Language, MapId, VoiceMode } from '../types/lobby';
 
 interface CreateRoomModalProps {
   lang: Language;
@@ -16,6 +16,7 @@ interface CreateRoomModalProps {
     mapId: MapId;
     roundsToWin: number;
     fillBots: boolean;
+    botDifficulty: BotDifficulty;
     allowSpectators: boolean;
     voiceMode: VoiceMode;
   }) => void;
@@ -30,6 +31,13 @@ const MODES: { id: GameMode; maxPlayers: number }[] = [
 ];
 
 const ROUND_OPTIONS = [1, 3, 5, 7];
+
+const BOT_DIFFICULTIES: { id: BotDifficulty; ar: string; en: string }[] = [
+  { id: 'easy', ar: 'سهل', en: 'Easy' },
+  { id: 'medium', ar: 'متوسط', en: 'Medium' },
+  { id: 'hard', ar: 'صعب', en: 'Hard' },
+  { id: 'pro', ar: 'محترف', en: 'Pro' },
+];
 
 export function CreateRoomModal({
   lang,
@@ -46,6 +54,7 @@ export function CreateRoomModal({
   const [mapId, setMapId] = useState<MapId>('white_room');
   const [roundsToWin, setRoundsToWin] = useState(3);
   const [fillBots, setFillBots] = useState(true);
+  const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('medium');
   const [allowSpectators, setAllowSpectators] = useState(true);
   const [voiceMode, setVoiceMode] = useState<VoiceMode>('off');
 
@@ -61,6 +70,7 @@ export function CreateRoomModal({
       mapId,
       roundsToWin,
       fillBots,
+      botDifficulty,
       allowSpectators,
       voiceMode,
     });
@@ -224,6 +234,31 @@ export function CreateRoomModal({
                   {fillBots ? (isAr ? 'مفعّل' : 'ON') : isAr ? 'إيقاف' : 'OFF'}
                 </span>
               </button>
+
+              {fillBots && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="text-[11px] font-bold text-[#d4af37]">
+                    {isAr ? 'مستوى صعوبة البوتات' : 'Bot Difficulty'}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {BOT_DIFFICULTIES.map((lvl) => (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => setBotDifficulty(lvl.id)}
+                        className={`h-9 rounded-xl border text-[11px] font-extrabold transition cursor-pointer ${
+                          botDifficulty === lvl.id
+                            ? 'bg-[#d4af37] border-[#f2cf66] text-[#050506]'
+                            : 'bg-[#0b0b0d] border-white/15 text-white hover:border-[#8c6d1f]'
+                        }`}
+                      >
+                        {isAr ? lvl.ar : lvl.en}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <button
                 type="button"

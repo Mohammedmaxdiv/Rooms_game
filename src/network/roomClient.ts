@@ -1,4 +1,5 @@
 import {
+  BotDifficulty,
   CharacterId,
   GameMode,
   MapId,
@@ -25,6 +26,7 @@ export interface CreateRoomPayload {
   password?: string;
   roundsToWin?: number;
   fillBots?: boolean;
+  botDifficulty?: BotDifficulty;
   allowSpectators?: boolean;
 }
 

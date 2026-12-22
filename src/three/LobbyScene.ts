@@ -163,6 +163,7 @@ export class LobbySceneController {
   private autoRotate = false;
   private zoomFactor = 1.0;
   private cameraPreset: CameraPreset = 'lobby';
+  private customizeOffset = false;
   private targetCamPos = new THREE.Vector3(0, 1.28, 3.9);
   private targetLookAt = new THREE.Vector3(0, 0.96, 0);
   private currentLookAt = new THREE.Vector3(0, 0.96, 0);
@@ -447,6 +448,14 @@ export class LobbySceneController {
     this.updateCameraFraming(width, height);
   }
 
+  public setCustomizeOffset(enabled: boolean): void {
+    if (this.customizeOffset === enabled) return;
+    this.customizeOffset = enabled;
+    const width = Math.max(1, this.container.clientWidth);
+    const height = Math.max(1, this.container.clientHeight);
+    this.updateCameraFraming(width, height);
+  }
+
   public resetView(): void {
     this.zoomFactor = 1.0;
     this.setCameraPreset('lobby');
@@ -475,9 +484,11 @@ export class LobbySceneController {
           ? 0.45
           : 0.96;
     const camY = this.cameraPreset === 'closeup' ? 1.48 : aspect < 0.85 ? 1.22 : 1.28;
+    // Shift camera target right when the right-side Customize drawer is open so the hero sits centered in the open left viewport
+    const offsetX = this.customizeOffset && aspect >= 1.1 ? (this.cameraPreset === 'closeup' ? 0.35 : 0.72) : 0;
     this.camera.fov = aspect < 0.85 ? 46 : 40;
-    this.targetCamPos.set(0, camY, z);
-    this.targetLookAt.set(0, lookY, 0);
+    this.targetCamPos.set(offsetX, camY, z);
+    this.targetLookAt.set(offsetX, lookY, 0);
     this.camera.updateProjectionMatrix();
   }
 

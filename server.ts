@@ -64,6 +64,7 @@ interface RoomRecord {
   maxPlayers: number;
   hasPassword: boolean;
   fillBots: boolean;
+  botDifficulty: 'easy' | 'medium' | 'hard' | 'pro';
   allowSpectators: boolean;
   roundsToWin: number;
   passwordSalt: string | null;
@@ -151,6 +152,7 @@ function serializeRoomSummary(room: RoomRecord) {
     availableSlots: Math.max(0, room.maxPlayers - counts.players),
     hasPassword: room.hasPassword,
     fillBots: room.fillBots,
+    botDifficulty: room.botDifficulty,
     allowSpectators: room.allowSpectators,
     roundsToWin: room.roundsToWin,
     status: room.status,
@@ -318,6 +320,11 @@ async function startServer(): Promise<void> {
     const mapId = typeof body.mapId === 'string' && ALLOWED_MAPS.has(body.mapId) ? body.mapId : '';
     const rawPassword = typeof body.password === 'string' ? body.password.slice(0, 32) : '';
     const fillBots = body.fillBots !== false;
+    const rawDifficulty = typeof body.botDifficulty === 'string' ? body.botDifficulty : 'medium';
+    const botDifficulty: 'easy' | 'medium' | 'hard' | 'pro' =
+      rawDifficulty === 'easy' || rawDifficulty === 'hard' || rawDifficulty === 'pro'
+        ? rawDifficulty
+        : 'medium';
     const allowSpectators = body.allowSpectators !== false;
     const rawRounds = Number(body.roundsToWin);
     const roundsToWin = [1, 3, 5, 7].includes(rawRounds) ? rawRounds : 3;
@@ -369,6 +376,7 @@ async function startServer(): Promise<void> {
       maxPlayers,
       hasPassword: Boolean(passwordHash),
       fillBots,
+      botDifficulty,
       allowSpectators,
       roundsToWin,
       passwordSalt,

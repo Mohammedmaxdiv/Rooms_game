@@ -1,4 +1,5 @@
 import {
+  BotDifficulty,
   CharacterId,
   GameMode,
   MapId,
@@ -98,6 +99,7 @@ function toSummary(r: EmbeddedRoomRecord): RoomSummary {
     availableSlots: Math.max(0, r.maxPlayers - activePlayers),
     hasPassword: Boolean(r.password),
     fillBots: r.fillBots,
+    botDifficulty: r.botDifficulty ?? 'medium',
     allowSpectators: r.allowSpectators,
     roundsToWin: r.roundsToWin,
     status: r.status,
@@ -164,6 +166,7 @@ export function createEmbeddedRoom(payload: {
   password?: string;
   roundsToWin?: number;
   fillBots?: boolean;
+  botDifficulty?: BotDifficulty;
   allowSpectators?: boolean;
 }): { room: RoomSummary; hostToken: string } {
   const map = readAllRooms();
@@ -187,6 +190,7 @@ export function createEmbeddedRoom(payload: {
     hasPassword: Boolean(payload.password?.trim()),
     password: payload.password?.trim() ?? '',
     fillBots: payload.fillBots !== false,
+    botDifficulty: payload.botDifficulty ?? 'medium',
     allowSpectators: payload.allowSpectators !== false,
     roundsToWin: Math.min(9, Math.max(1, Number(payload.roundsToWin) || 3)),
     status: 'lobby',

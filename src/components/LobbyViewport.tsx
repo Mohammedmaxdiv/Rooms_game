@@ -11,6 +11,7 @@ interface LobbyViewportProps {
   autoRotate: boolean;
   cameraPreset: CameraPreset;
   zoom: number;
+  customizeOffset?: boolean;
   resetSignal: number;
   loadingLabel: string;
   modelErrorTitle: string;
@@ -27,6 +28,7 @@ export function LobbyViewport({
   autoRotate,
   cameraPreset,
   zoom,
+  customizeOffset = false,
   resetSignal,
   loadingLabel,
   modelErrorTitle,
@@ -56,6 +58,7 @@ export function LobbyViewport({
       controller.setAutoRotate(autoRotate);
       controller.setCameraPreset(cameraPreset);
       controller.setZoom(zoom);
+      controller.setCustomizeOffset(customizeOffset);
     } catch {
       setContextLost(true);
       return;
@@ -108,6 +111,10 @@ export function LobbyViewport({
   useEffect(() => {
     controllerRef.current?.setZoom(zoom);
   }, [zoom]);
+
+  useEffect(() => {
+    controllerRef.current?.setCustomizeOffset(customizeOffset);
+  }, [customizeOffset]);
 
   useEffect(() => {
     if (resetSignal > 0) controllerRef.current?.resetView();

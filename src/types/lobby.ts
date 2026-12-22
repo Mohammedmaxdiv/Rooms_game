@@ -26,6 +26,8 @@ export type ModelFormat = 'GLB' | 'VRM';
 
 export type GameMode = '1v1' | '2v2' | '3v3' | '4v4';
 
+export type BotDifficulty = 'easy' | 'medium' | 'hard' | 'pro';
+
 export type MapId = 'white_room' | 'small_island' | 'tower_room' | 'jungle_ruins';
 
 export type VoiceMode = 'off' | 'listen' | 'talk' | 'both';
@@ -184,6 +186,7 @@ export interface RoomSummary {
   availableSlots: number;
   hasPassword: boolean;
   fillBots: boolean;
+  botDifficulty?: BotDifficulty;
   allowSpectators: boolean;
   roundsToWin: number;
   status: 'lobby' | 'in_match';
