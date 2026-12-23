@@ -24,7 +24,7 @@ export function CharactersPage({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex flex-col bg-[#050506]"
+      className="fixed inset-0 z-40 flex flex-col bg-[#070916]"
       dir={isAr ? 'rtl' : 'ltr'}
     >
       <PageHeader
@@ -40,17 +40,17 @@ export function CharactersPage({
           <button
             type="button"
             onClick={onOpenCustomize}
-            className="rg-btn-gold h-10 px-4 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            className="rg-btn-gold h-8 px-3.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
           >
             <Pencil className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{isAr ? 'تخصيص الشخصية' : 'Customize'}</span>
+            <span>{isAr ? 'تخصيص' : 'Customize'}</span>
           </button>
         }
       />
 
-      <main className="flex-1 overflow-y-auto px-4 py-3 sm:px-6 sm:py-4">
-        <div className="max-w-[880px] mx-auto">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+      <main className="flex-1 overflow-y-auto px-3 py-2.5 sm:px-5 sm:py-3">
+        <div className="max-w-5xl mx-auto">
+          <div className="grid grid-cols-4 gap-2.5">
             {CHARACTERS.map((char) => {
               const isSelected = char.id === selectedId;
               const name = isAr ? char.nameAr : char.nameEn;
@@ -61,24 +61,24 @@ export function CharactersPage({
                   type="button"
                   onClick={() => onSelect(char.id)}
                   aria-pressed={isSelected}
-                  className={`rounded-2xl border p-2.5 text-start flex flex-col gap-2 transition cursor-pointer ${
+                  className={`rounded-xl border p-2 text-start flex flex-col gap-1.5 transition cursor-pointer ${
                     isSelected
-                      ? 'bg-[#1c1c21] border-2 border-[#f2cf66] rg-gold-glow'
-                      : 'bg-[#0b0b0d] border-[#8c6d1f]/35 hover:border-[#d4af37]'
+                      ? 'bg-[#1b2450] border-2 border-[#fbbf24] rg-gold-glow'
+                      : 'bg-[#0b1024] border-[#3b82f6]/30 hover:border-[#60a5fa]'
                   }`}
                 >
-                  <div className="relative aspect-square w-full rounded-xl overflow-hidden border border-white/10 bg-[#141418]">
+                  <div className="relative aspect-[4/3] w-full rounded-lg overflow-hidden border border-white/10 bg-[#121938]">
                     <OperatorGlyph characterId={char.id} />
                     {isSelected && (
-                      <span className="absolute top-2 end-2 px-2 py-0.5 rounded-lg bg-[#d4af37] text-[#050506] text-[10px] font-extrabold flex items-center gap-1">
-                        <Check className="w-3 h-3 stroke-[3]" />
+                      <span className="absolute top-1.5 end-1.5 px-1.5 py-0.5 rounded bg-[#fbbf24] text-[#070916] text-[9px] font-extrabold flex items-center gap-0.5">
+                        <Check className="w-2.5 h-2.5 stroke-[3]" />
                         <span>{isAr ? 'مفعّل' : 'Active'}</span>
                       </span>
                     )}
                   </div>
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="text-xs sm:text-sm font-extrabold text-white truncate">{name}</div>
-                    <div className="text-[11px] font-semibold text-[#d4af37] truncate">{role}</div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-white truncate">{name}</div>
+                    <div className="text-[10px] font-semibold text-[#60a5fa] truncate">{role}</div>
                   </div>
                 </button>
               );
@@ -87,16 +87,16 @@ export function CharactersPage({
         </div>
       </main>
 
-      <footer className="px-4 sm:px-6 py-3 border-t border-[#8c6d1f]/40 bg-[#0b0b0d] flex items-center justify-between gap-3 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl overflow-hidden border border-[#d4af37] shrink-0">
+      <footer className="px-3 sm:px-5 py-2 border-t border-[#3b82f6]/35 bg-[#0b1024] flex items-center justify-between gap-2.5 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg overflow-hidden border border-[#fbbf24] shrink-0">
             <OperatorGlyph characterId={activeDef.id} />
           </div>
           <div className="min-w-0">
             <div className="text-xs font-extrabold text-white truncate">
               {isAr ? activeDef.nameAr : activeDef.nameEn}
             </div>
-            <div className="text-[11px] text-[#949494] truncate">
+            <div className="text-[10px] text-[#94a3b8] truncate">
               {isAr ? activeDef.roleAr : activeDef.roleEn}
             </div>
           </div>
@@ -106,14 +106,14 @@ export function CharactersPage({
           <button
             type="button"
             onClick={onOpenCustomize}
-            className="rg-btn-dark h-10 px-4 rounded-xl text-xs font-extrabold cursor-pointer"
+            className="rg-btn-dark h-8 px-3.5 rounded-lg text-xs font-extrabold cursor-pointer"
           >
             {isAr ? 'تعديل الملابس والأسلحة' : 'Edit Gear'}
           </button>
           <button
             type="button"
             onClick={onBack}
-            className="rg-btn-gold h-10 px-5 rounded-xl text-xs font-extrabold cursor-pointer"
+            className="rg-btn-gold h-8 px-4 rounded-lg text-xs font-extrabold cursor-pointer"
           >
             {isAr ? 'اعتماد والعودة' : 'Confirm & Back'}
           </button>

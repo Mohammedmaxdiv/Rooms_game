@@ -151,18 +151,18 @@ export function RoomLobbyScreen({
 
     return (
       <div className="flex items-stretch gap-0 min-w-0">
-        {/* Vertical Team Number Strip matching reference #1 */}
+        {/* Vertical Team Number Strip: Team 1 Blue vs Team 2 Crimson */}
         <div
-          className={`w-7 sm:w-8 shrink-0 flex flex-col items-center justify-center border border-white/20 ${
+          className={`w-7 shrink-0 flex flex-col items-center justify-center border ${
             teamNumber === '1'
-              ? 'bg-[#19150b] text-[#f2cf66]'
-              : 'bg-[#16161a] text-white'
+              ? 'bg-[#172554] border-[#3b82f6]/60 text-[#93c5fd]'
+              : 'bg-[#3b1116] border-[#ef4444]/60 text-[#fca5a5]'
           }`}
         >
-          <span className="text-xs sm:text-sm font-mono font-black">{teamNumber}</span>
+          <span className="text-xs font-mono font-black">{teamNumber}</span>
         </div>
 
-        {/* Stacked flat dark horizontal slot bars */}
+        {/* Stacked compact slot bars */}
         <div className="flex-1 min-w-0 flex flex-col gap-1">
           {slots.map((player, i) => {
             if (!player) {
@@ -171,15 +171,15 @@ export function RoomLobbyScreen({
                   key={`${teamKey}-empty-${i}`}
                   type="button"
                   onClick={() => canSwitchHere && onSwitchTeam(teamKey)}
-                  className={`h-9 sm:h-10 w-full px-2.5 flex items-center justify-center gap-1.5 border text-[11px] transition-colors ${
+                  className={`h-8 w-full px-2 flex items-center justify-center gap-1 border text-[10px] transition-colors ${
                     canSwitchHere
-                      ? 'bg-[#111115] border-white/20 text-[#b0b0b8] hover:border-[#d4af37] hover:text-white cursor-pointer'
-                      : 'bg-[#0c0c0f] border-white/10 text-[#66666e] cursor-default'
+                      ? 'bg-[#0b1024] border-[#3b82f6]/35 text-[#cbd5e1] hover:border-[#fbbf24] hover:text-white cursor-pointer'
+                      : 'bg-[#070916] border-white/10 text-[#64748b] cursor-default'
                   }`}
                 >
                   {room.fillBots && (
                     <>
-                      <Bot className="w-3.5 h-3.5 text-[#8c6d1f]" />
+                      <Bot className="w-3 h-3 text-[#60a5fa]" />
                       <span className="truncate font-semibold">
                         {canSwitchHere
                           ? isAr ? 'انقر للانضمام' : 'Join Slot'
@@ -198,34 +198,33 @@ export function RoomLobbyScreen({
             return (
               <div
                 key={player.playerId}
-                className={`relative h-9 sm:h-10 w-full px-2.5 flex items-center justify-between gap-2 border ${
+                className={`relative h-8 w-full px-2 flex items-center justify-between gap-1.5 border ${
                   isSelf
-                    ? 'bg-[#42330d] border-[#f2cf66] text-white'
-                    : 'bg-[#18181d] border-white/20 text-white'
+                    ? 'bg-[#2a210c] border-[#fbbf24] text-white'
+                    : 'bg-[#121938] border-[#3b82f6]/30 text-white'
                 }`}
               >
-                {/* Host gold corner triangle marker matching reference #1 */}
                 {player.isHost && (
                   <div
-                    className="absolute bottom-0 start-0 w-0 h-0 border-b-[9px] border-b-[#f2cf66] border-e-[9px] border-e-transparent"
+                    className="absolute bottom-0 start-0 w-0 h-0 border-b-[8px] border-b-[#fbbf24] border-e-[8px] border-e-transparent"
                     aria-hidden="true"
                   />
                 )}
 
-                <div className="flex items-center gap-2 min-w-0 flex-1 justify-center">
-                  <span className="text-xs font-extrabold truncate">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-center">
+                  <span className="text-[11px] font-extrabold truncate">
                     {player.playerName}
                   </span>
                   {player.isHost && (
-                    <Crown className="w-3 h-3 text-[#f2cf66] fill-[#f2cf66] shrink-0" />
+                    <Crown className="w-3 h-3 text-[#fbbf24] fill-[#fbbf24] shrink-0" />
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   {!player.isHost && (
                     <span
                       className={`text-[9px] font-mono font-bold ${
-                        player.isReady ? 'text-[#f2cf66]' : 'text-[#8e8e96]'
+                        player.isReady ? 'text-[#fbbf24]' : 'text-[#94a3b8]'
                       }`}
                     >
                       {player.isReady ? (isAr ? 'جاهز' : 'RDY') : '...'}
@@ -235,10 +234,10 @@ export function RoomLobbyScreen({
                     <button
                       type="button"
                       onClick={() => onKickPlayer(player.playerId)}
-                      className="w-6 h-6 bg-[#0b0b0d] border border-white/20 hover:border-[#d4af37] flex items-center justify-center cursor-pointer"
+                      className="w-5 h-5 bg-[#070916] border border-white/20 hover:border-[#fbbf24] flex items-center justify-center cursor-pointer"
                       title={isAr ? 'طرد' : 'Kick'}
                     >
-                      <UserX className="w-3 h-3 text-[#d4af37]" />
+                      <UserX className="w-3 h-3 text-[#fbbf24]" />
                     </button>
                   )}
                 </div>
@@ -251,25 +250,24 @@ export function RoomLobbyScreen({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col bg-[#050506]" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Top Bar matching reference #1 */}
-      <header className="h-11 sm:h-12 px-3 sm:px-5 border-b border-[#8c6d1f]/50 bg-[#0b0b0d] flex items-center justify-between gap-2 shrink-0">
-        {/* Left: Current Player Mini Badge */}
-        <div className="flex items-center gap-2.5 min-w-0">
+    <div className="fixed inset-0 z-40 flex flex-col bg-[#070916]" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* Compact Top Bar */}
+      <header className="h-10 px-3 sm:px-5 border-b border-[#3b82f6]/35 bg-[#0b1024] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
           {me && (
-            <div className="w-7 h-7 sm:w-8 sm:h-8 border border-[#d4af37] overflow-hidden bg-[#141418] shrink-0">
+            <div className="w-7 h-7 border border-[#fbbf24] overflow-hidden bg-[#121938] shrink-0 rounded-sm">
               <OperatorGlyph characterId={me.characterId} />
             </div>
           )}
           <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-extrabold text-white truncate leading-tight">
+            <div className="text-xs font-extrabold text-white truncate leading-tight">
               {me?.playerName ?? room.name}
             </div>
-            <div className="flex items-center gap-2 text-[10px] font-mono text-[#d4af37] leading-tight">
+            <div className="flex items-center gap-2 text-[10px] font-mono text-[#fbbf24] leading-tight">
               <span>{room.mode}</span>
               {latencyMs !== null && (
-                <span className="inline-flex items-center gap-0.5 text-white">
-                  <Wifi className="w-2.5 h-2.5 text-[#d4af37]" />
+                <span className="inline-flex items-center gap-0.5 text-[#93c5fd]">
+                  <Wifi className="w-2.5 h-2.5 text-[#38bdf8]" />
                   {latencyMs}ms
                 </span>
               )}
@@ -277,169 +275,160 @@ export function RoomLobbyScreen({
           </div>
         </div>
 
-        {/* Right: Room Name + Home & Close Icons */}
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs sm:text-sm font-bold text-white/90 truncate hidden sm:inline">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-xs font-bold text-white/90 truncate hidden sm:inline">
             {room.name}
           </span>
           <button
             type="button"
             onClick={onLeaveRoom}
-            className="w-8 h-8 border border-white/20 bg-[#141418] hover:border-[#d4af37] flex items-center justify-center cursor-pointer shrink-0"
+            className="w-7 h-7 border border-[#3b82f6]/35 bg-[#121938] hover:border-[#fbbf24] flex items-center justify-center cursor-pointer shrink-0 rounded"
             title={isAr ? 'الرئيسية' : 'Home'}
           >
-            <Home className="w-4 h-4 text-white" />
+            <Home className="w-3.5 h-3.5 text-white" />
           </button>
           <button
             type="button"
             onClick={isHost ? onCloseRoom : onLeaveRoom}
-            className="w-8 h-8 border border-white/20 bg-[#141418] hover:border-[#d4af37] flex items-center justify-center cursor-pointer shrink-0"
+            className="w-7 h-7 border border-[#3b82f6]/35 bg-[#121938] hover:border-[#fbbf24] flex items-center justify-center cursor-pointer shrink-0 rounded"
             title={isHost ? (isAr ? 'إغلاق الغرفة' : 'Close Room') : isAr ? 'مغادرة' : 'Leave'}
           >
-            <X className="w-4 h-4 text-white" />
+            <X className="w-3.5 h-3.5 text-white" />
           </button>
         </div>
       </header>
 
-      {/* Main 2-Column Body (landscape-first matching reference #1!) */}
-      <main className="flex-1 min-h-0 overflow-y-auto p-2 lg:p-4 max-w-6xl w-full mx-auto flex flex-col sm:flex-row gap-2.5 lg:gap-3">
+      {/* Main 2-Column Body (always horizontal on landscape phones) */}
+      <main className="flex-1 min-h-0 overflow-y-auto p-2 sm:p-3 max-w-6xl w-full mx-auto flex flex-row gap-2.5">
         {/* LEFT COLUMN: Room ID, Map Card, Rules Summary, LAN Info */}
-        <aside className="w-full sm:w-[238px] lg:w-[268px] shrink-0 flex flex-col gap-2">
-          <div className="bg-[#0e0e12] border border-white/15 border-t-2 border-t-[#d4af37] p-2 lg:p-2.5 space-y-1.5">
-            {/* ID / Code Header Row */}
+        <aside className="w-[215px] sm:w-[244px] shrink-0 flex flex-col gap-1.5">
+          <div className="bg-[#0b1024] border border-[#3b82f6]/30 border-t-2 border-t-[#fbbf24] p-2 space-y-1.5 rounded-b">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[11px] font-mono font-bold text-[#9a9aa2]">ID</span>
-                <span className="text-sm font-mono font-black text-white tracking-wider truncate">
+                <span className="text-[10px] font-mono font-bold text-[#94a3b8]">ID</span>
+                <span className="text-xs font-mono font-black text-white tracking-wider truncate">
                   {room.code}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopyInvite()}
-                className="w-7 h-7 bg-[#16161b] border border-white/20 hover:border-[#d4af37] flex items-center justify-center cursor-pointer shrink-0"
+                className="w-6 h-6 bg-[#121938] border border-[#3b82f6]/40 hover:border-[#fbbf24] flex items-center justify-center cursor-pointer shrink-0 rounded"
                 title={isAr ? 'نسخ الرمز' : 'Copy Code'}
               >
                 {copied ? (
-                  <Check className="w-3.5 h-3.5 text-[#f2cf66]" />
+                  <Check className="w-3 h-3 text-[#fbbf24]" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5 text-white" />
+                  <Copy className="w-3 h-3 text-white" />
                 )}
               </button>
             </div>
 
-            {/* Map Preview Banner */}
             <MapPreviewBanner mapId={room.mapId} mapName={mapName} />
 
-            {/* Mode Title */}
             <div>
-              <div className="text-xs font-black tracking-wide text-[#f2cf66] uppercase">
+              <div className="text-[11px] font-black tracking-wide text-[#fbbf24] uppercase">
                 {room.mode} — {isAr ? 'غرفة مخصصة' : 'CUSTOMIZED'}
               </div>
-              <div className="text-[10px] font-bold text-white/75 uppercase">
+              <div className="text-[9px] font-bold text-[#cbd5e1] uppercase">
                 {room.fillBots ? (isAr ? 'مع بوتات' : 'BOTS FILL') : isAr ? 'لاعبين فقط' : 'PLAYERS ONLY'}
               </div>
             </div>
 
-            {/* Compact 2-column Rules Summary Grid */}
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-white/10 text-[10px] font-mono">
+            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 pt-1 border-t border-white/10 text-[10px] font-mono">
               <div className="flex items-center justify-between">
-                <span className="text-[#94949c]">{isAr ? 'الجولات' : 'ROUNDS'}</span>
-                <span className="font-bold text-white">{room.roundsToWin}</span>
+                <span className="text-[#94a3b8]">{isAr ? 'الجولات' : 'ROUNDS'}</span>
+                <span className="font-bold text-white" data-testid="room-rounds-value">{room.roundsToWin}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#94949c]">{isAr ? 'البوتات' : 'BOTS'}</span>
-                <span className="font-bold text-[#f2cf66] uppercase">
+                <span className="text-[#94a3b8]">{isAr ? 'البوتات' : 'BOTS'}</span>
+                <span className="font-bold text-[#fbbf24] uppercase">
                   {room.fillBots ? room.botDifficulty : 'OFF'}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#94949c]">HP</span>
+                <span className="text-[#94a3b8]">HP</span>
                 <span className="font-bold text-white">100</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[#94949c]">AR</span>
+                <span className="text-[#94a3b8]">AR</span>
                 <span className="font-bold text-white">50</span>
               </div>
             </div>
           </div>
 
-          {/* Bottom LAN Info Box matching reference #1 lower-left panel */}
-          <div className="bg-[#0e0e12] border border-white/15 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px]">
-            <div className="flex items-center gap-1.5 text-[#f2cf66] font-bold min-w-0">
+          <div className="bg-[#0b1024] border border-[#3b82f6]/30 px-2 py-1 flex items-center justify-between gap-1.5 text-[10px] rounded">
+            <div className="flex items-center gap-1 text-[#fbbf24] font-bold min-w-0">
               <Radio className="w-3 h-3 shrink-0" />
               <span className="truncate">
                 {networkInfo?.udpDiscoveryActive
-                  ? `${isAr ? 'UDP:' : 'UDP:'} ${networkInfo.udpPort}`
-                  : isAr ? 'LAN WS' : 'LAN WS'}
+                  ? `UDP: ${networkInfo.udpPort}`
+                  : 'LAN WS'}
               </span>
             </div>
-            <div className="font-mono text-[#a6a6ae] truncate shrink-0" dir="ltr">
+            <div className="font-mono text-[#93c5fd] truncate shrink-0" dir="ltr">
               {room.hostIp}:{room.port}
             </div>
           </div>
           {matchBanner && (
-            <div className="bg-[#221b09] border border-[#d4af37] px-2.5 py-1 text-[10px] font-bold text-[#f2cf66]">
+            <div className="bg-[#1b2450] border border-[#fbbf24] px-2 py-1 text-[10px] font-bold text-[#fbbf24] rounded">
               {matchBanner}
             </div>
           )}
         </aside>
 
-        {/* RIGHT MAIN PANEL: Numbered Team Columns 1 & 2 + Collapsible Spectator Strip */}
-        <section className="flex-1 min-w-0 flex flex-col bg-[#0d0d11] border border-white/15 border-t-2 border-t-[#d4af37]">
-          {/* Panel Header: Player Count */}
-          <div className="px-3 py-2 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-mono font-black text-white">
+        {/* RIGHT MAIN PANEL */}
+        <section className="flex-1 min-w-0 flex flex-col bg-[#0b1024] border border-[#3b82f6]/30 border-t-2 border-t-[#3b82f6] rounded-b">
+          <div className="px-2.5 py-1.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 text-xs font-mono font-black text-white">
               <span>{humanCount}/{room.maxPlayers}</span>
-              <span className="text-[10px] font-sans font-bold text-[#d4af37]">
+              <span className="text-[10px] font-sans font-bold text-[#60a5fa]">
                 {isAr ? 'اللاعبون' : 'PLAYERS'}
               </span>
             </div>
-            <span className="text-[10px] font-mono text-[#94949c]">
-              ALPHA (1) vs BRAVO (2)
+            <span className="text-[10px] font-mono text-[#cbd5e1]">
+              <span className="text-[#60a5fa]">ALPHA (1)</span> vs <span className="text-[#f87171]">BRAVO (2)</span>
             </span>
           </div>
 
-          {/* Two Side-by-Side Numbered Team Slot Columns */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2">
+            <div className="grid grid-cols-2 gap-2.5">
               {renderTeamColumn('1', 'alpha', alphaPlayers)}
               {renderTeamColumn('2', 'bravo', bravoPlayers)}
             </div>
           </div>
 
-          {/* Expandable Spectator List Bar matching reference #1 */}
           {room.allowSpectators && (
-            <div className="border-t border-white/15 shrink-0">
+            <div className="border-t border-white/10 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowSpectators((v) => !v)}
-                className="w-full px-3 py-1.5 bg-[#15151a] hover:bg-[#1c1c22] flex items-center justify-between text-[11px] font-extrabold text-white cursor-pointer"
+                className="w-full px-2.5 py-1 bg-[#121938] hover:bg-[#1b2450] flex items-center justify-between text-[10px] font-extrabold text-white cursor-pointer"
               >
-                <span className="flex items-center gap-1.5">
-                  <Eye className="w-3.5 h-3.5 text-[#d4af37]" />
+                <span className="flex items-center gap-1">
+                  <Eye className="w-3 h-3 text-[#60a5fa]" />
                   <span>
                     {isAr ? 'قائمة المشاهدين' : 'SPECTATOR LIST'} ({spectators.length})
                   </span>
                 </span>
                 {showSpectators ? (
-                  <ChevronDown className="w-4 h-4 text-[#d4af37]" />
+                  <ChevronDown className="w-3.5 h-3.5 text-[#fbbf24]" />
                 ) : (
-                  <ChevronUp className="w-4 h-4 text-[#d4af37]" />
+                  <ChevronUp className="w-3.5 h-3.5 text-[#fbbf24]" />
                 )}
               </button>
 
               {showSpectators && (
-                <div className="px-3 py-2 bg-[#0a0a0d] border-t border-white/10 flex flex-wrap items-center gap-2">
+                <div className="px-2.5 py-1.5 bg-[#070916] border-t border-white/10 flex flex-wrap items-center gap-1.5">
                   {spectators.length === 0 ? (
-                    <span className="text-[11px] text-[#8e8e96]">
+                    <span className="text-[10px] text-[#94a3b8]">
                       {isAr ? 'لا يوجد مشاهدون حالياً.' : 'No spectators yet.'}
                     </span>
                   ) : (
                     spectators.map((sp) => (
                       <span
                         key={sp.playerId}
-                        className="px-2.5 py-1 bg-[#141418] border border-white/15 text-[11px] font-bold text-white"
+                        className="px-2 py-0.5 bg-[#121938] border border-[#3b82f6]/35 text-[10px] font-bold text-white"
                       >
                         {sp.playerName}
                       </span>
@@ -452,15 +441,15 @@ export function RoomLobbyScreen({
         </section>
       </main>
 
-      {/* Bottom Action Footer matching reference #1 */}
-      <footer className="px-3 sm:px-5 py-2 border-t border-white/15 bg-[#0b0b0d] flex flex-wrap items-center justify-between gap-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shrink-0">
-        <div className="flex items-center gap-2">
+      {/* Bottom Action Footer */}
+      <footer className="px-3 sm:px-5 py-1.5 border-t border-[#3b82f6]/30 bg-[#0b1024] flex items-center justify-between gap-2 pb-[max(0.4rem,env(safe-area-inset-bottom))] shrink-0">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => onSwitchTeam(me?.team === 'alpha' ? 'bravo' : 'alpha')}
-            className="h-9 px-3 bg-[#16161b] border border-white/25 hover:border-[#d4af37] text-xs font-extrabold text-white flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-2.5 bg-[#121938] border border-[#3b82f6]/40 hover:border-[#fbbf24] text-[11px] font-extrabold text-white flex items-center gap-1 cursor-pointer rounded"
           >
-            <Swords className="w-3.5 h-3.5 text-[#f2cf66]" />
+            <Swords className="w-3.5 h-3.5 text-[#fbbf24]" />
             <span>{isAr ? 'تبديل الفريق' : 'SWITCH TEAM'}</span>
           </button>
 
@@ -468,19 +457,19 @@ export function RoomLobbyScreen({
             <button
               type="button"
               onClick={() => onSwitchTeam('spectator')}
-              className="h-9 px-3 bg-[#16161b] border border-white/20 hover:border-[#d4af37] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-2.5 bg-[#121938] border border-white/20 hover:border-[#60a5fa] text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer rounded"
             >
-              <Eye className="w-3.5 h-3.5 text-[#d4af37]" />
+              <Eye className="w-3.5 h-3.5 text-[#60a5fa]" />
               <span className="hidden sm:inline">{isAr ? 'مشاهدة' : 'SPECTATE'}</span>
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => void handleCopyInvite()}
-            className="h-9 px-3 bg-white text-[#050506] hover:bg-[#f2cf66] text-xs font-black flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-3 bg-white text-[#070916] hover:bg-[#dbeafe] text-[11px] font-black flex items-center gap-1 cursor-pointer rounded"
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
             <span>{copied ? (isAr ? 'تم النسخ' : 'COPIED') : isAr ? 'دعوة الأصدقاء' : 'INVITE'}</span>
@@ -489,11 +478,12 @@ export function RoomLobbyScreen({
           {isHost ? (
             <button
               type="button"
+              data-testid="btn-room-start-match"
               onClick={onStartMatch}
               disabled={!canStart}
-              className="h-9 px-6 sm:px-9 bg-[#d4af37] hover:bg-[#f2cf66] text-[#050506] text-xs sm:text-sm font-black tracking-wide flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              className="h-8 px-5 sm:px-7 bg-gradient-to-b from-[#fcd34d] to-[#f59e0b] hover:brightness-110 text-[#070916] text-xs font-black tracking-wide flex items-center gap-1.5 cursor-pointer disabled:opacity-40 rounded"
             >
-              <Play className="w-4 h-4 fill-current" />
+              <Play className="w-3.5 h-3.5 fill-current" />
               <span>{isAr ? 'بدء المباراة' : 'START'}</span>
             </button>
           ) : (
@@ -502,10 +492,10 @@ export function RoomLobbyScreen({
               <button
                 type="button"
                 onClick={onToggleReady}
-                className={`h-9 px-6 sm:px-8 text-xs sm:text-sm font-black tracking-wide cursor-pointer border ${
+                className={`h-8 px-5 text-xs font-black tracking-wide cursor-pointer border rounded ${
                   me.isReady
-                    ? 'bg-[#1a1609] border-[#f2cf66] text-[#f2cf66]'
-                    : 'bg-[#d4af37] border-[#d4af37] text-[#050506]'
+                    ? 'bg-[#1b2450] border-[#fbbf24] text-[#fbbf24]'
+                    : 'bg-[#fbbf24] border-[#fde68a] text-[#070916]'
                 }`}
               >
                 {me.isReady ? (isAr ? 'جاهز ✓' : 'READY ✓') : isAr ? 'استعداد' : 'READY'}

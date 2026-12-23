@@ -1,14 +1,26 @@
 import { useEffect, useState } from 'react';
-import { CHARACTERS, CHARACTER_MAP, HAIRSTYLE_MAP, OUTFIT_MAP } from '../data/characters';
+import {
+  CHARACTERS,
+  CHARACTER_MAP,
+  HAIRSTYLE_MAP,
+  OUTFIT_MAP,
+  SELECTABLE_WEAPON_MAP,
+  VAULT_ITEM_MAP,
+} from '../data/characters';
 import {
   AppSettings,
+  BackpackId,
   BalanceTransaction,
   CharacterCustomization,
   CharacterId,
   CurrencyType,
+  EmoteId,
   MatchHistoryRecord,
   MatchResultSummary,
+  MeleeId,
   PlayerProfile,
+  SurfboardId,
+  VaultCategory,
 } from '../types/lobby';
 
 const PROFILE_STORAGE_KEY = 'room_games_player_profile_v3';
@@ -50,6 +62,28 @@ export function createInitialPlayerProfile(): PlayerProfile {
     },
     ownedOutfits: ['outfit_default', 'hoodie_black', 'tshirt_black'],
     ownedHairstyles: ['hair_default', 'hair_silver'],
+    ownedWeapons: [
+      'ar_heavy',
+      'm4a1',
+      'scarl',
+      'ak',
+      'mp5a5',
+      'smg',
+      'shotgun',
+      'awm',
+      'm24',
+      'sniper',
+      'pistol',
+      'm1911',
+    ],
+    ownedBackpacks: ['pack_scout'],
+    ownedMelee: ['melee_baton'],
+    ownedSurfboards: ['board_indigo'],
+    ownedEmotes: ['emote_salute'],
+    equippedBackpackId: 'pack_scout',
+    equippedMeleeId: 'melee_baton',
+    equippedSurfboardId: 'board_indigo',
+    equippedEmoteId: 'emote_salute',
     ledger: [],
     matchHistory: [],
     customizations: buildDefaultCustomizations(),
@@ -156,6 +190,62 @@ function safeParseProfile(raw: string | null): PlayerProfile {
             ]),
           )
         : defaults.ownedHairstyles,
+      ownedWeapons: Array.isArray(parsed.ownedWeapons)
+        ? Array.from(
+            new Set([
+              ...(defaults.ownedWeapons ?? []),
+              ...parsed.ownedWeapons.filter((x) => typeof x === 'string'),
+            ]),
+          )
+        : defaults.ownedWeapons,
+      ownedBackpacks: Array.isArray(parsed.ownedBackpacks)
+        ? (Array.from(
+            new Set([
+              ...(defaults.ownedBackpacks ?? []),
+              ...parsed.ownedBackpacks.filter((x) => typeof x === 'string'),
+            ]),
+          ) as BackpackId[])
+        : defaults.ownedBackpacks,
+      ownedMelee: Array.isArray(parsed.ownedMelee)
+        ? (Array.from(
+            new Set([
+              ...(defaults.ownedMelee ?? []),
+              ...parsed.ownedMelee.filter((x) => typeof x === 'string'),
+            ]),
+          ) as MeleeId[])
+        : defaults.ownedMelee,
+      ownedSurfboards: Array.isArray(parsed.ownedSurfboards)
+        ? (Array.from(
+            new Set([
+              ...(defaults.ownedSurfboards ?? []),
+              ...parsed.ownedSurfboards.filter((x) => typeof x === 'string'),
+            ]),
+          ) as SurfboardId[])
+        : defaults.ownedSurfboards,
+      ownedEmotes: Array.isArray(parsed.ownedEmotes)
+        ? (Array.from(
+            new Set([
+              ...(defaults.ownedEmotes ?? []),
+              ...parsed.ownedEmotes.filter((x) => typeof x === 'string'),
+            ]),
+          ) as EmoteId[])
+        : defaults.ownedEmotes,
+      equippedBackpackId:
+        typeof parsed.equippedBackpackId === 'string' && VAULT_ITEM_MAP[parsed.equippedBackpackId]
+          ? (parsed.equippedBackpackId as BackpackId)
+          : defaults.equippedBackpackId,
+      equippedMeleeId:
+        typeof parsed.equippedMeleeId === 'string' && VAULT_ITEM_MAP[parsed.equippedMeleeId]
+          ? (parsed.equippedMeleeId as MeleeId)
+          : defaults.equippedMeleeId,
+      equippedSurfboardId:
+        typeof parsed.equippedSurfboardId === 'string' && VAULT_ITEM_MAP[parsed.equippedSurfboardId]
+          ? (parsed.equippedSurfboardId as SurfboardId)
+          : defaults.equippedSurfboardId,
+      equippedEmoteId:
+        typeof parsed.equippedEmoteId === 'string' && VAULT_ITEM_MAP[parsed.equippedEmoteId]
+          ? (parsed.equippedEmoteId as EmoteId)
+          : defaults.equippedEmoteId,
       ledger: Array.isArray(parsed.ledger) ? parsed.ledger.slice(0, 100) : [],
       matchHistory: Array.isArray(parsed.matchHistory) ? parsed.matchHistory.slice(0, 30) : [],
       customizations: mergedCustomizations,
@@ -475,6 +565,81 @@ class PlayerDataStore {
       ownedHairstyles: [...prev.ownedHairstyles, hairId],
     }));
     return { ok: true };
+  }
+
+  public purchaseWeapon(weaponId: string): { ok: boolean; error?: string } {
+    const w = SELECTABLE_WEAPON_MAP[weaponId as keyof typeof SELECTABLE_WEAPON_MAP];
+    if (!w || w.id === 'none') return { ok: false, error: 'Weapon not found' };
+    const owned = this.profile.ownedWeapons ?? [];
+    if (owned.includes(weaponId)) return { ok: true };
+    const priceCoins = w.priceCoins ?? 0;
+    const priceGems = w.priceGems ?? 0;
+    if (priceCoins > 0 && this.profile.coins < priceCoins) {
+      return { ok: false, error: 'Insufficient coins' };
+    }
+    if (priceGems > 0 && this.profile.gems < priceGems) {
+      return { ok: false, error: 'Insufficient gems' };
+    }
+    this.commitProfile((prev) => ({
+      ...prev,
+      coins: prev.coins - priceCoins,
+      gems: prev.gems - priceGems,
+      ownedWeapons: [...(prev.ownedWeapons ?? []), weaponId],
+    }));
+    return { ok: true };
+  }
+
+  public purchaseVaultItem(itemId: string): { ok: boolean; error?: string } {
+    const item = VAULT_ITEM_MAP[itemId];
+    if (!item) return { ok: false, error: 'Item not found' };
+    const fieldMap: Record<VaultCategory, keyof PlayerProfile> = {
+      backpacks: 'ownedBackpacks',
+      melee: 'ownedMelee',
+      surfboards: 'ownedSurfboards',
+      emotes: 'ownedEmotes',
+    };
+    const key = fieldMap[item.category];
+    const currentOwned = (this.profile[key] as string[] | undefined) ?? [];
+    if (currentOwned.includes(itemId)) {
+      this.equipVaultItem(item.category, itemId);
+      return { ok: true };
+    }
+    if (item.priceCoins > 0 && this.profile.coins < item.priceCoins) {
+      return { ok: false, error: 'Insufficient coins' };
+    }
+    if (item.priceGems > 0 && this.profile.gems < item.priceGems) {
+      return { ok: false, error: 'Insufficient gems' };
+    }
+    this.commitProfile((prev) => {
+      const nextList = Array.from(new Set([...((prev[key] as string[] | undefined) ?? []), itemId]));
+      const equipPatch: Partial<PlayerProfile> =
+        item.category === 'backpacks'
+          ? { equippedBackpackId: itemId as BackpackId }
+          : item.category === 'melee'
+            ? { equippedMeleeId: itemId as MeleeId }
+            : item.category === 'surfboards'
+              ? { equippedSurfboardId: itemId as SurfboardId }
+              : { equippedEmoteId: itemId as EmoteId };
+      return {
+        ...prev,
+        coins: prev.coins - item.priceCoins,
+        gems: prev.gems - item.priceGems,
+        [key]: nextList,
+        ...equipPatch,
+      };
+    });
+    return { ok: true };
+  }
+
+  public equipVaultItem(category: VaultCategory, itemId: string): void {
+    const item = VAULT_ITEM_MAP[itemId];
+    if (!item || item.category !== category) return;
+    this.commitProfile((prev) => {
+      if (category === 'backpacks') return { ...prev, equippedBackpackId: itemId as BackpackId };
+      if (category === 'melee') return { ...prev, equippedMeleeId: itemId as MeleeId };
+      if (category === 'surfboards') return { ...prev, equippedSurfboardId: itemId as SurfboardId };
+      return { ...prev, equippedEmoteId: itemId as EmoteId };
+    });
   }
 
   public resetAll(): void {

@@ -67,6 +67,15 @@ export function WeaponGlyph({
           <rect x="75" y="10.2" width="10" height="4" rx="0.6" />
         </svg>
       );
+    case 'm249':
+      return (
+        <svg viewBox="0 0 92 32" fill="currentColor" className={className} aria-hidden="true">
+          <path d="M4 11h13l2.5-2h37l2.5 2h25v2.6H58v3.4H48v7.5H33v-7.5h-5l-2.5 6.8H21l2-6.8H17L8 21.5H4v-10.5z" />
+          <rect x="29" y="6" width="16" height="3" rx="0.6" />
+          <rect x="33.5" y="17.5" width="13.5" height="8" rx="1.2" />
+          <path d="M64 13.5l2.5 9M69 13.5l1.8 9" stroke="currentColor" strokeWidth="1.8" />
+        </svg>
+      );
     case 'ar_heavy':
       return (
         <svg viewBox="0 0 84 30" fill="currentColor" className={className} aria-hidden="true">

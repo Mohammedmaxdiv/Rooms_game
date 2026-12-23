@@ -31,6 +31,7 @@ interface LoadedMixamoAnim {
 }
 
 const animClipCache = new Map<string, Promise<LoadedMixamoAnim | null>>();
+const retargetedClipCache = new Map<string, THREE.AnimationClip | null>();
 
 const SHARED_MIXAMO_ANIMS: Record<string, string> = {
   idle: '/models/animations/idle.fbx',
@@ -180,6 +181,22 @@ function retargetClipToRig(
   return new THREE.AnimationClip(loaded.clip.name, loaded.clip.duration, tracks);
 }
 
+function getRetargetedClip(
+  characterId: CharacterId,
+  clipKey: string,
+  loaded: LoadedMixamoAnim | null,
+  targetRestMap: Map<string, BoneRestInfo>,
+): THREE.AnimationClip | null {
+  if (!loaded) return null;
+  const cacheKey = `${characterId}:${clipKey}`;
+  if (retargetedClipCache.has(cacheKey)) {
+    return retargetedClipCache.get(cacheKey) ?? null;
+  }
+  const clip = retargetClipToRig(loaded, targetRestMap);
+  retargetedClipCache.set(cacheKey, clip);
+  return clip;
+}
+
 function findRightHandBone(root: THREE.Object3D): THREE.Object3D | null {
   const priorities = [
     /^mixamorig:RightHand$/i,
@@ -262,6 +279,8 @@ function getWeaponWorldLength(weaponId: WeaponSlotId): number {
       return 0.88;
     case 'm4a1':
       return 0.88;
+    case 'm249':
+      return 0.94;
     case 'ar_heavy':
       return 0.86;
     case 'scarl':
@@ -561,8 +580,8 @@ export async function createCharacterRigInstance(
   const hasWeaponEquipped = Boolean(
     customization?.equipRifle && (customization?.weaponId ?? 'ak') !== 'none',
   );
-  const retargetedIdle = idleClipRaw ? retargetClipToRig(idleClipRaw, targetRestMap) : null;
-  const retargetedRifleIdle = rifleIdleRaw ? retargetClipToRig(rifleIdleRaw, targetRestMap) : null;
+  const retargetedIdle = getRetargetedClip(characterId, 'idle', idleClipRaw, targetRestMap);
+  const retargetedRifleIdle = getRetargetedClip(characterId, 'rifle_idle', rifleIdleRaw, targetRestMap);
 
   const initialIdleClip = hasWeaponEquipped
     ? (retargetedRifleIdle ?? retargetedIdle)
@@ -594,17 +613,17 @@ export async function createCharacterRigInstance(
     loadMixamoClipCached('death'),
   ]).then(([walkRaw, runRaw, rifleRunRaw, fireRaw, jumpRaw, deathRaw]) => {
     if (disposed) return;
-    const rWalk = walkRaw ? retargetClipToRig(walkRaw, targetRestMap) : null;
-    const rRun = runRaw ? retargetClipToRig(runRaw, targetRestMap) : null;
-    const rRifleRun = rifleRunRaw ? retargetClipToRig(rifleRunRaw, targetRestMap) : null;
-    const rFire = fireRaw ? retargetClipToRig(fireRaw, targetRestMap) : null;
-    const rJump = jumpRaw ? retargetClipToRig(jumpRaw, targetRestMap) : null;
-    const rDeath = deathRaw ? retargetClipToRig(deathRaw, targetRestMap) : null;
+    const rWalk = getRetargetedClip(characterId, 'walk', walkRaw, targetRestMap);
+    const rRun = getRetargetedClip(characterId, 'run', runRaw, targetRestMap);
+    const rRifleRun = getRetargetedClip(characterId, 'rifle_run', rifleRunRaw, targetRestMap);
+    const rFire = getRetargetedClip(characterId, 'rifle_fire', fireRaw, targetRestMap);
+    const rJump = getRetargetedClip(characterId, 'jump', jumpRaw, targetRestMap);
+    const rDeath = getRetargetedClip(characterId, 'death', deathRaw, targetRestMap);
 
     registerClip('walk', rWalk ?? gltf.animations?.find((c) => /walk/i.test(c.name)) ?? null);
     registerClip('run', rRifleRun ?? rRun ?? gltf.animations?.find((c) => /run/i.test(c.name)) ?? null);
     registerClip('fire', rFire);
-    registerClip('jump', rJump);
+    registerClip('jump', rJump, true);
     registerClip('death', rDeath, true);
   });
 
@@ -621,10 +640,19 @@ export async function createCharacterRigInstance(
       if (next === 'death') {
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
+        nextAction.timeScale = 1.0;
+      } else if (next === 'jump') {
+        nextAction.setLoop(THREE.LoopOnce, 1);
+        nextAction.clampWhenFinished = true;
+        nextAction.timeScale = 1.25;
+      } else {
+        nextAction.timeScale = 1.0;
       }
       nextAction.play();
       if (prevAction) {
-        prevAction.crossFadeTo(nextAction, next === 'death' ? 0.14 : 0.18, true);
+        const fadeDur =
+          next === 'death' ? 0.14 : currentState === 'jump' || next === 'jump' ? 0.055 : 0.16;
+        prevAction.crossFadeTo(nextAction, fadeDur, true);
       }
     }
     currentState = next;

@@ -1,18 +1,16 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CHARACTER_MAP } from '../data/characters';
 import { CharacterCustomization, CharacterId } from '../types/lobby';
 import { createCharacterRigInstance } from './rigController';
 
-const CACHE_KEY_PREFIX = 'rg_portrait_v6_';
-const SIZE = 192;
+const CACHE_KEY_PREFIX = 'rg_portrait_v7_';
+const SIZE = 128;
 
 const memoryCache = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
 const listeners = new Map<string, Set<(url: string) => void>>();
 
 let sharedRenderer: THREE.WebGLRenderer | null = null;
-let sharedEnvTarget: THREE.WebGLRenderTarget | null = null;
 let renderQueue: Promise<void> = Promise.resolve();
 
 function getCacheKey(id: CharacterId, custom?: CharacterCustomization): string {
@@ -27,22 +25,16 @@ function getOrCreatePortraitRenderer(): THREE.WebGLRenderer {
   canvas.height = SIZE;
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: false,
     alpha: false,
     preserveDrawingBuffer: true,
-    powerPreference: 'default',
+    powerPreference: 'low-power',
   });
   renderer.setSize(SIZE, SIZE, false);
   renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = new RoomEnvironment();
-  sharedEnvTarget = pmrem.fromScene(env, 0.04);
-  env.dispose();
-  pmrem.dispose();
+  renderer.toneMappingExposure = 1.1;
 
   sharedRenderer = renderer;
   return renderer;
@@ -54,9 +46,9 @@ function buildStudioBg(): THREE.CanvasTexture {
   c.height = 128;
   const ctx = c.getContext('2d')!;
   const g = ctx.createLinearGradient(0, 0, 0, 128);
-  g.addColorStop(0, '#1f1a0f');
-  g.addColorStop(0.55, '#0e0e12');
-  g.addColorStop(1, '#060608');
+  g.addColorStop(0, '#2e1065');
+  g.addColorStop(0.55, '#171738');
+  g.addColorStop(1, '#090a16');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 16, 128);
   const tex = new THREE.CanvasTexture(c);
@@ -67,7 +59,7 @@ function buildStudioBg(): THREE.CanvasTexture {
 function readStoredPortrait(key: string): string | null {
   if (memoryCache.has(key)) return memoryCache.get(key)!;
   try {
-    const raw = sessionStorage.getItem(CACHE_KEY_PREFIX + key);
+    const raw = localStorage.getItem(CACHE_KEY_PREFIX + key);
     if (raw && raw.startsWith('data:image/')) {
       memoryCache.set(key, raw);
       return raw;
@@ -81,7 +73,7 @@ function readStoredPortrait(key: string): string | null {
 function saveStoredPortrait(key: string, dataUrl: string): void {
   memoryCache.set(key, dataUrl);
   try {
-    sessionStorage.setItem(CACHE_KEY_PREFIX + key, dataUrl);
+    localStorage.setItem(CACHE_KEY_PREFIX + key, dataUrl);
   } catch {
     // Quota reached — keep in memory only
   }
@@ -145,18 +137,15 @@ export function requestCharacterPortrait(
         const scene = new THREE.Scene();
         bgTex = buildStudioBg();
         scene.background = bgTex;
-        if (sharedEnvTarget) {
-          scene.environment = sharedEnvTarget.texture;
-        }
 
-        const hemi = new THREE.HemisphereLight('#f5f5f8', '#141008', 0.85);
-        const keyLight = new THREE.DirectionalLight('#fff5e4', 1.9);
+        const hemi = new THREE.HemisphereLight('#f5f5f8', '#141008', 1.15);
+        const keyLight = new THREE.DirectionalLight('#fff5e4', 2.0);
         keyLight.position.set(1.8, 3.0, 2.8);
-        const faceFill = new THREE.DirectionalLight('#fff0dc', 0.6);
+        const faceFill = new THREE.DirectionalLight('#fff0dc', 0.85);
         faceFill.position.set(-1.5, 2.0, 3.2);
-        const rimGold = new THREE.DirectionalLight('#d4af37', 1.35);
-        rimGold.position.set(-2.2, 2.2, -1.8);
-        scene.add(hemi, keyLight, faceFill, rimGold);
+        const rimAccent = new THREE.DirectionalLight('#8b5cf6', 1.35);
+        rimAccent.position.set(-2.2, 2.2, -1.8);
+        scene.add(hemi, keyLight, faceFill, rimAccent);
 
         const snapCustom: CharacterCustomization = {
           ...(custom ?? CHARACTER_MAP[id].defaultCustomization),
@@ -181,7 +170,7 @@ export function requestCharacterPortrait(
         camera.lookAt(0, headY - 0.04, 0);
 
         renderer.render(scene, camera);
-        const dataUrl = renderer.domElement.toDataURL('image/png');
+        const dataUrl = renderer.domElement.toDataURL('image/jpeg', 0.82);
         saveStoredPortrait(key, dataUrl);
 
         const subs = listeners.get(key);
@@ -190,6 +179,7 @@ export function requestCharacterPortrait(
           listeners.delete(key);
         }
         resolve(dataUrl);
+        await new Promise((r) => setTimeout(r, 16));
       } catch (err) {
         reject(err);
       } finally {

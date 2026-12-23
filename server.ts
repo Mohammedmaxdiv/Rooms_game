@@ -326,8 +326,12 @@ async function startServer(): Promise<void> {
         ? rawDifficulty
         : 'medium';
     const allowSpectators = body.allowSpectators !== false;
-    const rawRounds = Number(body.roundsToWin);
-    const roundsToWin = [1, 3, 5, 7].includes(rawRounds) ? rawRounds : 3;
+    const normalizedRounds = String(body.roundsToWin ?? '')
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .trim();
+    const rawRounds = Math.round(Number(normalizedRounds || body.roundsToWin));
+    const roundsToWin = Number.isFinite(rawRounds) && rawRounds >= 1 ? Math.min(999, rawRounds) : 3;
 
     if (!name || !hostPlayerId || !hostName || !mode || !mapId) {
       res.status(400).json({ error: 'بيانات الغرفة غير مكتملة أو غير صالحة.' });
@@ -412,7 +416,7 @@ async function startServer(): Promise<void> {
   app.post('/api/rooms/:roomId/close', (req, res) => {
     const room = rooms.get(String(req.params.roomId));
     if (!room) {
-      res.status(404).json({ error: 'الغرفة غير موجودة.' });
+      res.json({ ok: true, alreadyClosed: true });
       return;
     }
     const authHeader = req.headers.authorization;

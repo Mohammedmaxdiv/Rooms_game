@@ -63,6 +63,16 @@ export interface WeaponSlotSnapshot {
   reserveAmmo: number;
 }
 
+export interface LootNearbyItem {
+  crateId: string;
+  kind: 'weapon' | 'ammo' | 'utility';
+  weaponIndex?: number;
+  bonusKind?: 'medkit' | 'armor' | 'gloo';
+  labelAr: string;
+  labelEn: string;
+  countText?: string;
+}
+
 export interface MatchHudSnapshot {
   hp: number;
   pendingHeal: number;
@@ -78,6 +88,7 @@ export interface MatchHudSnapshot {
   isAiming: boolean;
   scopeFov: number;
   isCrouching: boolean;
+  isEnemyTargetLocked: boolean;
   glooCharges: number;
   activeGlooCount: number;
   isGlooPreviewing: boolean;
@@ -92,6 +103,7 @@ export interface MatchHudSnapshot {
   deaths: number;
   damageDealt: number;
   nearLootLabel: string | null;
+  lootNearbyItems: LootNearbyItem[];
   isSpectating: boolean;
   spectateTargetName: string;
   yawDeg: number;
@@ -117,6 +129,7 @@ export interface MatchInputState {
   glooQueued: boolean;
   glooCancelQueued?: boolean;
   lootQueued: boolean;
+  lootItemKind?: 'weapon' | 'ammo' | 'utility' | 'all';
   switchWeaponQueued: boolean;
   selectWeaponIndex?: number;
 }
@@ -180,6 +193,7 @@ const WEAPON_TO_SLOT_ID: Record<WeaponDef['id'], WeaponSlotId> = {
   ar_heavy: 'ar_heavy',
   m4a1: 'm4a1',
   scarl: 'scarl',
+  m249: 'm249',
   tactical_smg: 'smg',
   mp5a5: 'mp5a5',
   shotgun: 'shotgun',
@@ -202,6 +216,7 @@ interface ActorEntity {
   z: number;
   vy: number;
   yaw: number;
+  visualYaw: number;
   pitch: number;
   hp: number;
   pendingHeal: number;
@@ -239,6 +254,9 @@ interface LootItem {
   y: number;
   z: number;
   collected: boolean;
+  weaponPicked: boolean;
+  ammoPicked: boolean;
+  utilityPicked: boolean;
   openProgress: number;
   mesh: THREE.Group;
   lidPivot: THREE.Object3D;
@@ -290,6 +308,13 @@ function detectSoftwareWebGL(): boolean {
   } catch {
     return true;
   }
+}
+
+function dampAngle(from: number, to: number, lambda: number, dt: number): number {
+  let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  const factor = 1 - Math.exp(-lambda * dt);
+  return from + diff * factor;
 }
 
 function buildCurvedGlooShape(
@@ -463,8 +488,14 @@ export class MatchEngine {
     this.renderer.shadowMap.enabled =
       !this.isSoftwareGl && cfg.settings.graphicsTier !== 'low' && cfg.settings.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
+    const maxDpr =
+      cfg.settings.graphicsTier === 'high'
+        ? 2.0
+        : cfg.settings.graphicsTier === 'medium'
+          ? 1.5
+          : 1.0;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.settings.graphicsTier === 'high' ? 1.5 : 1.0),
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr),
     );
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -480,6 +511,7 @@ export class MatchEngine {
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
+    this.renderer.setSize(width, height, false);
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 300);
 
     if (cfg.settings.graphicsTier !== 'low') {
@@ -679,6 +711,7 @@ export class MatchEngine {
         z: spawn.z,
         vy: 0,
         yaw: team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5,
+        visualYaw: team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5,
         pitch: 0,
         hp: 100,
         pendingHeal: 0,
@@ -865,6 +898,9 @@ export class MatchEngine {
         y: sp.y,
         z: sp.z,
         collected: false,
+        weaponPicked: false,
+        ammoPicked: false,
+        utilityPicked: false,
         openProgress: 0,
         mesh: group,
         lidPivot,
@@ -1153,7 +1189,7 @@ export class MatchEngine {
       _raycaster.far = weapon.range;
       const aimHits = _raycaster.intersectObjects([...obstacles, ...enemyProxies], false);
       let targetPt = _v3.copy(this.camera.position).addScaledVector(_raycaster.ray.direction, weapon.range);
-      if (aimHits.length > 0 && aimHits[0].distance > 2.2) {
+      if (aimHits.length > 0 && aimHits[0].distance > 0.35) {
         targetPt = aimHits[0].point;
       }
       baseDir.copy(targetPt).sub(origin).normalize();
@@ -1397,6 +1433,7 @@ export class MatchEngine {
       a.z = sp.z;
       a.vy = 0;
       a.yaw = a.team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5;
+      a.visualYaw = a.yaw;
       a.hp = 100;
       a.pendingHeal = 0;
       a.healTickTimer = 0;
@@ -1463,45 +1500,65 @@ export class MatchEngine {
     return null;
   }
 
-  private collectLoot(actor: ActorEntity, item: LootItem, broadcast = true): void {
+  private collectLoot(
+    actor: ActorEntity,
+    item: LootItem,
+    broadcast = true,
+    kind: 'weapon' | 'ammo' | 'utility' | 'all' = 'all',
+  ): void {
     if (item.collected) return;
-    item.collected = true;
-    item.beacon.visible = false;
 
-    // Grant weapon + ammo from the loot crate
     const prevWeapon = actor.weaponIndex;
-    if (!actor.unlockedWeapons.includes(item.weaponIndex)) {
-      actor.unlockedWeapons.push(item.weaponIndex);
-    }
-    actor.reserve[item.weaponIndex] += item.ammoBonus;
-    actor.ammoMag[item.weaponIndex] = WEAPON_CATALOG[item.weaponIndex].magSize;
+    let didAny = false;
 
-    // Also top up current weapon reserve slightly
-    actor.reserve[actor.weaponIndex] += Math.round(WEAPON_CATALOG[actor.weaponIndex].magSize * 0.5);
-
-    // Bonus tactical utility inside crate — MEDKIT heals progressively in levels (+10 HP per 0.42s), NOT all at once!
-    if (item.bonusKind === 'medkit') {
-      const missing = Math.max(0, actor.maxHp - (actor.hp + actor.pendingHeal));
-      if (missing > 0) {
-        actor.pendingHeal += Math.min(missing, 40);
-        if (actor.healTickTimer <= 0) actor.healTickTimer = 0.25;
+    if ((kind === 'all' || kind === 'weapon') && !item.weaponPicked) {
+      item.weaponPicked = true;
+      didAny = true;
+      if (!actor.unlockedWeapons.includes(item.weaponIndex)) {
+        actor.unlockedWeapons.push(item.weaponIndex);
       }
-    } else if (item.bonusKind === 'armor') {
-      actor.armor = Math.min(actor.maxArmor, actor.armor + 45);
-    } else {
-      actor.glooCharges = Math.min(8, actor.glooCharges + 3);
+      actor.ammoMag[item.weaponIndex] = WEAPON_CATALOG[item.weaponIndex].magSize;
+      if (actor.isLocal && item.weaponIndex !== prevWeapon) {
+        actor.weaponIndex = item.weaponIndex;
+        actor.reloadTimer = 0;
+        this.syncActorWeaponModel(actor);
+      }
+    }
+
+    if ((kind === 'all' || kind === 'ammo') && !item.ammoPicked) {
+      item.ammoPicked = true;
+      didAny = true;
+      actor.reserve[item.weaponIndex] += item.ammoBonus;
+      actor.reserve[actor.weaponIndex] += Math.round(WEAPON_CATALOG[actor.weaponIndex].magSize * 0.5);
+    }
+
+    if ((kind === 'all' || kind === 'utility') && !item.utilityPicked) {
+      item.utilityPicked = true;
+      didAny = true;
+      if (item.bonusKind === 'medkit') {
+        const missing = Math.max(0, actor.maxHp - (actor.hp + actor.pendingHeal));
+        if (missing > 0) {
+          actor.pendingHeal += Math.min(missing, 40);
+          if (actor.healTickTimer <= 0) actor.healTickTimer = 0.25;
+        }
+      } else if (item.bonusKind === 'armor') {
+        actor.armor = Math.min(actor.maxArmor, actor.armor + 45);
+      } else {
+        actor.glooCharges = Math.min(8, actor.glooCharges + 3);
+      }
+    }
+
+    if (!didAny) return;
+    item.openProgress = Math.max(item.openProgress, 0.05);
+
+    if (item.weaponPicked && item.ammoPicked && item.utilityPicked) {
+      item.collected = true;
+      item.beacon.visible = false;
     }
 
     if (actor.isLocal) playLootOpenSfx(this.cfg.settings.sfxEnabled);
 
-    // Equip newly picked weapon for local player immediately so crate feels rewarding
-    if (actor.isLocal && item.weaponIndex !== prevWeapon) {
-      actor.weaponIndex = item.weaponIndex;
-      actor.reloadTimer = 0;
-      this.syncActorWeaponModel(actor);
-    }
-
-    if (broadcast && actor.isLocal) {
+    if (broadcast && actor.isLocal && item.collected) {
       this.cfg.onSendMatchEvent?.({ kind: 'loot_open', lootId: item.id });
     }
   }
@@ -1709,6 +1766,14 @@ export class MatchEngine {
 
         this.resolveMovementWithCollisions(a, a.x + vx * dt, a.z + vz * dt);
 
+        // Rotate visual body toward movement direction when freely moving so walking/running backwards never moonwalks!
+        if (len > 0.14 && !this.input.isFiring && !this.input.isAiming) {
+          const moveYaw = Math.atan2(vx, vz);
+          a.visualYaw = dampAngle(a.visualYaw, moveYaw, 15, dt);
+        } else {
+          a.visualYaw = dampAngle(a.visualYaw, a.yaw, 22, dt);
+        }
+
         if (this.input.jumpQueued && a.grounded) {
           a.vy = 7.8;
           a.grounded = false;
@@ -1765,9 +1830,11 @@ export class MatchEngine {
         }
 
         if (this.input.lootQueued || this.cfg.settings.autoPickup) {
+          const lootKind = this.input.lootItemKind ?? 'all';
           const nearby = this.checkNearbyLoot(a);
-          if (nearby) this.collectLoot(a, nearby);
+          if (nearby) this.collectLoot(a, nearby, true, this.input.lootQueued ? lootKind : 'all');
           this.input.lootQueued = false;
+          this.input.lootItemKind = undefined;
         }
 
         if (this.input.isFiring && this.glooPreviewActive) {
@@ -1802,6 +1869,9 @@ export class MatchEngine {
         }
       } else if (a.isBot) {
         this.updateBotAI(a, dt);
+        a.visualYaw = dampAngle(a.visualYaw, a.yaw, 14, dt);
+      } else {
+        a.visualYaw = dampAngle(a.visualYaw, a.yaw, 14, dt);
       }
 
       // Gravity & grounded check
@@ -1821,7 +1891,7 @@ export class MatchEngine {
       }
       if (a.rig) {
         a.rig.root.position.set(a.x, a.y, a.z);
-        a.rig.root.rotation.y = a.yaw;
+        a.rig.root.rotation.y = a.isLocal ? a.visualYaw : a.yaw;
       }
     }
   }
@@ -1888,9 +1958,11 @@ export class MatchEngine {
       changedHud = true;
     }
     if (this.input.lootQueued) {
+      const lootKind = this.input.lootItemKind ?? 'all';
       this.input.lootQueued = false;
+      this.input.lootItemKind = undefined;
       const nearby = this.checkNearbyLoot(a);
-      if (nearby) this.collectLoot(a, nearby);
+      if (nearby) this.collectLoot(a, nearby, true, lootKind);
       changedHud = true;
     }
     if (this.input.isFiring) {
@@ -1964,7 +2036,7 @@ export class MatchEngine {
     if (this.disposed || width <= 0 || height <= 0) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
   }
 
   public applyRemotePlayerState(playerId: string, state: { x: number; y: number; z: number; yaw: number; hp: number; alive: boolean }): void {
@@ -2086,11 +2158,74 @@ export class MatchEngine {
     if (!this.localActor) return;
     const activeWeapon = WEAPON_CATALOG[this.localActor.weaponIndex] ?? WEAPON_CATALOG[0];
     const nearby = this.localActor.alive ? this.checkNearbyLoot(this.localActor) : null;
-    const lootLabel = nearby
-      ? this.cfg.settings.language === 'ar'
-        ? `فتح الصندوق: ${WEAPON_CATALOG[nearby.weaponIndex].nameAr} + ذخيرة`
-        : `Open Crate: ${WEAPON_CATALOG[nearby.weaponIndex].nameEn} + Ammo`
-      : null;
+    const isAr = this.cfg.settings.language === 'ar';
+    const lootNearbyItems: LootNearbyItem[] = [];
+    if (nearby) {
+      const nw = WEAPON_CATALOG[nearby.weaponIndex];
+      if (!nearby.weaponPicked) {
+        lootNearbyItems.push({
+          crateId: nearby.id,
+          kind: 'weapon',
+          weaponIndex: nearby.weaponIndex,
+          labelAr: nw.nameAr,
+          labelEn: nw.nameEn,
+        });
+      }
+      if (!nearby.ammoPicked) {
+        lootNearbyItems.push({
+          crateId: nearby.id,
+          kind: 'ammo',
+          weaponIndex: nearby.weaponIndex,
+          labelAr: 'ذخيرة',
+          labelEn: 'Ammo',
+          countText: `x${nearby.ammoBonus}`,
+        });
+      }
+      if (!nearby.utilityPicked) {
+        lootNearbyItems.push({
+          crateId: nearby.id,
+          kind: 'utility',
+          bonusKind: nearby.bonusKind,
+          labelAr:
+            nearby.bonusKind === 'medkit'
+              ? 'إسعاف'
+              : nearby.bonusKind === 'armor'
+                ? 'درع'
+                : 'جلو',
+          labelEn:
+            nearby.bonusKind === 'medkit'
+              ? 'Medkit'
+              : nearby.bonusKind === 'armor'
+                ? 'Armor'
+                : 'Gloo',
+          countText: nearby.bonusKind === 'gloo' ? 'x3' : nearby.bonusKind === 'armor' ? '+45' : '+40',
+        });
+      }
+    }
+
+    const lootLabel =
+      nearby && lootNearbyItems.length > 0
+        ? isAr
+          ? `فتح الصندوق: ${WEAPON_CATALOG[nearby.weaponIndex].nameAr} + ذخيرة`
+          : `Open Crate: ${WEAPON_CATALOG[nearby.weaponIndex].nameEn} + Ammo`
+        : null;
+
+    // Check if center reticle currently hovers over an enemy hitbox
+    let isEnemyTargetLocked = false;
+    if (this.localActor.alive && !isSpectating) {
+      const enemyProxies = this.actors
+        .filter((a) => a.alive && a.id !== this.localActor!.id && a.team !== this.localActor!.team)
+        .map((a) => a.hitProxy);
+      if (enemyProxies.length > 0) {
+        _raycaster.setFromCamera(_centerNdc, this.camera);
+        _raycaster.far = activeWeapon.range;
+        const lockObs = [...this.builtMap.bulletMeshes, ...this.glooWalls.flatMap((g) => g.hitMeshes)];
+        const lockHits = _raycaster.intersectObjects([...lockObs, ...enemyProxies], false);
+        if (lockHits.length > 0 && Boolean(lockHits[0].object.userData.actorId)) {
+          isEnemyTargetLocked = true;
+        }
+      }
+    }
 
     const width = Math.max(1, this.container.clientWidth);
     const projectedDamages: DamageNumberSnapshot[] = [];
@@ -2144,6 +2279,7 @@ export class MatchEngine {
       isAiming: this.input.isAiming,
       scopeFov: activeWeapon.scopeFov,
       isCrouching: this.localActor.crouching,
+      isEnemyTargetLocked,
       glooCharges: this.localActor.glooCharges,
       activeGlooCount: this.glooWalls.filter((g) => g.ownerId === this.localActor?.id).length,
       isGlooPreviewing: this.glooPreviewActive,
@@ -2158,6 +2294,7 @@ export class MatchEngine {
       deaths: this.deaths,
       damageDealt: this.damageDealt,
       nearLootLabel: lootLabel,
+      lootNearbyItems,
       isSpectating,
       spectateTargetName: isSpectating && camTargetActor ? camTargetActor.name : '',
       yawDeg: ((this.localActor.yaw * 180) / Math.PI + 360) % 360,
@@ -2285,15 +2422,42 @@ export class MatchEngine {
           this.localActor.rig.root.visible = !aim;
         }
 
-        const cx =
+        let cx =
           camTargetActor.x -
           Math.sin(camTargetActor.yaw) * backDist +
           Math.cos(camTargetActor.yaw) * sideOffset;
-        const cz =
+        let cz =
           camTargetActor.z -
           Math.cos(camTargetActor.yaw) * backDist -
           Math.sin(camTargetActor.yaw) * sideOffset;
-        const cy = camTargetActor.y + camHeight - Math.sin(camTargetActor.pitch) * (aim ? 0.0 : 1.4);
+        let cy = camTargetActor.y + camHeight - Math.sin(camTargetActor.pitch) * (aim ? 0.0 : 1.4);
+
+        // Spring-arm camera collision raycast so third-person camera NEVER clips behind walls or outside White Room perimeter
+        if (!aim) {
+          const pivotX = camTargetActor.x + Math.cos(camTargetActor.yaw) * 0.2;
+          const pivotY = camTargetActor.y + (camTargetActor.crouching ? 1.24 : 1.58);
+          const pivotZ = camTargetActor.z - Math.sin(camTargetActor.yaw) * 0.2;
+          const dirVec = _v2.set(cx - pivotX, cy - pivotY, cz - pivotZ);
+          const dist = dirVec.length();
+          if (dist > 0.2) {
+            dirVec.divideScalar(dist);
+            _raycaster.set(_v1.set(pivotX, pivotY, pivotZ), dirVec);
+            _raycaster.far = dist;
+            const camHits = _raycaster.intersectObjects(this.builtMap.bulletMeshes, false);
+            if (camHits.length > 0) {
+              const safeDist = Math.max(0.42, camHits[0].distance - 0.26);
+              cx = pivotX + dirVec.x * safeDist;
+              cy = pivotY + dirVec.y * safeDist;
+              cz = pivotZ + dirVec.z * safeDist;
+            }
+          }
+        }
+
+        const cHalfX = (this.builtMap.def.arenaHalfX ?? this.builtMap.def.arenaHalfSize - 1) - 0.25;
+        const cHalfZ = (this.builtMap.def.arenaHalfZ ?? this.builtMap.def.arenaHalfSize - 1) - 0.25;
+        cx = Math.max(-cHalfX, Math.min(cHalfX, cx));
+        cz = Math.max(-cHalfZ, Math.min(cHalfZ, cz));
+        cy = Math.max(camTargetActor.y + 0.55, cy);
 
         this.camera.position.x = aim ? cx : THREE.MathUtils.damp(this.camera.position.x, cx, 22, dt);
         this.camera.position.y = aim ? cy : THREE.MathUtils.damp(this.camera.position.y, cy, 22, dt);

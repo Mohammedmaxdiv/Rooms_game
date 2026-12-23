@@ -33,11 +33,11 @@ function createLuxurySkyTexture(): THREE.CanvasTexture {
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, '#040405');
-  grad.addColorStop(0.45, '#0b0b0e');
-  grad.addColorStop(0.75, '#19150d');
-  grad.addColorStop(0.9, '#261e0f');
-  grad.addColorStop(1.0, '#050506');
+  grad.addColorStop(0.0, '#070916');
+  grad.addColorStop(0.42, '#0d132c');
+  grad.addColorStop(0.74, '#1b1640');
+  grad.addColorStop(0.9, '#231c35');
+  grad.addColorStop(1.0, '#070916');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 16, 512);
   const tex = new THREE.CanvasTexture(canvas);
@@ -144,6 +144,8 @@ export class LobbySceneController {
   private clock = new THREE.Clock();
   private frameId = 0;
   private disposed = false;
+  private paused = false;
+  private startLoopFn: (() => void) | null = null;
 
   private characterHolder = new THREE.Group();
   private activeRig: RigInstance | null = null;
@@ -193,7 +195,7 @@ export class LobbySceneController {
     const skyTex = createLuxurySkyTexture();
     this.disposableTextures.push(skyTex);
     this.scene.background = skyTex;
-    this.scene.fog = new THREE.FogExp2('#0b0b0d', 0.03);
+    this.scene.fog = new THREE.FogExp2('#090d20', 0.028);
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
@@ -518,7 +520,7 @@ export class LobbySceneController {
     };
 
     const tick = () => {
-      if (this.disposed) return;
+      if (this.disposed || this.paused) return;
       const delta = Math.min(this.clock.getDelta(), 0.08);
       const elapsed = this.clock.getElapsedTime();
 
@@ -553,6 +555,8 @@ export class LobbySceneController {
 
       this.renderer.render(this.scene, this.camera);
 
+      if (this.paused || this.disposed) return;
+
       if (this.isSoftwareGl) {
         afterDraw(tick);
       } else {
@@ -560,10 +564,29 @@ export class LobbySceneController {
       }
     };
 
-    if (this.isSoftwareGl) {
-      this.frameId = window.setTimeout(tick, 16);
-    } else {
-      this.frameId = requestAnimationFrame(tick);
+    this.startLoopFn = () => {
+      if (this.disposed || this.paused) return;
+      cancelAnimationFrame(this.frameId);
+      window.clearTimeout(this.frameId);
+      this.clock.getDelta();
+      if (this.isSoftwareGl) {
+        this.frameId = window.setTimeout(tick, 16);
+      } else {
+        this.frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    this.startLoopFn();
+  }
+
+  public setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      cancelAnimationFrame(this.frameId);
+      window.clearTimeout(this.frameId);
+    } else if (!this.disposed) {
+      this.startLoopFn?.();
     }
   }
 

@@ -17,6 +17,7 @@ export type WeaponSlotId =
   | 'ar_heavy'
   | 'm4a1'
   | 'scarl'
+  | 'm249'
   | 'smg'
   | 'mp5a5'
   | 'shotgun'
@@ -55,6 +56,28 @@ export type LobbyScreen =
   | 'settings';
 
 export type CurrencyType = 'coins' | 'gems';
+export type ItemRarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+export type BackpackId = 'pack_scout' | 'pack_cobalt' | 'pack_dragon' | 'pack_phantom';
+export type MeleeId = 'melee_katana' | 'melee_scythe' | 'melee_baton' | 'melee_pan';
+export type SurfboardId = 'board_indigo' | 'board_flame' | 'board_cyber' | 'board_wing';
+export type EmoteId = 'emote_salute' | 'emote_victory' | 'emote_taunt' | 'emote_throne';
+
+export type VaultCategory = 'backpacks' | 'melee' | 'surfboards' | 'emotes';
+
+export interface VaultItemDef {
+  id: string;
+  category: VaultCategory;
+  nameAr: string;
+  nameEn: string;
+  descAr: string;
+  descEn: string;
+  rarity: ItemRarity;
+  accentHex: string;
+  priceCoins: number;
+  priceGems: number;
+  isStarter: boolean;
+}
 
 export interface OutfitItemDef {
   id: string;
@@ -68,6 +91,7 @@ export interface OutfitItemDef {
   priceGems: number;
   isStarter: boolean;
   sourceLabel: string;
+  rarity?: ItemRarity;
 }
 
 export interface HairStyleItemDef {
@@ -156,6 +180,15 @@ export interface PlayerProfile {
   stats: PlayerStats;
   ownedOutfits: string[];
   ownedHairstyles: string[];
+  ownedWeapons?: string[];
+  ownedBackpacks?: BackpackId[];
+  ownedMelee?: MeleeId[];
+  ownedSurfboards?: SurfboardId[];
+  ownedEmotes?: EmoteId[];
+  equippedBackpackId?: BackpackId;
+  equippedMeleeId?: MeleeId;
+  equippedSurfboardId?: SurfboardId;
+  equippedEmoteId?: EmoteId;
   ledger: BalanceTransaction[];
   matchHistory: MatchHistoryRecord[];
   customizations: Record<CharacterId, CharacterCustomization>;

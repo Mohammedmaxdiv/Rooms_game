@@ -198,7 +198,7 @@ export function createEmbeddedRoom(payload: {
     fillBots: payload.fillBots !== false,
     botDifficulty: payload.botDifficulty ?? 'medium',
     allowSpectators: payload.allowSpectators !== false,
-    roundsToWin: Math.min(9, Math.max(1, Number(payload.roundsToWin) || 3)),
+    roundsToWin: Math.min(999, Math.max(1, Math.round(Number(payload.roundsToWin) || 3))),
     status: 'lobby',
     hostIp: '127.0.0.1',
     port: Number(window.location.port) || 0,

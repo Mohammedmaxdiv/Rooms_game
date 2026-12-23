@@ -1,4 +1,11 @@
-import { CharacterDef, CharacterId, HairStyleItemDef, OutfitItemDef, WeaponSlotId } from '../types/lobby';
+import {
+  CharacterDef,
+  CharacterId,
+  HairStyleItemDef,
+  OutfitItemDef,
+  VaultItemDef,
+  WeaponSlotId,
+} from '../types/lobby';
 
 export const WEAPON_RIFLE_MODEL_URL = '/models/weapons/ar_tactical.glb';
 
@@ -8,7 +15,10 @@ export interface SelectableWeaponDef {
   nameEn: string;
   modelUrl: string | null;
   builtInNodeName: string | null;
-  category: 'ar' | 'smg' | 'shotgun' | 'sniper' | 'pistol' | 'none';
+  category: 'ar' | 'smg' | 'lmg' | 'shotgun' | 'sniper' | 'pistol' | 'none';
+  rarity?: 'common' | 'rare' | 'epic' | 'legendary';
+  priceCoins?: number;
+  priceGems?: number;
 }
 
 export const SELECTABLE_WEAPONS: SelectableWeaponDef[] = [
@@ -43,6 +53,17 @@ export const SELECTABLE_WEAPONS: SelectableWeaponDef[] = [
     modelUrl: '/models/weapons/ar_tactical.glb',
     builtInNodeName: 'AK',
     category: 'ar',
+    rarity: 'rare',
+  },
+  {
+    id: 'm249',
+    nameAr: 'رشاش ثقيل M249',
+    nameEn: 'M249 Heavy LMG',
+    modelUrl: '/models/weapons/ar_heavy.glb',
+    builtInNodeName: 'AK',
+    category: 'lmg',
+    rarity: 'legendary',
+    priceCoins: 1800,
   },
   {
     id: 'mp5a5',
@@ -282,6 +303,237 @@ export const OUTFIT_MAP: Record<string, OutfitItemDef> = Object.fromEntries(
 
 export const HAIRSTYLE_MAP: Record<string, HairStyleItemDef> = Object.fromEntries(
   HAIRSTYLE_CATALOG.map((item) => [item.id, item]),
+);
+
+export const BACKPACK_CATALOG: VaultItemDef[] = [
+  {
+    id: 'pack_scout',
+    category: 'backpacks',
+    nameAr: 'حقيبة الكشافة',
+    nameEn: 'Scout Pack',
+    descAr: 'حقيبة تكتيكية خفيفة باللون النيلي',
+    descEn: 'Lightweight indigo tactical pack',
+    rarity: 'common',
+    accentHex: '#64748b',
+    priceCoins: 0,
+    priceGems: 0,
+    isStarter: true,
+  },
+  {
+    id: 'pack_cobalt',
+    category: 'backpacks',
+    nameAr: 'حقيبة الكوبالت الزرقاء',
+    nameEn: 'Cobalt Wing Pack',
+    descAr: 'درع خلفي مضاد للصدمات بلمعة زرقاء',
+    descEn: 'Reinforced cobalt assault backpack',
+    rarity: 'rare',
+    accentHex: '#3b82f6',
+    priceCoins: 600,
+    priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'pack_dragon',
+    category: 'backpacks',
+    nameAr: 'حقيبة التنين البنفسجية',
+    nameEn: 'Amethyst Dragon Pack',
+    descAr: 'تصميم أجنحة قتالية بتفاصيل بنفسجية',
+    descEn: 'Violet tactical wings edition',
+    rarity: 'epic',
+    accentHex: '#a855f7',
+    priceCoins: 1200,
+    priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'pack_phantom',
+    category: 'backpacks',
+    nameAr: 'حقيبة الشبح الذهبية',
+    nameEn: 'Golden Phantom Pack',
+    descAr: 'إصدار أسطوري ذهبي بختم النخبة',
+    descEn: 'Legendary gold-trimmed battle pack',
+    rarity: 'legendary',
+    accentHex: '#f59e0b',
+    priceCoins: 2400,
+    priceGems: 15,
+    isStarter: false,
+  },
+];
+
+export const MELEE_CATALOG: VaultItemDef[] = [
+  {
+    id: 'melee_baton',
+    category: 'melee',
+    nameAr: 'عصا تكتيكية',
+    nameEn: 'Tactical Baton',
+    descAr: 'سلاح قريب خفيف وسريع الاستجابة',
+    descEn: 'Compact steel close-quarters baton',
+    rarity: 'common',
+    accentHex: '#64748b',
+    priceCoins: 0,
+    priceGems: 0,
+    isStarter: true,
+  },
+  {
+    id: 'melee_katana',
+    category: 'melee',
+    nameAr: 'كاتانا النخبة',
+    nameEn: 'Crimson Katana',
+    descAr: 'نصل حاد بتصميم ياباني قتالي',
+    descEn: 'Balanced razor combat katana',
+    rarity: 'epic',
+    accentHex: '#a855f7',
+    priceCoins: 1500,
+    priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'melee_scythe',
+    category: 'melee',
+    nameAr: 'منجل الصاعقة',
+    nameEn: 'Lightning Scythe',
+    descAr: 'نصل كهربائي متوهج باللون الأزرق',
+    descEn: 'Charged arc tactical scythe',
+    rarity: 'rare',
+    accentHex: '#3b82f6',
+    priceCoins: 950,
+    priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'melee_pan',
+    category: 'melee',
+    nameAr: 'مقلاة الأبطال الذهبية',
+    nameEn: 'Golden Champion Pan',
+    descAr: 'سلاح الحماية الأسطوري الكلاسيكي',
+    descEn: 'Iconic gold-plated melee shield',
+    rarity: 'legendary',
+    accentHex: '#f59e0b',
+    priceCoins: 2200,
+    priceGems: 10,
+    isStarter: false,
+  },
+];
+
+export const SURFBOARD_CATALOG: VaultItemDef[] = [
+  {
+    id: 'board_indigo',
+    category: 'surfboards',
+    nameAr: 'لوح النخبة النيلي',
+    nameEn: 'Indigo Glide',
+    descAr: 'لوح هبوط أنيق بلون الغسق الملكي',
+    descEn: 'Standard twilight drop-in board',
+    rarity: 'common',
+    accentHex: '#64748b',
+    priceCoins: 0,
+    priceGems: 0,
+    isStarter: true,
+  },
+  {
+    id: 'board_cyber',
+    category: 'surfboards',
+    nameAr: 'لوح النبض الأزرق',
+    nameEn: 'Cyber Pulse Board',
+    descAr: 'مسارات إضاءة نيون زرقاء فائقة السرعة',
+    descEn: 'High-speed blue neon drop-in board',
+    rarity: 'rare',
+    accentHex: '#3b82f6',
+    priceCoins: 750,
+    priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'board_flame',
+    category: 'surfboards',
+    nameAr: 'لوح اللهب الأرجواني',
+    nameEn: 'Violet Plasma Board',
+    descAr: 'تأثيرات طاقة بنفسجية أثناء الهبوط',
+    descEn: 'Plasma-trail tactical surfboard',
+    rarity: 'epic',
+    accentHex: '#a855f7',
+    priceCoins: 1400,
+    priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'board_wing',
+    category: 'surfboards',
+    nameAr: 'أجنحة العنقاء الذهبية',
+    nameEn: 'Golden Phoenix Wing',
+    descAr: 'لوح أجنحة أسطوري متوهج بالذهب',
+    descEn: 'Legendary winged drop-in glider',
+    rarity: 'legendary',
+    accentHex: '#f59e0b',
+    priceCoins: 2600,
+    priceGems: 20,
+    isStarter: false,
+  },
+];
+
+export const EMOTE_CATALOG: VaultItemDef[] = [
+  {
+    id: 'emote_salute',
+    category: 'emotes',
+    nameAr: 'تحية القائد',
+    nameEn: 'Commander Salute',
+    descAr: 'تحية عسكرية رسمية قبل بداية الجولة',
+    descEn: 'Sharp tactical salute',
+    rarity: 'common',
+    accentHex: '#64748b',
+    priceCoins: 0,
+    priceGems: 0,
+    isStarter: true,
+  },
+  {
+    id: 'emote_victory',
+    category: 'emotes',
+    nameAr: 'احتفال النصر',
+    nameEn: 'Victory Pose',
+    descAr: 'رقصة انتصار حماسية بعد القضاء على الخصم',
+    descEn: 'Energetic squad celebration',
+    rarity: 'rare',
+    accentHex: '#3b82f6',
+    priceCoins: 650,
+    priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'emote_taunt',
+    category: 'emotes',
+    nameAr: 'تحدي الأبطال',
+    nameEn: 'Challenger Beckon',
+    descAr: 'إشارة تحدٍ واثقة في ساحة الروم',
+    descEn: 'Confident duel challenge',
+    rarity: 'epic',
+    accentHex: '#a855f7',
+    priceCoins: 1100,
+    priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'emote_throne',
+    category: 'emotes',
+    nameAr: 'عرش الأساطير',
+    nameEn: 'Mythic Throne',
+    descAr: 'وقفة ملكية مهيبة لأبطال البطولات',
+    descEn: 'Legendary champion stance',
+    rarity: 'legendary',
+    accentHex: '#f59e0b',
+    priceCoins: 2500,
+    priceGems: 18,
+    isStarter: false,
+  },
+];
+
+export const ALL_VAULT_ITEMS: VaultItemDef[] = [
+  ...BACKPACK_CATALOG,
+  ...MELEE_CATALOG,
+  ...SURFBOARD_CATALOG,
+  ...EMOTE_CATALOG,
+];
+
+export const VAULT_ITEM_MAP: Record<string, VaultItemDef> = Object.fromEntries(
+  ALL_VAULT_ITEMS.map((item) => [item.id, item]),
 );
 
 /**

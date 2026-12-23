@@ -134,86 +134,86 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
 
   const renderControlVisual = (id: HudControlId, isSel: boolean) => {
     const ring = isSel
-      ? 'border-2 border-[#f2cf66] shadow-[0_0_16px_rgba(242,207,102,0.55)]'
+      ? 'border-2 border-[#fbbf24] shadow-[0_0_16px_rgba(251,191,36,0.55)]'
       : 'border border-white/55';
 
     switch (id) {
       case 'joystick':
         return (
-          <div className={`w-24 h-24 rounded-full bg-[#18181d]/75 flex items-center justify-center ${ring}`}>
-            <div className="w-16 h-16 rounded-full border border-white/25 flex items-center justify-center">
-              <div className="w-9 h-9 rounded-full bg-[#d4af37] border-2 border-white" />
+          <div className={`w-22 h-22 rounded-full bg-[#0d1227]/75 flex items-center justify-center ${ring}`}>
+            <div className="w-14 h-14 rounded-full border border-white/25 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-full bg-[#f59e0b] border-2 border-white" />
             </div>
           </div>
         );
       case 'fire':
         return (
-          <div className={`w-24 h-24 rounded-full bg-[#18181d]/60 flex items-center justify-center ${ring}`}>
-            <div className="w-[72px] h-[72px] rounded-full bg-[#d4af37] border-2 border-white/90 flex items-center justify-center">
-              <BulletIcon className="w-8 h-8 text-[#050506]" />
+          <div className={`w-22 h-22 rounded-full bg-[#0d1227]/60 flex items-center justify-center ${ring}`}>
+            <div className="w-16 h-16 rounded-full bg-[#f59e0b] border-2 border-white/90 flex items-center justify-center">
+              <BulletIcon className="w-7 h-7 text-[#070916]" />
             </div>
           </div>
         );
       case 'fire_left':
         return (
-          <div className={`w-16 h-16 rounded-full bg-[#18181d]/75 flex items-center justify-center ${ring}`}>
-            <BulletIcon className="w-7 h-7 text-white -rotate-45" />
+          <div className={`w-15 h-15 rounded-full bg-[#0d1227]/75 flex items-center justify-center ${ring}`}>
+            <BulletIcon className="w-6 h-6 text-white -rotate-45" />
           </div>
         );
       case 'aim':
         return (
-          <div className={`w-14 h-14 rounded-full bg-[#18181d]/80 flex items-center justify-center ${ring}`}>
+          <div className={`w-13 h-13 rounded-full bg-[#0d1227]/80 flex items-center justify-center ${ring}`}>
             <ScopeIcon className="w-6 h-6 text-white" />
           </div>
         );
       case 'jump':
         return (
-          <div className={`w-12 h-12 rounded-full bg-[#18181d]/80 flex items-center justify-center ${ring}`}>
+          <div className={`w-12 h-12 rounded-full bg-[#0d1227]/80 flex items-center justify-center ${ring}`}>
             <JumpPersonIcon className="w-6 h-6 text-white" />
           </div>
         );
       case 'crouch':
         return (
-          <div className={`w-12 h-12 rounded-full bg-[#18181d]/80 flex items-center justify-center ${ring}`}>
+          <div className={`w-12 h-12 rounded-full bg-[#0d1227]/80 flex items-center justify-center ${ring}`}>
             <CrouchPersonIcon className="w-6 h-6 text-white" />
           </div>
         );
       case 'reload':
         return (
-          <div className={`w-11 h-11 rounded-full bg-[#18181d]/80 flex items-center justify-center ${ring}`}>
-            <RefreshCw className="w-5 h-5 text-[#f2cf66]" />
+          <div className={`w-11 h-11 rounded-full bg-[#0d1227]/80 flex items-center justify-center ${ring}`}>
+            <RefreshCw className="w-5 h-5 text-[#fbbf24]" />
           </div>
         );
       case 'gloo':
         return (
-          <div className={`w-13 h-13 rounded-full bg-[#18181d]/80 flex flex-col items-center justify-center gap-0.5 ${ring}`}>
-            <Shield className="w-4 h-4 text-[#f2cf66]" />
+          <div className={`w-12 h-12 rounded-full bg-[#0d1227]/80 flex flex-col items-center justify-center gap-0.5 ${ring}`}>
+            <Shield className="w-4 h-4 text-[#3b82f6]" />
             <span className="text-[9px] font-mono font-bold text-white leading-none">5</span>
           </div>
         );
       case 'loot':
         return (
-          <div className={`h-9 px-3 rounded bg-[#d4af37] text-[#050506] flex items-center gap-1.5 text-[10px] font-black whitespace-nowrap ${ring}`}>
+          <div className={`h-8 px-3 rounded bg-[#f59e0b] text-[#070916] flex items-center gap-1.5 text-[10px] font-black whitespace-nowrap ${ring}`}>
             <PackageOpen className="w-4 h-4" />
             <span>{isAr ? 'صندوق' : 'CRATE'}</span>
           </div>
         );
       case 'minimap':
         return (
-          <div className={`w-[78px] h-[78px] bg-[#0e0e12] flex flex-col items-center justify-center relative ${ring}`}>
-            <div className="w-full h-[1px] bg-[#d4af37]/30 absolute top-1/2" />
-            <div className="h-full w-[1px] bg-[#d4af37]/30 absolute left-1/2" />
-            <span className="text-[9px] font-mono font-bold text-[#f2cf66] z-10">MAP</span>
+          <div className={`w-[72px] h-[72px] bg-[#0b1024] flex flex-col items-center justify-center relative ${ring}`}>
+            <div className="w-full h-[1px] bg-[#8b5cf6]/40 absolute top-1/2" />
+            <div className="h-full w-[1px] bg-[#8b5cf6]/40 absolute left-1/2" />
+            <span className="text-[9px] font-mono font-bold text-[#fbbf24] z-10">MAP</span>
           </div>
         );
       case 'vitals':
         return (
-          <div className={`flex items-center gap-1.5 bg-[#0e0e12]/80 px-2 py-1 ${ring}`}>
-            <HelmetIcon className="w-4 h-4 text-[#f2cf66]" />
-            <VestIcon className="w-4 h-4 text-[#f2cf66]" />
+          <div className={`flex items-center gap-1.5 bg-[#0b1024]/85 px-2 py-1 ${ring}`}>
+            <HelmetIcon className="w-4 h-4 text-[#fbbf24]" />
+            <VestIcon className="w-4 h-4 text-[#3b82f6]" />
             <div className="flex flex-col gap-1">
-              <div className="w-28 h-[5px] bg-[#1e1e24] overflow-hidden">
-                <div className="w-1/2 h-full bg-[#f2cf66]" />
+              <div className="w-28 h-[5px] bg-[#1b2242] overflow-hidden">
+                <div className="w-1/2 h-full bg-[#fbbf24]" />
               </div>
               <div className="w-36 h-[9px] bg-white" />
             </div>
@@ -221,7 +221,7 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
         );
       case 'weapon_switch':
         return (
-          <div className={`w-[172px] bg-[#0e0e12]/88 text-white ${ring}`}>
+          <div className={`w-[164px] bg-[#0b1024]/90 text-white ${ring}`}>
             <div className="px-2 py-1 flex items-center justify-between">
               <span className="text-sm font-mono font-black leading-none">
                 30<span className="text-[9px] text-white/75">/120</span>
@@ -249,7 +249,7 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1a1a1f] select-none overflow-hidden touch-none"
+      className="fixed inset-0 z-50 bg-[#0d1227] select-none overflow-hidden touch-none"
       dir="ltr"
       onPointerMove={(e) => {
         if (!dragging) return;
@@ -265,19 +265,19 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
         className="absolute inset-0 opacity-20 pointer-events-none"
         style={{
           backgroundImage:
-            'linear-gradient(to right, rgba(255,255,255,0.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.18) 1px, transparent 1px)',
+            'linear-gradient(to right, rgba(139,92,246,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(139,92,246,0.28) 1px, transparent 1px)',
           backgroundSize: '48px 48px',
         }}
       />
 
-      {/* Exact Center Alignment Crosshairs matching reference screenshots #3 & #7 */}
-      <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[1px] bg-[#d4af37]/55 pointer-events-none" />
-      <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1px] bg-[#d4af37]/55 pointer-events-none" />
+      {/* Exact Center Alignment Crosshairs */}
+      <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[1px] bg-[#fbbf24]/55 pointer-events-none" />
+      <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1px] bg-[#fbbf24]/55 pointer-events-none" />
 
       {/* Top HUD preview reference strip */}
-      <div className="absolute top-1.5 right-3 pointer-events-none flex items-center text-[9px] font-mono font-bold text-white/45 border border-white/15">
-        <span className="px-1.5 py-0.5 border-r border-white/15">ALIVE</span>
-        <span className="px-1.5 py-0.5 bg-[#d4af37]/40 text-black">KILL</span>
+      <div className="absolute top-1.5 right-3 pointer-events-none flex items-center text-[9px] font-mono font-bold text-white/80 overflow-hidden border border-white/15">
+        <span className="px-1.5 py-0.5 bg-[#128987]/80 border-r border-white/15">ALIVE</span>
+        <span className="px-1.5 py-0.5 bg-[#d1362a]/85 text-white">KILL</span>
       </div>
 
       {/* Draggable Real-Icon HUD Controls */}
@@ -318,17 +318,16 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
         );
       })}
 
-      {/* Floating Collapsible Top Inspector Card matching Reference #5 */}
+      {/* Floating Collapsible Top Inspector Card */}
       <div
-        className="fixed top-1.5 left-1/2 -translate-x-1/2 z-40 w-[min(88vw,390px)] bg-[#0b0b0e]/94 border border-white/25 text-white shadow-2xl"
+        className="fixed top-1.5 left-1/2 -translate-x-1/2 z-40 w-[min(88vw,380px)] bg-[#0b1024]/95 border border-white/25 text-white shadow-2xl"
         onPointerDown={(e) => e.stopPropagation()}
       >
-        {/* Row 1: Exit | Prev | HUD Name | Next | Save/Reset quick bar */}
-        <div className="grid grid-cols-[44px_38px_1fr_38px_44px] border-b border-white/20 h-9">
+        <div className="grid grid-cols-[40px_34px_1fr_34px_40px] border-b border-white/20 h-8">
           <button
             type="button"
             onClick={onClose}
-            className="bg-[#e8e8ee] hover:bg-white text-[#050506] flex items-center justify-center cursor-pointer border-r border-black/20"
+            className="bg-white hover:bg-[#e2e8f0] text-[#070916] flex items-center justify-center cursor-pointer border-r border-black/20"
             title={isAr ? 'خروج' : 'Exit'}
           >
             <LogOut className="w-4 h-4" />
@@ -336,18 +335,18 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
           <button
             type="button"
             onClick={() => cyclePreset(-1)}
-            className="bg-[#1c1c22] hover:bg-[#2a2a32] text-white flex items-center justify-center cursor-pointer border-r border-white/15"
+            className="bg-[#161e3e] hover:bg-[#232e5c] text-white flex items-center justify-center cursor-pointer border-r border-white/15"
             title={isAr ? 'السابق' : 'Prev'}
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <div className="flex items-center justify-center bg-[#08080a] text-xs font-black tracking-widest uppercase text-[#f2cf66]">
+          <div className="flex items-center justify-center bg-[#070916] text-xs font-black tracking-widest uppercase text-[#fbbf24]">
             {activePreset.name}
           </div>
           <button
             type="button"
             onClick={() => cyclePreset(1)}
-            className="bg-[#1c1c22] hover:bg-[#2a2a32] text-white flex items-center justify-center cursor-pointer border-l border-white/15"
+            className="bg-[#161e3e] hover:bg-[#232e5c] text-white flex items-center justify-center cursor-pointer border-l border-white/15"
             title={isAr ? 'التالي' : 'Next'}
           >
             <ChevronRight className="w-4 h-4" />
@@ -355,22 +354,21 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
           <button
             type="button"
             onClick={handleSaveAndClose}
-            className="bg-[#d4af37] hover:bg-[#f2cf66] text-[#050506] flex items-center justify-center cursor-pointer"
+            className="bg-[#fbbf24] hover:bg-[#fcd34d] text-[#070916] flex items-center justify-center cursor-pointer"
             title={isAr ? 'حفظ' : 'Save'}
           >
             <Save className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Collapsible Inspector Body: Sliders + 4-Way Fine Nudge D-Pad */}
         {inspectorOpen && (
-          <div className="px-3 py-2 flex items-center justify-between gap-3">
-            <div className="flex-1 min-w-0 space-y-2" dir={isAr ? 'rtl' : 'ltr'}>
+          <div className="px-3 py-1.5 flex items-center justify-between gap-3">
+            <div className="flex-1 min-w-0 space-y-1.5" dir={isAr ? 'rtl' : 'ltr'}>
               <div className="flex items-center justify-between text-[11px] font-bold">
-                <span className="text-[#f2cf66] truncate">
+                <span className="text-[#fbbf24] truncate">
                   {isAr ? HUD_CONTROL_LABELS[selectedId].ar : HUD_CONTROL_LABELS[selectedId].en}
                 </span>
-                <span className="text-[10px] text-[#9e9ea6]">
+                <span className="text-[10px] text-[#94a3b8]">
                   {isAr ? 'اسحب لتحريك الزر' : 'Drag to move'}
                 </span>
               </div>
@@ -378,7 +376,7 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
               <label className="block space-y-0.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold">
                   <span className="text-white/85">{isAr ? 'الشفافية' : 'Opacity'}</span>
-                  <span className="font-mono text-[#f2cf66]">{Math.round(sel.opacity * 100)}%</span>
+                  <span className="font-mono text-[#fbbf24]">{Math.round(sel.opacity * 100)}%</span>
                 </div>
                 <input
                   type="range"
@@ -387,14 +385,14 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
                   step={0.05}
                   value={sel.opacity}
                   onChange={(e) => updateControl(selectedId, { opacity: Number(e.target.value) })}
-                  className="w-full h-1.5 accent-[#f2cf66] cursor-pointer"
+                  className="w-full h-1.5 accent-[#fbbf24] cursor-pointer"
                 />
               </label>
 
               <label className="block space-y-0.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold">
                   <span className="text-white/85">{isAr ? 'الحجم' : 'Size'}</span>
-                  <span className="font-mono text-[#f2cf66]">{Math.round(sel.scale * 100)}%</span>
+                  <span className="font-mono text-[#fbbf24]">{Math.round(sel.scale * 100)}%</span>
                 </div>
                 <input
                   type="range"
@@ -403,17 +401,16 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
                   step={0.05}
                   value={sel.scale}
                   onChange={(e) => updateControl(selectedId, { scale: Number(e.target.value) })}
-                  className="w-full h-1.5 accent-[#f2cf66] cursor-pointer"
+                  className="w-full h-1.5 accent-[#fbbf24] cursor-pointer"
                 />
               </label>
             </div>
 
-            {/* 4-Way Fine Nudge D-Pad matching Reference #5 */}
-            <div className="grid grid-cols-3 grid-rows-2 gap-1 w-[108px] h-[68px] shrink-0">
+            <div className="grid grid-cols-3 grid-rows-2 gap-1 w-[104px] h-[64px] shrink-0">
               <button
                 type="button"
                 onClick={() => nudgeSelected(-0.5, 0)}
-                className="row-span-2 bg-[#16161b] hover:bg-[#2a2a32] border border-white/25 flex items-center justify-center cursor-pointer"
+                className="row-span-2 bg-[#141b38] hover:bg-[#232e5c] border border-white/25 flex items-center justify-center cursor-pointer"
                 aria-label="Move Left"
               >
                 <ChevronLeft className="w-4 h-4 text-white" />
@@ -421,7 +418,7 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
               <button
                 type="button"
                 onClick={() => nudgeSelected(0, -0.5)}
-                className="bg-[#16161b] hover:bg-[#2a2a32] border border-white/25 flex items-center justify-center cursor-pointer"
+                className="bg-[#141b38] hover:bg-[#232e5c] border border-white/25 flex items-center justify-center cursor-pointer"
                 aria-label="Move Up"
               >
                 <ChevronUp className="w-4 h-4 text-white" />
@@ -429,7 +426,7 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
               <button
                 type="button"
                 onClick={() => nudgeSelected(0.5, 0)}
-                className="row-span-2 bg-[#16161b] hover:bg-[#2a2a32] border border-white/25 flex items-center justify-center cursor-pointer"
+                className="row-span-2 bg-[#141b38] hover:bg-[#232e5c] border border-white/25 flex items-center justify-center cursor-pointer"
                 aria-label="Move Right"
               >
                 <ChevronRight className="w-4 h-4 text-white" />
@@ -437,7 +434,7 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
               <button
                 type="button"
                 onClick={() => nudgeSelected(0, 0.5)}
-                className="bg-[#16161b] hover:bg-[#2a2a32] border border-white/25 flex items-center justify-center cursor-pointer"
+                className="bg-[#141b38] hover:bg-[#232e5c] border border-white/25 flex items-center justify-center cursor-pointer"
                 aria-label="Move Down"
               >
                 <ChevronDown className="w-4 h-4 text-white" />
@@ -446,22 +443,21 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
           </div>
         )}
 
-        {/* Collapse / Expand Chevron Bar */}
         <button
           type="button"
           onClick={() => setInspectorOpen((o) => !o)}
-          className="w-full h-5 bg-[#121216] border-t border-white/15 flex items-center justify-center hover:bg-[#1e1e26] cursor-pointer"
+          className="w-full h-5 bg-[#0e142c] border-t border-white/15 flex items-center justify-center hover:bg-[#1a2249] cursor-pointer"
           aria-label="Toggle Inspector"
         >
           {inspectorOpen ? (
-            <ChevronUp className="w-3.5 h-3.5 text-[#f2cf66]" />
+            <ChevronUp className="w-3.5 h-3.5 text-[#fbbf24]" />
           ) : (
-            <ChevronDown className="w-3.5 h-3.5 text-[#f2cf66]" />
+            <ChevronDown className="w-3.5 h-3.5 text-[#fbbf24]" />
           )}
         </button>
       </div>
 
-      {/* Center Action Bar: CANCEL | RESET | SAVE matching Reference #3 & #7 */}
+      {/* Center Action Bar: CANCEL | RESET | SAVE */}
       <div
         className="fixed left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 z-30 flex items-stretch gap-1.5"
         onPointerDown={(e) => e.stopPropagation()}
@@ -469,14 +465,14 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
         <button
           type="button"
           onClick={onClose}
-          className="h-9 px-5 bg-white hover:bg-[#e8e8ee] text-[#050506] text-xs font-black tracking-wide cursor-pointer shadow-lg"
+          className="h-8 px-4 bg-white hover:bg-[#e2e8f0] text-[#070916] text-xs font-black tracking-wide cursor-pointer shadow-lg"
         >
           {isAr ? 'إلغاء' : 'CANCEL'}
         </button>
         <button
           type="button"
           onClick={handleResetPreset}
-          className="h-9 px-5 bg-white hover:bg-[#e8e8ee] text-[#050506] text-xs font-black tracking-wide flex items-center gap-1 cursor-pointer shadow-lg"
+          className="h-8 px-4 bg-white hover:bg-[#e2e8f0] text-[#070916] text-xs font-black tracking-wide flex items-center gap-1 cursor-pointer shadow-lg"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>{isAr ? 'إعادة ضبط' : 'RESET'}</span>
@@ -484,7 +480,7 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
         <button
           type="button"
           onClick={handleSaveAndClose}
-          className="h-9 px-6 bg-[#d4af37] hover:bg-[#f2cf66] text-[#050506] text-xs font-black tracking-wide flex items-center gap-1 cursor-pointer shadow-lg"
+          className="h-8 px-5 bg-[#fbbf24] hover:bg-[#fcd34d] text-[#070916] text-xs font-black tracking-wide flex items-center gap-1 cursor-pointer shadow-lg"
         >
           <Save className="w-3.5 h-3.5" />
           <span>{isAr ? 'حفظ' : 'SAVE'}</span>

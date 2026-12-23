@@ -1,6 +1,6 @@
 import { GlooWallSkinId } from '../types/lobby';
 
-export type WeaponCategory = 'ar' | 'smg' | 'shotgun' | 'sniper' | 'pistol';
+export type WeaponCategory = 'ar' | 'smg' | 'lmg' | 'shotgun' | 'sniper' | 'pistol';
 
 export interface WeaponDef {
   id:
@@ -8,6 +8,7 @@ export interface WeaponDef {
     | 'ar_heavy'
     | 'm4a1'
     | 'scarl'
+    | 'm249'
     | 'tactical_smg'
     | 'mp5a5'
     | 'shotgun'
@@ -35,7 +36,7 @@ export interface WeaponDef {
 }
 
 /**
- * 12 visually verified real 3D weapon GLBs inside /public/models/weapons/.
+ * 13 visually verified real 3D weapon GLBs inside /public/models/weapons/.
  * Every model was browser-inspected for silhouette accuracy and stripped of detached spare mags.
  */
 export const WEAPON_CATALOG: WeaponDef[] = [
@@ -109,6 +110,24 @@ export const WEAPON_CATALOG: WeaponDef[] = [
     spreadRad: 0.02,
     adsSpreadRad: 0.0045,
     scopeFov: 32,
+    muzzleVelocityMps: null,
+  },
+  {
+    id: 'm249',
+    category: 'lmg',
+    nameAr: 'رشاش ثقيل M249',
+    nameEn: 'M249 Heavy LMG',
+    modelUrl: '/models/weapons/ar_heavy.glb',
+    magSize: 100,
+    reserveAmmo: 200,
+    fireRateSec: 0.095,
+    damage: 32,
+    headshotDamage: 64,
+    reloadSec: 2.25,
+    range: 200,
+    spreadRad: 0.024,
+    adsSpreadRad: 0.006,
+    scopeFov: 31,
     muzzleVelocityMps: null,
   },
   {

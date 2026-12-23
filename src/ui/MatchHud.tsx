@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import {
+  Crosshair,
   Eye,
+  Heart,
   PackageOpen,
   Pause,
   RefreshCw,
@@ -114,13 +116,13 @@ function DegreeCompass({ yawDeg }: { yawDeg: number }) {
   }
 
   return (
-    <div className="relative w-[min(46vw,430px)] h-7 overflow-hidden select-none bg-[#060608]/62 border-x border-b border-white/15">
+    <div className="relative w-[min(46vw,430px)] h-7 overflow-hidden select-none bg-[#070916]/70 border-x border-b border-[#3b82f6]/25">
       {/* Subtle fading hairline track */}
       <div
         className="absolute inset-x-0 top-1.5 h-[1px]"
         style={{
           background:
-            'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.5) 18%, rgba(212,175,55,0.95) 50%, rgba(255,255,255,0.5) 82%, transparent 100%)',
+            'linear-gradient(90deg, transparent 0%, rgba(147,197,253,0.5) 18%, rgba(251,191,36,0.95) 50%, rgba(147,197,253,0.5) 82%, transparent 100%)',
         }}
       />
       {/* Crisp center bearing indicator */}
@@ -187,8 +189,6 @@ export function MatchHud({
 
   const onLookDeltaRef = useRef(onLookDelta);
   onLookDeltaRef.current = onLookDelta;
-  const isFiringRef = useRef(hud.isFiring);
-  isFiringRef.current = hud.isFiring;
 
   useEffect(() => {
     return () => {
@@ -297,10 +297,10 @@ export function MatchHud({
     const size = canvas.width;
     const half = size / 2;
     ctx.clearRect(0, 0, size, size);
-    ctx.fillStyle = '#09090b';
+    ctx.fillStyle = '#070916';
     ctx.fillRect(0, 0, size, size);
 
-    ctx.strokeStyle = 'rgba(212,175,55,0.28)';
+    ctx.strokeStyle = 'rgba(59,130,246,0.28)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(half, 0);
@@ -314,7 +314,7 @@ export function MatchHud({
     const maxSpan = Math.max(10, hud.arenaHalfSize, halfX, halfZ);
     const scale = (half - 8) / maxSpan;
 
-    ctx.strokeStyle = 'rgba(212,175,55,0.72)';
+    ctx.strokeStyle = 'rgba(251,191,36,0.75)';
     ctx.lineWidth = 1.25;
     ctx.strokeRect(
       half - halfX * scale,
@@ -329,7 +329,7 @@ export function MatchHud({
       const mz = half + a.z * scale;
       ctx.beginPath();
       ctx.arc(mx, mz, a.isSelf ? 4.5 : 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = a.isSelf ? '#f2cf66' : a.team === 'alpha' ? '#d4af37' : '#ffffff';
+      ctx.fillStyle = a.isSelf ? '#fbbf24' : a.team === 'alpha' ? '#3b82f6' : '#ef4444';
       ctx.fill();
     }
   }, [hud.minimapActors, hud.arenaHalfSize, hud.arenaHalfX, hud.arenaHalfZ]);
@@ -357,8 +357,6 @@ export function MatchHud({
     const dy = e.clientY - lookRef.current.lastY;
     lookRef.current.lastX = e.clientX;
     lookRef.current.lastY = e.clientY;
-    // Lock aiming spot steady while firing; moves normally the moment firing stops
-    if (isFiringRef.current) return;
     onLookDelta(dx, dy);
   };
   const onLookUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -482,7 +480,7 @@ export function MatchHud({
         />
       )}
 
-      {/* Center Reticle + Locked Firing Brackets + Hit Confirm Flash */}
+      {/* Center Reticle + Locked Target Red Highlight + Hit Confirm Flash */}
       {!hud.isSpectating && (
         <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-[10]">
           {hud.hitConfirmKind !== 'none' && (
@@ -499,60 +497,71 @@ export function MatchHud({
             className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform duration-75 ${
               hud.isAiming
                 ? 'border border-transparent scale-75'
-                : hud.isFiring
-                  ? 'border-2 border-[#f2cf66] scale-90 shadow-[0_0_8px_rgba(242,207,102,0.55)]'
-                  : 'border border-white/85'
+                : hud.isEnemyTargetLocked
+                  ? 'border-2 border-[#ef4444] scale-105 shadow-[0_0_10px_rgba(239,68,68,0.75)]'
+                  : hud.isFiring
+                    ? 'border-2 border-[#fbbf24] scale-90 shadow-[0_0_8px_rgba(251,191,36,0.55)]'
+                    : 'border border-white/85'
             }`}
           >
             <div
-              className={`rounded-full ${hud.isFiring ? 'w-2 h-2' : 'w-1.5 h-1.5'}`}
-              style={{ backgroundColor: hud.isFiring && hud.hitConfirmKind === 'none' ? '#f2cf66' : hitColor }}
+              className={`rounded-full ${hud.isFiring || hud.isEnemyTargetLocked ? 'w-2 h-2' : 'w-1.5 h-1.5'}`}
+              style={{
+                backgroundColor:
+                  hud.hitConfirmKind !== 'none'
+                    ? hitColor
+                    : hud.isEnemyTargetLocked
+                      ? '#ef4444'
+                      : hud.isFiring
+                        ? '#fbbf24'
+                        : '#ffffff',
+              }}
             />
           </div>
           {hud.isFiring && !hud.isAiming && (
-            <div className="absolute -inset-2 pointer-events-none border border-[#d4af37]/45 rounded-full" />
+            <div className="absolute -inset-2 pointer-events-none border border-[#f59e0b]/45 rounded-full" />
           )}
         </div>
       )}
 
-      {/* Top-Center Wide Degree Compass + Compact Score Bar (matching reference #2) */}
-      <div className="fixed top-1.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 pointer-events-none z-[20]">
+      {/* Top-Center Wide Degree Compass + Compact Score Bar */}
+      <div className="fixed top-1 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 pointer-events-none z-[20]">
         <DegreeCompass yawDeg={hud.yawDeg} />
-        <div className="bg-[#08080a]/85 border border-[#8c6d1f]/65 px-3 py-0.5 flex items-center gap-3 text-[10px] font-extrabold tracking-wide">
-          <div className="flex items-center gap-1 text-[#d4af37]">
+        <div className="bg-[#0b1024]/88 border border-[#3b82f6]/45 rounded px-2.5 py-0.5 flex items-center gap-2.5 text-[10px] font-extrabold tracking-wide">
+          <div className="flex items-center gap-1 text-[#60a5fa]">
             <span>A</span>
             <span className="font-mono text-xs text-white">{hud.alphaScore}</span>
           </div>
           <div className="flex items-center gap-1.5 font-mono">
-            <span className="text-[#d4af37]">R{hud.roundNumber}</span>
-            <span className={hud.roundTimeLeftSec <= 15 ? 'text-white animate-pulse' : 'text-[#f2cf66]'}>
+            <span className="text-[#fbbf24]">R{hud.roundNumber}</span>
+            <span className={hud.roundTimeLeftSec <= 15 ? 'text-[#ef4444] animate-pulse' : 'text-white'}>
               {formatTimer(hud.roundTimeLeftSec)}
             </span>
           </div>
-          <div className="flex items-center gap-1 text-white">
-            <span className="font-mono text-xs text-[#f2cf66]">{hud.bravoScore}</span>
+          <div className="flex items-center gap-1 text-[#f87171]">
+            <span className="font-mono text-xs text-white">{hud.bravoScore}</span>
             <span>B</span>
           </div>
         </div>
       </div>
 
-      {/* Top-Right ALIVE / KILL Split Counter + Audio + Pause (matching reference #2 in Black/Gold/White) */}
-      <div className="fixed top-2 right-2.5 flex items-center gap-1.5 pointer-events-auto z-[25]">
-        <div className="flex items-stretch border border-white/30 bg-[#0b0b0d]/90 text-[10px] font-mono font-extrabold leading-none">
-          <div className="px-2 py-1.5 flex items-center gap-1 text-white border-r border-white/20">
-            <span className="text-[#d4af37] tracking-wider">ALIVE</span>
-            <span className="text-xs">{totalAlive}</span>
+      {/* Top-Right ALIVE (Teal) / KILL (Crimson) Split Counter + Audio + Pause */}
+      <div className="fixed top-1.5 right-2.5 flex items-center gap-1.5 pointer-events-auto z-[25]">
+        <div className="flex items-stretch rounded overflow-hidden border border-white/25 bg-[#0b1024]/92 text-[10px] font-mono font-extrabold leading-none shadow-md">
+          <div className="px-2 py-1.5 flex items-center gap-1 bg-[#128987] text-white border-r border-white/20">
+            <span className="tracking-wider opacity-90">ALIVE</span>
+            <span className="text-xs font-black">{totalAlive}</span>
           </div>
-          <div className="px-2 py-1.5 flex items-center gap-1 bg-[#d4af37] text-[#050506]">
-            <span className="tracking-wider">KILL</span>
-            <span className="text-xs">{hud.eliminations}</span>
+          <div className="px-2 py-1.5 flex items-center gap-1 bg-[#d1362a] text-white">
+            <span className="tracking-wider opacity-90">KILL</span>
+            <span className="text-xs font-black">{hud.eliminations}</span>
           </div>
         </div>
         <div
-          className="hidden sm:flex items-center gap-1 bg-[#0b0b0d]/85 border border-white/20 px-1.5 py-1 text-[9px] font-mono font-bold text-[#d4d4d4]"
+          className="hidden sm:flex items-center gap-1 rounded bg-[#0b1024]/90 border border-[#3b82f6]/35 px-1.5 py-1 text-[9px] font-mono font-bold text-[#dbeafe]"
           title={voiceMode}
         >
-          <Volume2 className="w-3.5 h-3.5 text-[#d4af37]" />
+          <Volume2 className="w-3.5 h-3.5 text-[#60a5fa]" />
           <span>{voiceMode === 'off' ? 'OFF' : voiceMode.toUpperCase()}</span>
         </div>
         <button
@@ -561,10 +570,10 @@ export function MatchHud({
             e.stopPropagation();
             onPause();
           }}
-          className="w-7 h-7 bg-[#0b0b0d]/90 border border-[#d4af37]/75 flex items-center justify-center cursor-pointer"
+          className="w-7 h-7 rounded bg-[#0b1024]/92 border border-[#f59e0b]/70 flex items-center justify-center cursor-pointer hover:bg-[#1e293b]"
           aria-label="Pause"
         >
-          <Pause className="w-3.5 h-3.5 text-[#f2cf66]" />
+          <Pause className="w-3.5 h-3.5 text-[#fbbf24]" />
         </button>
       </div>
 
@@ -600,22 +609,22 @@ export function MatchHud({
         </div>
       )}
 
-      {/* Top-Left Square Minimap (10Hz, matching reference #2) */}
+      {/* Top-Left Square Minimap (10Hz) */}
       <div style={placeStyle('minimap')} className="pointer-events-none z-[20]">
-        <div className="overflow-hidden border border-white/65 bg-[#09090b] shadow-lg">
+        <div className="overflow-hidden rounded border border-[#3b82f6]/55 bg-[#070916] shadow-lg">
           <canvas
             ref={minimapCanvasRef}
-            width={92}
-            height={92}
-            className="block w-[76px] h-[76px] sm:w-[92px] sm:h-[92px]"
+            width={88}
+            height={88}
+            className="block w-[72px] h-[72px] sm:w-[88px] sm:h-[88px]"
           />
         </div>
       </div>
 
-      {/* Bottom-Center Vitals Bar (exact shape matching reference #3: Helmet + Vest + slim gold AR + wide white HP) */}
+      {/* Bottom-Center Vitals Bar */}
       {!hud.isSpectating && (
         <div style={placeStyle('vitals')} className="pointer-events-none z-[20]">
-          <div className="flex items-end gap-2 sm:gap-2.5 bg-[#060608]/55 px-2 py-1 border border-white/15">
+          <div className="flex items-end gap-2 sm:gap-2.5 rounded bg-[#070916]/75 px-2 py-1 border border-[#3b82f6]/30">
             {/* Gold Helmet & Tactical Vest Icons */}
             <div className="flex items-center gap-1 pb-0.5 shrink-0">
               <HelmetIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#f2cf66]" />
@@ -666,132 +675,188 @@ export function MatchHud({
       {/* Interactive Controls when Alive */}
       {!hud.isSpectating && (
         <div className="z-[30] relative">
-          {/* Top-Right Weapon Selector & Ammo Box (exact shape matching reference #4, always clears ALIVE/KILL strip on short screens!) */}
+          {/* Top-Right Weapon Selector & Ammo Box + Horizontal Interactive Crate Loot Strip */}
           <div
             style={{
               position: 'fixed',
               left: `${layout.weapon_switch.xPct}%`,
-              top: `max(40px, ${layout.weapon_switch.yPct}%)`,
+              top: `max(38px, ${layout.weapon_switch.yPct}%)`,
               transform: `translate(-50%, 0) scale(${layout.weapon_switch.scale})`,
               transformOrigin: 'top center',
               opacity: layout.weapon_switch.opacity,
             }}
-            className="w-[180px] sm:w-[214px] bg-[#0a0a0d]/88 border border-white/40 text-white z-[30] select-none"
+            className="w-[178px] sm:w-[210px] z-[30] select-none flex flex-col gap-1"
           >
-            {/* Upper Main Active Weapon Area */}
-            <div className="px-2 pt-1 pb-1">
-              <div className="flex items-center justify-between gap-1.5">
-                <div className="min-w-0 leading-none">
-                  <div className="font-mono font-black tracking-tight flex items-baseline gap-0.5">
-                    <span className="text-lg sm:text-2xl text-white">
-                      {hud.isReloading ? '..' : hud.ammoInMag}
-                    </span>
-                    <span className="text-[11px] sm:text-xs text-white/80 font-bold">
-                      /{hud.reserveAmmo}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      e.preventDefault();
-                      onInput({ reloadQueued: true });
-                    }}
-                    className="mt-0.5 text-[9px] sm:text-[10px] font-bold text-[#f2cf66] hover:text-white cursor-pointer leading-none whitespace-nowrap"
-                  >
-                    {hud.isReloading
-                      ? isAr ? 'جاري التلقيم...' : 'Reloading...'
-                      : isAr ? 'تلقيم سريع' : 'Quick Reload'}
-                  </button>
-                </div>
-
-                <WeaponGlyph
-                  weaponId={weapon.id}
-                  className="w-[68px] sm:w-[88px] h-6 sm:h-8 text-white shrink-0"
-                />
-              </div>
-
-              {/* Crisp solid White magazine fill bar */}
-              <div className="mt-1 h-[3.5px] sm:h-[4px] w-full bg-black/75 overflow-hidden">
-                <div
-                  className="h-full bg-white transition-[width] duration-100"
-                  style={{ width: `${magPct}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Bottom 3 Clickable Weapon Mini-Slots */}
-            <div className="grid grid-cols-3 border-t border-white/30">
-              {[0, 1, 2].map((slotPos) => {
-                const slot = slotsData[slotPos];
-                if (!slot) {
-                  return (
+            <div className="bg-[#0b1024]/92 border border-[#3b82f6]/50 text-white rounded overflow-hidden shadow-lg">
+              {/* Upper Main Active Weapon Area */}
+              <div className="px-2 pt-1 pb-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="min-w-0 leading-none">
+                    <div className="font-mono font-black tracking-tight flex items-baseline gap-0.5">
+                      <span className="text-lg sm:text-2xl text-white">
+                        {hud.isReloading ? '..' : hud.ammoInMag}
+                      </span>
+                      <span className="text-[11px] sm:text-xs text-[#93c5fd] font-bold">
+                        /{hud.reserveAmmo}
+                      </span>
+                    </div>
                     <button
-                      key={`empty-slot-${slotPos}`}
                       type="button"
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         e.preventDefault();
-                        onInput({ switchWeaponQueued: true });
+                        onInput({ reloadQueued: true });
                       }}
-                      className={`h-[36px] sm:h-[44px] px-1 pt-1 pb-1 flex flex-col justify-between cursor-pointer ${
-                        slotPos < 2 ? 'border-r border-white/25' : ''
-                      } bg-[#09090c]/55 hover:bg-white/10`}
+                      className="mt-0.5 text-[9px] sm:text-[10px] font-bold text-[#fbbf24] hover:text-white cursor-pointer leading-none whitespace-nowrap"
                     >
-                      <div className="flex-1 flex items-center justify-center">
-                        <FistIcon className="w-5 h-5 text-white" />
+                      {hud.isReloading
+                        ? isAr ? 'جاري التلقيم...' : 'Reloading...'
+                        : isAr ? 'تلقيم سريع' : 'Quick Reload'}
+                    </button>
+                  </div>
+
+                  <WeaponGlyph
+                    weaponId={weapon.id}
+                    className="w-[66px] sm:w-[86px] h-6 sm:h-7 text-white shrink-0"
+                  />
+                </div>
+
+                {/* Crisp solid White magazine fill bar */}
+                <div className="mt-1 h-[3.5px] sm:h-[4px] w-full bg-[#070916]/90 overflow-hidden rounded-full">
+                  <div
+                    className="h-full bg-white transition-[width] duration-100"
+                    style={{ width: `${magPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Bottom 3 Clickable Weapon Mini-Slots */}
+              <div className="grid grid-cols-3 border-t border-white/25">
+                {[0, 1, 2].map((slotPos) => {
+                  const slot = slotsData[slotPos];
+                  if (!slot) {
+                    return (
+                      <button
+                        key={`empty-slot-${slotPos}`}
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          onInput({ switchWeaponQueued: true });
+                        }}
+                        className={`h-[34px] sm:h-[40px] px-1 pt-1 pb-1 flex flex-col justify-between cursor-pointer ${
+                          slotPos < 2 ? 'border-r border-white/20' : ''
+                        } bg-[#070916]/65 hover:bg-white/10`}
+                      >
+                        <div className="flex-1 flex items-center justify-center">
+                          <FistIcon className="w-5 h-5 text-white" />
+                        </div>
+                        <div className="flex items-center justify-between text-[9px] font-mono font-bold text-white leading-none">
+                          <span>∞</span>
+                        </div>
+                      </button>
+                    );
+                  }
+
+                  const wDef = WEAPON_CATALOG[slot.index] ?? WEAPON_CATALOG[0];
+                  const isActive = slot.index === hud.weaponIndex;
+                  const fillPct =
+                    slot.magSize > 0 ? Math.min(100, (slot.ammoInMag / slot.magSize) * 100) : 0;
+
+                  return (
+                    <button
+                      key={`wslot-${slot.index}`}
+                      type="button"
+                      aria-label={isAr ? wDef.nameAr : wDef.nameEn}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        onInput({ selectWeaponIndex: slot.index });
+                      }}
+                      className={`h-[34px] sm:h-[40px] px-1 pt-0.5 pb-1 flex flex-col justify-between cursor-pointer relative ${
+                        slotPos < 2 ? 'border-r border-white/20' : ''
+                      } ${
+                        isActive
+                          ? 'bg-[#1e1b4b]/95 shadow-[inset_0_0_0_1px_#fbbf24]'
+                          : 'bg-[#070916]/65 hover:bg-white/10'
+                      }`}
+                    >
+                      <div className="flex-1 flex items-center justify-center overflow-hidden">
+                        <WeaponGlyph
+                          weaponId={wDef.id}
+                          className="w-9 sm:w-11 h-3.5 sm:h-4 text-white -rotate-12"
+                        />
                       </div>
-                      <div className="flex items-center justify-between text-[9px] font-mono font-bold text-white leading-none">
-                        <span>∞</span>
+                      <div className="w-full space-y-0.5">
+                        <div className="text-[9px] font-mono font-black text-white leading-none text-left drop-shadow">
+                          {slot.reserveAmmo}
+                        </div>
+                        <div className="h-[2.5px] w-full bg-[#070916] overflow-hidden">
+                          <div
+                            className={isActive ? 'h-full bg-[#fbbf24]' : 'h-full bg-[#60a5fa]'}
+                            style={{ width: `${fillPct}%` }}
+                          />
+                        </div>
                       </div>
                     </button>
                   );
-                }
-
-                const wDef = WEAPON_CATALOG[slot.index] ?? WEAPON_CATALOG[0];
-                const isActive = slot.index === hud.weaponIndex;
-                const fillPct =
-                  slot.magSize > 0 ? Math.min(100, (slot.ammoInMag / slot.magSize) * 100) : 0;
-
-                return (
-                  <button
-                    key={`wslot-${slot.index}`}
-                    type="button"
-                    aria-label={isAr ? wDef.nameAr : wDef.nameEn}
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      e.preventDefault();
-                      onInput({ selectWeaponIndex: slot.index });
-                    }}
-                    className={`h-[36px] sm:h-[44px] px-1 pt-0.5 pb-1 flex flex-col justify-between cursor-pointer relative ${
-                      slotPos < 2 ? 'border-r border-white/25' : ''
-                    } ${
-                      isActive
-                        ? 'bg-[#2a220b]/90 shadow-[inset_0_0_0_1px_#d4af37]'
-                        : 'bg-[#09090c]/55 hover:bg-white/10'
-                    }`}
-                  >
-                    <div className="flex-1 flex items-center justify-center overflow-hidden">
-                      <WeaponGlyph
-                        weaponId={wDef.id}
-                        className="w-9 sm:w-12 h-3.5 sm:h-4 text-white -rotate-12"
-                      />
-                    </div>
-                    <div className="w-full space-y-0.5">
-                      <div className="text-[8px] sm:text-[9px] font-mono font-extrabold text-white leading-none text-left">
-                        {slot.reserveAmmo}
-                      </div>
-                      <div className="h-[2.5px] w-full bg-black/80 overflow-hidden">
-                        <div
-                          className={isActive ? 'h-full bg-[#f2cf66]' : 'h-full bg-white'}
-                          style={{ width: `${fillPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
+                })}
+              </div>
             </div>
+
+            {/* Interactive Horizontal Crate Loot Strip directly underneath weapon box */}
+            {hud.lootNearbyItems && hud.lootNearbyItems.length > 0 && (
+              <div
+                data-testid="hud-crate-strip"
+                dir={isAr ? 'rtl' : 'ltr'}
+                className="flex items-stretch gap-1 pointer-events-auto"
+              >
+                {hud.lootNearbyItems.map((item) => {
+                  const lootWeapon =
+                    item.weaponIndex !== undefined ? WEAPON_CATALOG[item.weaponIndex] : null;
+                  return (
+                    <button
+                      key={`${item.crateId}-${item.kind}`}
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        onInput({ lootQueued: true, lootItemKind: item.kind });
+                      }}
+                      className="flex-1 min-w-0 h-10 rounded bg-[#0b1024]/92 border border-[#f59e0b]/65 hover:border-[#fbbf24] px-1 py-0.5 flex flex-col items-center justify-between text-white cursor-pointer shadow"
+                    >
+                      {item.kind === 'weapon' && lootWeapon ? (
+                        <WeaponGlyph weaponId={lootWeapon.id} className="w-9 h-4 text-[#fbbf24]" />
+                      ) : item.kind === 'ammo' ? (
+                        <Crosshair className="w-3.5 h-3.5 text-[#60a5fa] shrink-0" />
+                      ) : item.bonusKind === 'medkit' ? (
+                        <Heart className="w-3.5 h-3.5 text-[#34d399] shrink-0" />
+                      ) : (
+                        <Shield className="w-3.5 h-3.5 text-[#c084fc] shrink-0" />
+                      )}
+                      <span className="text-[8px] font-bold truncate max-w-full leading-none">
+                        {item.countText ?? (isAr ? item.labelAr : item.labelEn)}
+                      </span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onInput({ lootQueued: true, lootItemKind: 'all' });
+                  }}
+                  className="px-1.5 h-10 rounded rg-btn-gold flex flex-col items-center justify-center shrink-0 cursor-pointer"
+                  aria-label={isAr ? 'أخذ الكل' : 'Loot All'}
+                >
+                  <PackageOpen className="w-3.5 h-3.5" />
+                  <span className="text-[8px] font-extrabold leading-none">
+                    {isAr ? 'الكل' : 'ALL'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Virtual Joystick */}
@@ -801,12 +866,12 @@ export function MatchHud({
             onPointerMove={onJoyMove}
             onPointerUp={onJoyUp}
             onPointerCancel={onJoyUp}
-            className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#0b0b0d]/55 border-2 border-white/45 flex items-center justify-center touch-none cursor-pointer z-[30]"
+            className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#0b1024]/60 border-2 border-[#3b82f6]/55 flex items-center justify-center touch-none cursor-pointer z-[30]"
           >
             <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-white/20 flex items-center justify-center pointer-events-none">
               <div
                 ref={knobRef}
-                className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#d4af37] border-2 border-white shadow-lg pointer-events-none"
+                className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#fbbf24] border-2 border-white shadow-lg pointer-events-none"
               />
             </div>
           </div>
@@ -859,14 +924,14 @@ export function MatchHud({
               e.preventDefault();
               onInput({ isAiming: !hud.isAiming });
             }}
-            className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer touch-none z-[30] ${
+            className={`w-12 h-12 sm:w-13 sm:h-13 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer touch-none z-[30] ${
               hud.isAiming
-                ? 'bg-[#d4af37] text-[#050506] border-white'
-                : 'bg-[#0b0b0d]/85 text-white border-white/75'
+                ? 'bg-[#f59e0b] text-[#070916] border-white'
+                : 'bg-[#0b1024]/88 text-white border-[#3b82f6]/65'
             }`}
             aria-label={isAr ? 'سكوب' : 'Scope'}
           >
-            <ScopeLensIcon className="w-6 h-6" />
+            <ScopeLensIcon className="w-5.5 h-5.5" />
             {hud.isAiming && (
               <span className="text-[8px] font-mono font-extrabold leading-none">
                 {getZoomLabel(hud.scopeFov)}
@@ -874,7 +939,7 @@ export function MatchHud({
             )}
           </button>
 
-          {/* Jump (clean silhouette icon matching reference #2) */}
+          {/* Jump */}
           <button
             type="button"
             style={placeStyle('jump')}
@@ -883,13 +948,13 @@ export function MatchHud({
               e.preventDefault();
               onInput({ jumpQueued: true });
             }}
-            className="w-12 h-12 rounded-full bg-[#0b0b0d]/80 border border-white/60 flex items-center justify-center cursor-pointer touch-none z-[30]"
+            className="w-11 h-11 rounded-full bg-[#0b1024]/85 border border-[#3b82f6]/55 flex items-center justify-center cursor-pointer touch-none z-[30]"
             aria-label="Jump"
           >
-            <JumpPersonIcon className="w-6 h-6 text-white" />
+            <JumpPersonIcon className="w-5.5 h-5.5 text-white" />
           </button>
 
-          {/* Crouch (clean silhouette icon matching reference #2) */}
+          {/* Crouch */}
           <button
             type="button"
             style={placeStyle('crouch')}
@@ -898,14 +963,14 @@ export function MatchHud({
               e.preventDefault();
               onInput({ isCrouching: !hud.isCrouching });
             }}
-            className={`w-12 h-12 rounded-full flex items-center justify-center border cursor-pointer touch-none z-[30] ${
+            className={`w-11 h-11 rounded-full flex items-center justify-center border cursor-pointer touch-none z-[30] ${
               hud.isCrouching
-                ? 'bg-[#d4af37] text-[#050506] border-white'
-                : 'bg-[#0b0b0d]/80 text-white border-white/60'
+                ? 'bg-[#f59e0b] text-[#070916] border-white'
+                : 'bg-[#0b1024]/85 text-white border-[#3b82f6]/55'
             }`}
             aria-label="Crouch"
           >
-            <CrouchPersonIcon className="w-6 h-6" />
+            <CrouchPersonIcon className="w-5.5 h-5.5" />
           </button>
 
           {/* Reload */}
@@ -917,10 +982,10 @@ export function MatchHud({
               e.preventDefault();
               onInput({ reloadQueued: true });
             }}
-            className="w-11 h-11 rounded-full bg-[#0b0b0d]/80 border border-[#d4af37]/75 flex items-center justify-center cursor-pointer touch-none z-[30]"
+            className="w-10 h-10 rounded-full bg-[#0b1024]/85 border border-[#f59e0b]/70 flex items-center justify-center cursor-pointer touch-none z-[30]"
             aria-label="Reload"
           >
-            <RefreshCw className={`w-4.5 h-4.5 text-[#f2cf66] ${hud.isReloading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 text-[#fbbf24] ${hud.isReloading ? 'animate-spin' : ''}`} />
           </button>
 
           {/* Gloo Wall (Preview Toggle / Confirm + Max-4 Active Indicator) */}
@@ -932,16 +997,16 @@ export function MatchHud({
               e.preventDefault();
               onInput({ glooQueued: true });
             }}
-            className={`w-13 h-13 sm:w-14 sm:h-14 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 ${
+            className={`w-12 h-12 sm:w-13 sm:h-13 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 ${
               hud.isGlooPreviewing
-                ? 'bg-[#d4af37] text-[#050506] border-white'
-                : 'bg-[#0b0b0d]/85 border-white/75 text-white'
+                ? 'bg-[#f59e0b] text-[#070916] border-white'
+                : 'bg-[#0b1024]/88 border-[#8b5cf6]/70 text-white'
             }`}
             aria-label="Gloo Wall"
           >
             <Shield
               className={`w-4 h-4 shrink-0 ${
-                hud.isGlooPreviewing ? 'text-[#050506]' : 'text-[#f2cf66]'
+                hud.isGlooPreviewing ? 'text-[#070916]' : 'text-[#c084fc]'
               }`}
             />
             <span className="text-[10px] font-mono font-extrabold leading-none">
@@ -949,7 +1014,7 @@ export function MatchHud({
             </span>
             <span
               className={`text-[8px] font-mono font-bold leading-none ${
-                hud.isGlooPreviewing ? 'text-[#050506]/85' : 'text-[#d4af37]'
+                hud.isGlooPreviewing ? 'text-[#070916]/85' : 'text-[#fbbf24]'
               }`}
             >
               {hud.activeGlooCount}/4
@@ -960,9 +1025,9 @@ export function MatchHud({
           {hud.isGlooPreviewing && (
             <div
               dir={isAr ? 'rtl' : 'ltr'}
-              className="fixed left-1/2 top-[4.65rem] -translate-x-1/2 rg-panel px-3.5 py-1.5 flex items-center gap-2.5 z-[35] pointer-events-auto border border-[#d4af37]"
+              className="fixed left-1/2 top-[4.5rem] -translate-x-1/2 rg-panel px-3 py-1 flex items-center gap-2 z-[35] pointer-events-auto border border-[#f59e0b] rounded-lg"
             >
-              <Shield className="w-4 h-4 text-[#f2cf66] shrink-0" />
+              <Shield className="w-3.5 h-3.5 text-[#fbbf24] shrink-0" />
               <span className="text-[11px] font-extrabold text-white whitespace-nowrap">
                 {isAr
                   ? `معاينة الجدار (${hud.activeGlooCount}/4)`
@@ -974,9 +1039,9 @@ export function MatchHud({
                   e.stopPropagation();
                   onInput({ glooQueued: true });
                 }}
-                className="rg-btn-gold h-7 px-3 rounded text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+                className="rg-btn-gold h-6 px-2.5 rounded text-[10px] font-extrabold cursor-pointer whitespace-nowrap"
               >
-                {isAr ? 'تأكيد الوضع' : 'PLACE'}
+                {isAr ? 'تأكيد' : 'PLACE'}
               </button>
               <button
                 type="button"
@@ -984,27 +1049,11 @@ export function MatchHud({
                   e.stopPropagation();
                   onInput({ glooCancelQueued: true });
                 }}
-                className="rg-btn-dark h-7 px-2.5 rounded text-[11px] font-bold text-white cursor-pointer whitespace-nowrap"
+                className="rg-btn-dark h-6 px-2 rounded text-[10px] font-bold text-white cursor-pointer whitespace-nowrap"
               >
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
             </div>
-          )}
-
-          {/* Loot Crate Pickup */}
-          {hud.nearLootLabel && (
-            <button
-              type="button"
-              style={placeStyle('loot')}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onInput({ lootQueued: true });
-              }}
-              className="rg-btn-gold px-3.5 h-10 rounded-lg flex items-center gap-1.5 text-xs font-extrabold cursor-pointer z-[30] whitespace-nowrap"
-            >
-              <PackageOpen className="w-4 h-4" />
-              <span>{hud.nearLootLabel}</span>
-            </button>
           )}
         </div>
       )}

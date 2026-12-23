@@ -596,7 +596,7 @@ export function SettingsModal({
           {category === 'in_match' && subTab === 'sensitivity' && (
             <div className="flex flex-col sm:flex-row items-start gap-3">
               {/* Left Tactical Range Preview */}
-              <div className="hidden sm:flex sm:w-[38%] max-w-[360px] flex-col shrink-0">
+              <div className="hidden sm:flex sm:w-[33%] md:w-[38%] max-w-[360px] flex-col shrink-0">
                 <SensitivityRangePreview
                   activeKey={activeSensKey}
                   caption={activeSensRow.caption}
@@ -636,22 +636,22 @@ export function SettingsModal({
                       <div
                         key={row.key}
                         onClick={() => setActiveSensKey(row.key)}
-                        className={`h-[30px] lg:h-[44px] px-2.5 flex items-center gap-2 sm:gap-3 cursor-pointer transition-colors ${
+                        className={`h-[30px] lg:h-[44px] px-2 flex items-center gap-1.5 md:gap-2.5 cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#1a1810] border border-[#f2cf66]'
                             : 'bg-[#121217] border border-white/15 hover:border-white/35'
                         }`}
                       >
-                        <span className="w-[100px] sm:w-[132px] text-[10px] sm:text-[11px] font-extrabold text-white truncate shrink-0">
+                        <span className="w-[88px] md:w-[126px] text-[10px] sm:text-[11px] font-extrabold text-white truncate shrink-0">
                           {row.label}
                         </span>
 
-                        <span className="w-7 text-end text-[11px] sm:text-xs font-mono font-black tabular-nums text-white shrink-0">
+                        <span className="w-8 text-center text-[11px] sm:text-xs font-mono font-black tabular-nums text-white shrink-0">
                           {value}
                         </span>
 
                         {/* Strict LTR control cluster so - [gold fill ====|----] + never invert in Arabic RTL */}
-                        <div className="flex-1 min-w-[90px] flex items-center gap-1.5 sm:gap-2" dir="ltr">
+                        <div className="flex-1 min-w-[78px] flex items-center gap-1 sm:gap-1.5" dir="ltr">
                           <button
                             type="button"
                             onClick={(e) => {

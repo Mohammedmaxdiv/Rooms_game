@@ -1,26 +1,39 @@
 import { useMemo, useState } from 'react';
 import {
+  Backpack,
   Check,
   Coins,
   Crosshair,
   Diamond,
+  Lock,
   RotateCw,
   Shield,
   Shirt,
+  Smile,
   Sparkles,
+  Swords,
   Users,
+  Wind,
   X,
 } from 'lucide-react';
 import {
+  BACKPACK_CATALOG,
   CHARACTERS,
+  EMOTE_CATALOG,
   HAIRSTYLE_CATALOG,
+  MELEE_CATALOG,
   OUTFIT_CATALOG,
+  SELECTABLE_WEAPON_MAP,
+  SURFBOARD_CATALOG,
 } from '../data/characters';
 import { calculateLevelFromXp } from '../data/progression';
 import {
   GlooWallSkinId,
+  ItemRarity,
   Language,
   PlayerProfile,
+  VaultCategory,
+  VaultItemDef,
   WeaponSlotId,
 } from '../types/lobby';
 import { WeaponGlyph } from '../ui/WeaponGlyph';
@@ -38,13 +51,26 @@ interface StoreModalProps {
   lang: Language;
   onSelectCharacter: (id: PlayerProfile['selectedCharacterId']) => void;
   onEquipWeapon: (weaponId: WeaponSlotId) => void;
+  onPurchaseWeapon?: (weaponId: WeaponSlotId) => { ok: boolean; error?: string };
   onEquipOutfit: (outfitId: string, tintHex: string) => void;
   onEquipHairstyle: (hairId: string, colorHex: string, visorHex: string) => void;
   onEquipGlooSkin: (skinId: GlooWallSkinId) => void;
+  onPurchaseVaultItem?: (itemId: string) => { ok: boolean; error?: string };
+  onEquipVaultItem?: (category: VaultCategory, itemId: string) => void;
   onClose: () => void;
 }
 
-type StoreCategory = 'weapons' | 'outfits' | 'hair' | 'gloo' | 'characters';
+type StoreCategory =
+  | 'weapons'
+  | 'outfits'
+  | 'hair'
+  | 'backpacks'
+  | 'melee'
+  | 'surfboards'
+  | 'emotes'
+  | 'gloo'
+  | 'characters';
+
 type WeaponFilter = 'all' | WeaponCategory;
 
 const WEAPON_ID_TO_SLOT: Record<WeaponDef['id'], WeaponSlotId> = {
@@ -52,6 +78,7 @@ const WEAPON_ID_TO_SLOT: Record<WeaponDef['id'], WeaponSlotId> = {
   ar_heavy: 'ar_heavy',
   m4a1: 'm4a1',
   scarl: 'scarl',
+  m249: 'm249',
   tactical_smg: 'smg',
   mp5a5: 'mp5a5',
   shotgun: 'shotgun',
@@ -62,19 +89,32 @@ const WEAPON_ID_TO_SLOT: Record<WeaponDef['id'], WeaponSlotId> = {
   m1911: 'm1911',
 };
 
-/**
- * Landscape Store / Vault armory screen modeled strictly on the attached Vault reference:
- * Top player & currency bar, vertical category rail with Gold active bar,
- * filterable 3-column item grid, and right live interactive 3D showcase stage.
- */
+const RARITY_COLOR: Record<ItemRarity, string> = {
+  common: '#64748b',
+  rare: '#3b82f6',
+  epic: '#a855f7',
+  legendary: '#f59e0b',
+};
+
+function renderVaultIcon(cat: VaultCategory, accentHex: string) {
+  const cls = 'w-7 h-7 sm:w-9 sm:h-9';
+  if (cat === 'backpacks') return <Backpack className={cls} style={{ color: accentHex }} />;
+  if (cat === 'melee') return <Swords className={cls} style={{ color: accentHex }} />;
+  if (cat === 'surfboards') return <Wind className={cls} style={{ color: accentHex }} />;
+  return <Smile className={cls} style={{ color: accentHex }} />;
+}
+
 export function StoreModal({
   profile,
   lang,
   onSelectCharacter,
   onEquipWeapon,
+  onPurchaseWeapon,
   onEquipOutfit,
   onEquipHairstyle,
   onEquipGlooSkin,
+  onPurchaseVaultItem,
+  onEquipVaultItem,
   onClose,
 }: StoreModalProps) {
   const isAr = lang === 'ar';
@@ -97,6 +137,7 @@ export function StoreModal({
   );
   const [selectedGlooId, setSelectedGlooId] = useState<GlooWallSkinId>(equippedGloo);
   const [selectedCharId, setSelectedCharId] = useState(profile.selectedCharacterId);
+  const [selectedVaultId, setSelectedVaultId] = useState<string>(BACKPACK_CATALOG[0].id);
 
   const filteredWeapons = useMemo(
     () =>
@@ -106,8 +147,24 @@ export function StoreModal({
     [weaponFilter],
   );
 
+  const activeVaultCatalog: VaultItemDef[] = useMemo(() => {
+    if (category === 'backpacks') return BACKPACK_CATALOG;
+    if (category === 'melee') return MELEE_CATALOG;
+    if (category === 'surfboards') return SURFBOARD_CATALOG;
+    if (category === 'emotes') return EMOTE_CATALOG;
+    return [];
+  }, [category]);
+
   const selectedWeapon =
     WEAPON_CATALOG.find((w) => w.id === selectedWeaponId) ?? WEAPON_CATALOG[0];
+  const selectedWeaponSlot = WEAPON_ID_TO_SLOT[selectedWeapon.id];
+  const selectedWeaponMeta = SELECTABLE_WEAPON_MAP[selectedWeaponSlot];
+  const ownedWeapons = profile.ownedWeapons ?? [];
+  const isWeaponOwned =
+    !selectedWeaponMeta?.priceCoins && !selectedWeaponMeta?.priceGems
+      ? true
+      : ownedWeapons.includes(selectedWeaponSlot);
+
   const selectedOutfit =
     OUTFIT_CATALOG.find((o) => o.id === selectedOutfitId) ?? OUTFIT_CATALOG[0];
   const selectedHair =
@@ -116,63 +173,152 @@ export function StoreModal({
     GLOO_WALL_SKINS.find((g) => g.id === selectedGlooId) ?? GLOO_WALL_SKINS[0];
   const selectedChar =
     CHARACTERS.find((c) => c.id === selectedCharId) ?? CHARACTERS[0];
+  const selectedVaultItem =
+    activeVaultCatalog.find((v) => v.id === selectedVaultId) ?? activeVaultCatalog[0];
+
+  const isVaultCategory =
+    category === 'backpacks' ||
+    category === 'melee' ||
+    category === 'surfboards' ||
+    category === 'emotes';
+
+  const getVaultOwnership = (item: VaultItemDef): { owned: boolean; equipped: boolean } => {
+    if (item.category === 'backpacks') {
+      return {
+        owned: item.isStarter || (profile.ownedBackpacks ?? []).includes(item.id as PlayerProfile['equippedBackpackId'] & string),
+        equipped: profile.equippedBackpackId === item.id,
+      };
+    }
+    if (item.category === 'melee') {
+      return {
+        owned: item.isStarter || (profile.ownedMelee ?? []).includes(item.id as PlayerProfile['equippedMeleeId'] & string),
+        equipped: profile.equippedMeleeId === item.id,
+      };
+    }
+    if (item.category === 'surfboards') {
+      return {
+        owned: item.isStarter || (profile.ownedSurfboards ?? []).includes(item.id as PlayerProfile['equippedSurfboardId'] & string),
+        equipped: profile.equippedSurfboardId === item.id,
+      };
+    }
+    return {
+      owned: item.isStarter || (profile.ownedEmotes ?? []).includes(item.id as PlayerProfile['equippedEmoteId'] & string),
+      equipped: profile.equippedEmoteId === item.id,
+    };
+  };
 
   const categories: { id: StoreCategory; label: string; count: number; icon: React.ReactNode }[] = [
     {
       id: 'weapons',
       label: isAr ? 'الأسلحة' : 'WEAPONS',
       count: WEAPON_CATALOG.length,
-      icon: <Crosshair className="w-4 h-4 shrink-0" />,
+      icon: <Crosshair className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'outfits',
       label: isAr ? 'الملابس' : 'FASHION',
       count: OUTFIT_CATALOG.length,
-      icon: <Shirt className="w-4 h-4 shrink-0" />,
+      icon: <Shirt className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'hair',
       label: isAr ? 'الشعر' : 'HAIR',
       count: HAIRSTYLE_CATALOG.length,
-      icon: <Sparkles className="w-4 h-4 shrink-0" />,
+      icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'backpacks',
+      label: isAr ? 'الحقائب' : 'BACKPACK',
+      count: BACKPACK_CATALOG.length,
+      icon: <Backpack className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'melee',
+      label: isAr ? 'أسلحة قريبة' : 'MELEE',
+      count: MELEE_CATALOG.length,
+      icon: <Swords className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'surfboards',
+      label: isAr ? 'ألواح هبوط' : 'SURFBOARD',
+      count: SURFBOARD_CATALOG.length,
+      icon: <Wind className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
+      id: 'emotes',
+      label: isAr ? 'الحركات' : 'EMOTES',
+      count: EMOTE_CATALOG.length,
+      icon: <Smile className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'gloo',
       label: isAr ? 'جدار Gloo' : 'GLOO WALL',
       count: GLOO_WALL_SKINS.length,
-      icon: <Shield className="w-4 h-4 shrink-0" />,
+      icon: <Shield className="w-3.5 h-3.5 shrink-0" />,
     },
     {
       id: 'characters',
       label: isAr ? 'الشخصيات' : 'HEROES',
       count: CHARACTERS.length,
-      icon: <Users className="w-4 h-4 shrink-0" />,
+      icon: <Users className="w-3.5 h-3.5 shrink-0" />,
     },
   ];
 
   const activeCategoryMeta = categories.find((c) => c.id === category)!;
 
-  // Resolve right showcase action & metadata
+  const vaultStatus =
+    isVaultCategory && selectedVaultItem ? getVaultOwnership(selectedVaultItem) : null;
+
   const isSelectedEquipped =
     category === 'weapons'
-      ? equippedWeaponSlot === WEAPON_ID_TO_SLOT[selectedWeapon.id]
+      ? isWeaponOwned && equippedWeaponSlot === selectedWeaponSlot
       : category === 'outfits'
         ? activeCustom.outfitId === selectedOutfit.id
         : category === 'hair'
           ? activeCustom.hairStyleId === selectedHair.id
           : category === 'gloo'
             ? equippedGloo === selectedGloo.id
-            : profile.selectedCharacterId === selectedChar.id;
+            : isVaultCategory && vaultStatus
+              ? vaultStatus.equipped
+              : profile.selectedCharacterId === selectedChar.id;
 
-  const handleEquipSelected = () => {
+  const needsPurchase =
+    (category === 'weapons' && !isWeaponOwned) ||
+    (isVaultCategory && Boolean(vaultStatus && !vaultStatus.owned));
+
+  const purchasePriceCoins =
+    category === 'weapons'
+      ? selectedWeaponMeta?.priceCoins ?? 0
+      : isVaultCategory && selectedVaultItem
+        ? selectedVaultItem.priceCoins
+        : 0;
+
+  const purchasePriceGems =
+    category === 'weapons'
+      ? selectedWeaponMeta?.priceGems ?? 0
+      : isVaultCategory && selectedVaultItem
+        ? selectedVaultItem.priceGems
+        : 0;
+
+  const handleActionSelected = () => {
     if (category === 'weapons') {
-      onEquipWeapon(WEAPON_ID_TO_SLOT[selectedWeapon.id]);
+      if (!isWeaponOwned) {
+        onPurchaseWeapon?.(selectedWeaponSlot);
+        return;
+      }
+      onEquipWeapon(selectedWeaponSlot);
     } else if (category === 'outfits') {
       onEquipOutfit(selectedOutfit.id, selectedOutfit.tintHex);
     } else if (category === 'hair') {
       onEquipHairstyle(selectedHair.id, selectedHair.colorHex, selectedHair.visorHex);
     } else if (category === 'gloo') {
       onEquipGlooSkin(selectedGloo.id);
+    } else if (isVaultCategory && selectedVaultItem) {
+      if (vaultStatus && !vaultStatus.owned) {
+        onPurchaseVaultItem?.(selectedVaultItem.id);
+      } else {
+        onEquipVaultItem?.(selectedVaultItem.category, selectedVaultItem.id);
+      }
     } else {
       onSelectCharacter(selectedChar.id);
     }
@@ -187,84 +333,95 @@ export function StoreModal({
           ? isAr ? selectedHair.nameAr : selectedHair.nameEn
           : category === 'gloo'
             ? isAr ? selectedGloo.nameAr : selectedGloo.nameEn
-            : isAr ? selectedChar.nameAr : selectedChar.nameEn;
+            : isVaultCategory && selectedVaultItem
+              ? isAr ? selectedVaultItem.nameAr : selectedVaultItem.nameEn
+              : isAr ? selectedChar.nameAr : selectedChar.nameEn;
 
   const showcaseSubtitle =
     category === 'weapons'
-      ? selectedWeapon.category.toUpperCase()
+      ? `${selectedWeapon.category.toUpperCase()}${selectedWeaponMeta?.rarity ? ` · ${selectedWeaponMeta.rarity.toUpperCase()}` : ''}`
       : category === 'outfits'
         ? selectedOutfit.category.toUpperCase()
         : category === 'hair'
           ? isAr ? 'مظهر الشعر' : 'HAIR STYLE'
           : category === 'gloo'
             ? isAr ? 'درع تكتيكي منحني' : 'CURVED SHIELD'
-            : isAr ? selectedChar.roleAr : selectedChar.roleEn;
+            : isVaultCategory && selectedVaultItem
+              ? `${selectedVaultItem.rarity.toUpperCase()} · ${isAr ? selectedVaultItem.descAr : selectedVaultItem.descEn}`
+              : isAr ? selectedChar.roleAr : selectedChar.roleEn;
 
   return (
     <div
-      className="fixed inset-0 z-40 flex flex-col bg-[#050506] text-white select-none overflow-hidden"
+      className="fixed inset-0 z-40 flex flex-col bg-[#070916] text-white select-none overflow-hidden"
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      {/* Top Bar matching Vault reference */}
-      <header className="h-10 sm:h-11 px-3 sm:px-5 bg-[#09090d] border-b border-white/15 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 border border-[#f2cf66] bg-[#101014] overflow-hidden relative shrink-0">
+      {/* Top Bar */}
+      <header className="h-9 sm:h-10 px-3 sm:px-5 bg-[#0b1024] border-b border-[#3b82f6]/35 flex items-center justify-between gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="w-6 h-6 sm:w-7 sm:h-7 border border-[#fbbf24] bg-[#121938] overflow-hidden relative shrink-0 rounded-sm">
               <OperatorGlyph characterId={profile.avatarCharacterId} />
-              <span className="absolute bottom-0 right-0 bg-[#050506] px-0.5 text-[8px] font-mono font-black text-[#f2cf66] leading-none">
+              <span className="absolute bottom-0 right-0 bg-[#070916] px-0.5 text-[7px] font-mono font-black text-[#fbbf24] leading-none">
                 {levelInfo.level}
               </span>
             </div>
-            <span className="text-xs font-extrabold text-white truncate max-w-[110px] sm:max-w-[150px]">
+            <span className="text-xs font-extrabold text-white truncate max-w-[100px] sm:max-w-[140px]">
               {profile.playerName}
             </span>
           </div>
 
-          <div className="hidden sm:flex items-center gap-3 text-xs font-mono font-bold tabular-nums">
-            <span className="flex items-center gap-1 text-[#f2cf66]">
-              <Coins className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2.5 text-[11px] font-mono font-bold tabular-nums">
+            <span className="flex items-center gap-1 text-[#fbbf24]">
+              <Coins className="w-3 h-3" />
               {profile.coins}
             </span>
-            <span className="flex items-center gap-1 text-white">
-              <Diamond className="w-3.5 h-3.5 fill-white/85" />
+            <span className="flex items-center gap-1 text-[#60a5fa]">
+              <Diamond className="w-3 h-3 fill-[#3b82f6]/85" />
               {profile.gems}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="w-1.5 h-4 bg-[#f2cf66]" />
-            <h1 className="text-sm sm:text-base font-black tracking-widest uppercase text-white">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <span className="w-1.5 h-3.5 bg-[#fbbf24]" />
+            <h1 className="text-xs sm:text-sm font-black tracking-widest uppercase text-white">
               {isAr ? 'المتجر والمخزن' : 'STORE & VAULT'}
             </h1>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center text-white/85 hover:text-[#f2cf66] cursor-pointer"
+            className="w-7 h-7 flex items-center justify-center text-white/85 hover:text-[#fbbf24] cursor-pointer"
             aria-label="Close"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* Main 3-Zone Landscape Body: Category Rail | Filter + 3-Col Grid | 3D Stage */}
+      {/* Main 3-Zone Landscape Body */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Zone 1: Vertical Category Rail */}
-        <aside className="w-[116px] sm:w-[152px] bg-[#0a0a0d] border-e border-white/15 flex flex-col py-2 shrink-0 overflow-y-auto">
+        <aside className="w-[108px] sm:w-[138px] bg-[#0b1024] border-e border-[#3b82f6]/25 flex flex-col py-1.5 shrink-0 overflow-y-auto">
           {categories.map((item) => {
             const active = category === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setCategory(item.id)}
-                className={`h-10 px-2.5 sm:px-3.5 flex items-center justify-between gap-1.5 text-[11px] sm:text-xs font-black tracking-wide transition-colors cursor-pointer shrink-0 ${
+                data-testid={`store-cat-${item.id}`}
+                onClick={() => {
+                  setCategory(item.id);
+                  if (item.id === 'backpacks') setSelectedVaultId(BACKPACK_CATALOG[0].id);
+                  if (item.id === 'melee') setSelectedVaultId(MELEE_CATALOG[0].id);
+                  if (item.id === 'surfboards') setSelectedVaultId(SURFBOARD_CATALOG[0].id);
+                  if (item.id === 'emotes') setSelectedVaultId(EMOTE_CATALOG[0].id);
+                }}
+                className={`h-8 sm:h-9 px-2 sm:px-3 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] font-black tracking-wide transition-colors cursor-pointer shrink-0 ${
                   active
-                    ? 'bg-[#f2cf66] text-[#050506]'
-                    : 'text-white/85 hover:bg-white/10 hover:text-white'
+                    ? 'bg-[#fbbf24] text-[#070916]'
+                    : 'text-[#cbd5e1] hover:bg-[#121938] hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-1.5 min-w-0">
@@ -272,8 +429,8 @@ export function StoreModal({
                   <span className="truncate">{item.label}</span>
                 </span>
                 <span
-                  className={`font-mono text-[10px] tabular-nums ${
-                    active ? 'text-[#050506]/80' : 'text-[#9e9ea6]'
+                  className={`font-mono text-[9px] tabular-nums ${
+                    active ? 'text-[#070916]/80' : 'text-[#60a5fa]'
                   }`}
                 >
                   {item.count}
@@ -284,64 +441,70 @@ export function StoreModal({
         </aside>
 
         {/* Zone 2: Filter Dropdown + 3-Column Item Grid */}
-        <section className="w-[40%] sm:w-[37%] min-w-[230px] max-w-[440px] bg-[#0d0d12] border-e border-white/15 flex flex-col min-h-0 shrink-0">
-          {/* Sub-filter Header */}
-          <div className="h-9 px-2.5 border-b border-white/12 flex items-center justify-between gap-2 shrink-0">
+        <section className="w-[38%] sm:w-[37%] min-w-[215px] max-w-[420px] bg-[#090d1e] border-e border-[#3b82f6]/25 flex flex-col min-h-0 shrink-0">
+          <div className="h-8 px-2 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
             {category === 'weapons' ? (
               <select
                 value={weaponFilter}
                 onChange={(e) => setWeaponFilter(e.target.value as WeaponFilter)}
-                className="flex-1 h-7 bg-[#15151c] border border-white/20 px-2 text-[11px] font-bold text-white cursor-pointer"
+                className="flex-1 h-6 bg-[#121938] border border-[#3b82f6]/40 px-2 text-[10px] font-bold text-white cursor-pointer rounded"
                 aria-label="Filter weapons"
               >
-                <option value="all">{isAr ? 'الكل (12 سلاح)' : 'ALL WEAPONS (12)'}</option>
+                <option value="all">{isAr ? `الكل (${WEAPON_CATALOG.length} سلاح)` : `ALL WEAPONS (${WEAPON_CATALOG.length})`}</option>
                 <option value="ar">{isAr ? 'بنادق هجومية (AR)' : 'ASSAULT RIFLES (AR)'}</option>
+                <option value="lmg">{isAr ? 'رشاش ثقيل (LMG)' : 'HEAVY LMG'}</option>
                 <option value="smg">{isAr ? 'رشاشات خفيفة (SMG)' : 'SMG'}</option>
                 <option value="shotgun">{isAr ? 'شوتغن (SG)' : 'SHOTGUN (SG)'}</option>
                 <option value="sniper">{isAr ? 'قناصات (SNIPER)' : 'SNIPER'}</option>
                 <option value="pistol">{isAr ? 'مسدسات (PISTOL)' : 'PISTOL'}</option>
               </select>
             ) : (
-              <div className="text-[11px] font-black text-white/80 tracking-wide">
+              <div className="text-[10px] font-black text-[#93c5fd] tracking-wide">
                 {activeCategoryMeta.label} · {activeCategoryMeta.count}
               </div>
             )}
           </div>
 
-          {/* 3-Column Square Item Grid */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-2 grid grid-cols-3 gap-1.5 content-start">
+          <div className="flex-1 min-h-0 overflow-y-auto p-1.5 grid grid-cols-3 gap-1.5 content-start">
             {category === 'weapons' &&
               filteredWeapons.map((w) => {
+                const slot = WEAPON_ID_TO_SLOT[w.id];
+                const meta = SELECTABLE_WEAPON_MAP[slot];
                 const isSelected = w.id === selectedWeapon.id;
-                const isEq = equippedWeaponSlot === WEAPON_ID_TO_SLOT[w.id];
+                const isEq = equippedWeaponSlot === slot;
+                const isOwned =
+                  !meta?.priceCoins && !meta?.priceGems ? true : ownedWeapons.includes(slot);
+                const rarityHex = meta?.rarity ? RARITY_COLOR[meta.rarity] : '#3b82f6';
                 return (
                   <button
                     key={w.id}
                     type="button"
+                    data-testid={`store-weapon-${w.id}`}
                     onClick={() => setSelectedWeaponId(w.id)}
-                    className={`relative aspect-square p-1.5 flex flex-col items-center justify-between cursor-pointer transition-colors ${
+                    className={`relative aspect-square p-1 flex flex-col items-center justify-between cursor-pointer transition-colors rounded ${
                       isSelected
-                        ? 'bg-[#211d11] border-2 border-[#f2cf66]'
-                        : 'bg-[#14141a] border border-white/15 hover:border-white/45'
+                        ? 'bg-[#1b2450] border-2 border-[#fbbf24]'
+                        : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
                     }`}
                   >
-                    <div className="w-full flex items-center justify-between text-[9px] font-mono font-bold text-[#9e9ea6]">
+                    <div className="w-full flex items-center justify-between text-[8px] font-mono font-bold text-[#94a3b8]">
                       <span className="uppercase">{w.category}</span>
-                      {isEq && (
-                        <Check className="w-3 h-3 text-[#f2cf66] stroke-[3]" />
-                      )}
+                      {!isOwned ? (
+                        <Lock className="w-2.5 h-2.5 text-[#fbbf24]" />
+                      ) : isEq ? (
+                        <Check className="w-2.5 h-2.5 text-[#fbbf24] stroke-[3]" />
+                      ) : null}
                     </div>
                     <WeaponGlyph
                       weaponId={w.id}
-                      className={`w-full h-8 ${isSelected ? 'text-[#f2cf66]' : 'text-white'}`}
+                      className={`w-full h-7 ${isSelected ? 'text-[#fbbf24]' : 'text-white'}`}
                     />
-                    <span className="text-[9px] font-extrabold text-white truncate w-full text-center leading-tight">
+                    <span className="text-[8px] font-extrabold text-white truncate w-full text-center leading-tight">
                       {w.nameEn.split(' ')[0]}
                     </span>
                     <div
-                      className={`absolute inset-x-0 bottom-0 h-[2px] ${
-                        isSelected ? 'bg-[#f2cf66]' : 'bg-white/25'
-                      }`}
+                      className="absolute inset-x-0 bottom-0 h-[2px]"
+                      style={{ backgroundColor: isSelected ? '#fbbf24' : rarityHex }}
                     />
                   </button>
                 );
@@ -360,24 +523,24 @@ export function StoreModal({
                     key={item.id}
                     type="button"
                     onClick={() => setSelectedOutfitId(item.id)}
-                    className={`relative aspect-square p-1.5 flex flex-col items-center justify-between cursor-pointer ${
+                    className={`relative aspect-square p-1 flex flex-col items-center justify-between cursor-pointer rounded ${
                       isSelected
-                        ? 'bg-[#211d11] border-2 border-[#f2cf66]'
-                        : 'bg-[#14141a] border border-white/15 hover:border-white/45'
+                        ? 'bg-[#1b2450] border-2 border-[#fbbf24]'
+                        : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
                     }`}
                   >
                     <div
-                      className="w-full flex-1 flex items-center justify-center border border-white/15 relative"
+                      className="w-full flex-1 flex items-center justify-center border border-white/15 relative rounded-sm"
                       style={{ backgroundColor: item.tintHex }}
                     >
-                      <Shirt className="w-6 h-6" style={{ color: isLight ? '#050506' : '#ffffff' }} />
+                      <Shirt className="w-5 h-5" style={{ color: isLight ? '#050506' : '#ffffff' }} />
                       {isEq && (
-                        <span className="absolute top-0.5 end-0.5 w-4 h-4 bg-[#f2cf66] text-[#050506] flex items-center justify-center">
+                        <span className="absolute top-0.5 end-0.5 w-3.5 h-3.5 bg-[#fbbf24] text-[#070916] flex items-center justify-center">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
                         </span>
                       )}
                     </div>
-                    <span className="mt-1 text-[9px] font-bold text-white truncate w-full text-center">
+                    <span className="mt-0.5 text-[8px] font-bold text-white truncate w-full text-center">
                       {isAr ? item.nameAr : item.nameEn}
                     </span>
                   </button>
@@ -393,22 +556,59 @@ export function StoreModal({
                     key={hs.id}
                     type="button"
                     onClick={() => setSelectedHairId(hs.id)}
-                    className={`relative aspect-square p-1.5 flex flex-col items-center justify-between cursor-pointer ${
+                    className={`relative aspect-square p-1 flex flex-col items-center justify-between cursor-pointer rounded ${
                       isSelected
-                        ? 'bg-[#211d11] border-2 border-[#f2cf66]'
-                        : 'bg-[#14141a] border border-white/15 hover:border-white/45'
+                        ? 'bg-[#1b2450] border-2 border-[#fbbf24]'
+                        : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
                     }`}
                   >
                     <div
-                      className="w-10 h-10 mt-1 rounded-full border-2 border-[#d4af37] flex items-center justify-center"
+                      className="w-9 h-9 mt-1 rounded-full border-2 border-[#fbbf24]"
                       style={{ backgroundColor: hs.colorHex }}
                     />
                     {isEq && (
-                      <Check className="absolute top-1 end-1 w-3.5 h-3.5 text-[#f2cf66] stroke-[3]" />
+                      <Check className="absolute top-1 end-1 w-3 h-3 text-[#fbbf24] stroke-[3]" />
                     )}
-                    <span className="text-[9px] font-bold text-white truncate w-full text-center">
+                    <span className="text-[8px] font-bold text-white truncate w-full text-center">
                       {isAr ? hs.nameAr : hs.nameEn}
                     </span>
+                  </button>
+                );
+              })}
+
+            {isVaultCategory &&
+              activeVaultCatalog.map((item) => {
+                const isSelected = selectedVaultItem?.id === item.id;
+                const status = getVaultOwnership(item);
+                const rarityHex = RARITY_COLOR[item.rarity];
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`store-vault-${item.id}`}
+                    onClick={() => setSelectedVaultId(item.id)}
+                    className={`relative aspect-square p-1 flex flex-col items-center justify-between cursor-pointer rounded ${
+                      isSelected
+                        ? 'bg-[#1b2450] border-2 border-[#fbbf24]'
+                        : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
+                    }`}
+                  >
+                    <div className="w-full flex items-center justify-between text-[7px] font-mono font-bold uppercase">
+                      <span style={{ color: rarityHex }}>{item.rarity}</span>
+                      {!status.owned ? (
+                        <Lock className="w-2.5 h-2.5 text-[#fbbf24]" />
+                      ) : status.equipped ? (
+                        <Check className="w-2.5 h-2.5 text-[#fbbf24] stroke-[3]" />
+                      ) : null}
+                    </div>
+                    {renderVaultIcon(item.category, item.accentHex)}
+                    <span className="text-[8px] font-bold text-white truncate w-full text-center">
+                      {isAr ? item.nameAr : item.nameEn}
+                    </span>
+                    <div
+                      className="absolute inset-x-0 bottom-0 h-[2px]"
+                      style={{ backgroundColor: rarityHex }}
+                    />
                   </button>
                 );
               })}
@@ -422,22 +622,22 @@ export function StoreModal({
                     key={skin.id}
                     type="button"
                     onClick={() => setSelectedGlooId(skin.id)}
-                    className={`relative aspect-square p-1.5 flex flex-col items-center justify-between cursor-pointer ${
+                    className={`relative aspect-square p-1 flex flex-col items-center justify-between cursor-pointer rounded ${
                       isSelected
-                        ? 'bg-[#211d11] border-2 border-[#f2cf66]'
-                        : 'bg-[#14141a] border border-white/15 hover:border-white/45'
+                        ? 'bg-[#1b2450] border-2 border-[#fbbf24]'
+                        : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
                     }`}
                   >
                     <div
-                      className="w-full flex-1 flex items-center justify-center border"
+                      className="w-full flex-1 flex items-center justify-center border rounded-sm"
                       style={{ backgroundColor: skin.primaryHex, borderColor: skin.trimHex }}
                     >
-                      <Shield className="w-6 h-6" style={{ color: skin.trimHex }} />
+                      <Shield className="w-5 h-5" style={{ color: skin.trimHex }} />
                     </div>
                     {isEq && (
-                      <Check className="absolute top-1 end-1 w-3.5 h-3.5 text-[#f2cf66] stroke-[3]" />
+                      <Check className="absolute top-1 end-1 w-3 h-3 text-[#fbbf24] stroke-[3]" />
                     )}
-                    <span className="mt-1 text-[9px] font-bold text-white truncate w-full text-center">
+                    <span className="mt-0.5 text-[8px] font-bold text-white truncate w-full text-center">
                       {isAr ? skin.nameAr : skin.nameEn}
                     </span>
                   </button>
@@ -453,21 +653,21 @@ export function StoreModal({
                     key={ch.id}
                     type="button"
                     onClick={() => setSelectedCharId(ch.id)}
-                    className={`relative aspect-square p-1 flex flex-col items-center justify-between cursor-pointer ${
+                    className={`relative aspect-square p-1 flex flex-col items-center justify-between cursor-pointer rounded ${
                       isSelected
-                        ? 'bg-[#211d11] border-2 border-[#f2cf66]'
-                        : 'bg-[#14141a] border border-white/15 hover:border-white/45'
+                        ? 'bg-[#1b2450] border-2 border-[#fbbf24]'
+                        : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
                     }`}
                   >
-                    <div className="w-full flex-1 overflow-hidden border border-white/10">
+                    <div className="w-full flex-1 overflow-hidden border border-white/10 rounded-sm">
                       <OperatorGlyph characterId={ch.id} />
                     </div>
                     {isEq && (
-                      <span className="absolute top-1 end-1 w-4 h-4 bg-[#f2cf66] text-[#050506] flex items-center justify-center">
+                      <span className="absolute top-1 end-1 w-3.5 h-3.5 bg-[#fbbf24] text-[#070916] flex items-center justify-center">
                         <Check className="w-2.5 h-2.5 stroke-[3]" />
                       </span>
                     )}
-                    <span className="mt-0.5 text-[9px] font-bold text-white truncate w-full text-center">
+                    <span className="mt-0.5 text-[8px] font-bold text-white truncate w-full text-center">
                       {isAr ? ch.nameAr : ch.nameEn}
                     </span>
                   </button>
@@ -481,16 +681,15 @@ export function StoreModal({
           className="flex-1 min-w-0 relative flex flex-col justify-between overflow-hidden"
           style={{
             background:
-              'radial-gradient(ellipse at 50% 42%, #242118 0%, #101015 55%, #050506 100%)',
+              'radial-gradient(ellipse at 50% 42%, #1d2654 0%, #0d132e 55%, #070916 100%)',
           }}
         >
-          {/* Live 3D / Visual Center Stage */}
           <div className="flex-1 min-h-0 relative">
             {category === 'weapons' && (
               <>
-                <WeaponPreview3D modelUrl={selectedWeapon.modelUrl} accentHex="#f2cf66" />
-                <div className="absolute top-2.5 end-2.5 flex items-center gap-1 text-[10px] font-bold text-[#9e9ea6] pointer-events-none">
-                  <RotateCw className="w-3 h-3 text-[#f2cf66]" />
+                <WeaponPreview3D modelUrl={selectedWeapon.modelUrl} accentHex="#fbbf24" />
+                <div className="absolute top-2 end-2 flex items-center gap-1 text-[9px] font-bold text-[#93c5fd] pointer-events-none">
+                  <RotateCw className="w-3 h-3 text-[#fbbf24]" />
                   <span>{isAr ? 'اسحب للتدوير 360°' : 'Drag to rotate 360°'}</span>
                 </div>
               </>
@@ -501,13 +700,13 @@ export function StoreModal({
             )}
 
             {category === 'outfits' && (
-              <div className="w-full h-full flex items-center justify-center p-4">
+              <div className="w-full h-full flex items-center justify-center p-3">
                 <div
-                  className="w-28 h-28 sm:w-36 sm:h-36 border-2 border-[#f2cf66] flex items-center justify-center shadow-2xl"
+                  className="w-24 h-24 sm:w-32 sm:h-32 border-2 border-[#fbbf24] flex items-center justify-center shadow-2xl rounded-xl"
                   style={{ backgroundColor: selectedOutfit.tintHex }}
                 >
                   <Shirt
-                    className="w-16 h-16"
+                    className="w-12 h-12"
                     style={{
                       color:
                         selectedOutfit.tintHex.toLowerCase() === '#ffffff' ||
@@ -522,45 +721,65 @@ export function StoreModal({
             )}
 
             {category === 'hair' && (
-              <div className="w-full h-full flex items-center justify-center p-4">
+              <div className="w-full h-full flex items-center justify-center p-3">
                 <div
-                  className="w-28 h-28 sm:w-36 sm:h-36 rounded-full border-4 border-[#f2cf66] flex items-center justify-center shadow-2xl"
+                  className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-[#fbbf24] flex items-center justify-center shadow-2xl"
                   style={{ backgroundColor: selectedHair.colorHex }}
                 >
-                  <Sparkles className="w-10 h-10 text-[#050506]/60" />
+                  <Sparkles className="w-9 h-9 text-[#070916]/60" />
+                </div>
+              </div>
+            )}
+
+            {isVaultCategory && selectedVaultItem && (
+              <div className="w-full h-full flex items-center justify-center p-3">
+                <div
+                  className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl border-2 bg-[#0b1024]/90 flex flex-col items-center justify-center gap-2 shadow-2xl"
+                  style={{ borderColor: RARITY_COLOR[selectedVaultItem.rarity] }}
+                >
+                  {renderVaultIcon(selectedVaultItem.category, selectedVaultItem.accentHex)}
+                  <span
+                    className="text-[10px] font-mono font-black uppercase px-2 py-0.5 rounded bg-[#070916]"
+                    style={{ color: RARITY_COLOR[selectedVaultItem.rarity] }}
+                  >
+                    {selectedVaultItem.rarity}
+                  </span>
                 </div>
               </div>
             )}
 
             {category === 'characters' && (
-              <div className="w-full h-full flex items-center justify-center p-4">
-                <div className="w-32 h-32 sm:w-44 sm:h-44 border-2 border-[#f2cf66] bg-[#0a0a0d] overflow-hidden shadow-2xl">
+              <div className="w-full h-full flex items-center justify-center p-3">
+                <div className="w-28 h-28 sm:w-36 sm:h-36 border-2 border-[#fbbf24] bg-[#0b1024] overflow-hidden shadow-2xl rounded-xl">
                   <OperatorGlyph characterId={selectedChar.id} />
                 </div>
               </div>
             )}
           </div>
 
-          {/* Bottom Title Strip + Real Weapon Stats + Equip CTA */}
-          <div className="px-3 sm:px-5 pb-3 pt-2 bg-[#07070a]/90 border-t border-white/15 shrink-0 space-y-2">
+          {/* Bottom Title Strip + Real Stats + Buy/Equip CTA */}
+          <div className="px-3 sm:px-4 pb-2.5 pt-2 bg-[#070916]/92 border-t border-[#3b82f6]/25 shrink-0 space-y-1.5">
             <div className="flex items-end justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[10px] font-bold text-[#f2cf66] tracking-wider uppercase">
+                <div className="text-[9px] font-bold text-[#60a5fa] tracking-wider uppercase truncate">
                   {showcaseSubtitle}
                 </div>
-                <h2 className="text-sm sm:text-lg font-black text-white truncate leading-tight">
+                <h2 className="text-xs sm:text-base font-black text-white truncate leading-tight">
                   {showcaseTitle}
                 </h2>
               </div>
 
               <button
                 type="button"
-                onClick={handleEquipSelected}
+                data-testid="store-action-cta"
+                onClick={handleActionSelected}
                 disabled={isSelectedEquipped}
-                className={`h-9 px-5 text-xs font-black tracking-wider uppercase flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                className={`h-8 px-4 text-[11px] font-black tracking-wider uppercase flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors rounded-lg ${
                   isSelectedEquipped
-                    ? 'bg-[#1c1c22] border border-[#f2cf66]/60 text-[#f2cf66] cursor-default'
-                    : 'bg-[#f2cf66] hover:bg-[#ffe07a] text-[#050506]'
+                    ? 'bg-[#121938] border border-[#fbbf24]/55 text-[#fbbf24] cursor-default'
+                    : needsPurchase
+                      ? 'rg-btn-blue'
+                      : 'rg-btn-gold'
                 }`}
               >
                 {isSelectedEquipped ? (
@@ -568,29 +787,37 @@ export function StoreModal({
                     <Check className="w-3.5 h-3.5 stroke-[3]" />
                     <span>{isAr ? 'مُجهّز' : 'EQUIPPED'}</span>
                   </>
+                ) : needsPurchase ? (
+                  <>
+                    <Lock className="w-3 h-3" />
+                    <span>
+                      {isAr ? 'شراء' : 'BUY'}{' '}
+                      {purchasePriceCoins > 0 ? `${purchasePriceCoins}G` : ''}
+                      {purchasePriceGems > 0 ? ` + ${purchasePriceGems}💎` : ''}
+                    </span>
+                  </>
                 ) : (
                   <span>{isAr ? 'تجهيز الآن' : 'EQUIP'}</span>
                 )}
               </button>
             </div>
 
-            {/* Real Weapon Performance Stats Strip */}
             {category === 'weapons' && (
-              <div className="grid grid-cols-4 gap-2 text-[10px] font-mono tabular-nums pt-1 border-t border-white/10">
+              <div className="grid grid-cols-4 gap-2 text-[9px] font-mono tabular-nums pt-1 border-t border-white/10">
                 <div>
-                  <div className="text-[#9e9ea6]">{isAr ? 'الضرر' : 'DMG'}</div>
+                  <div className="text-[#94a3b8]">{isAr ? 'الضرر' : 'DMG'}</div>
                   <div className="text-white font-bold">{selectedWeapon.damage}</div>
                 </div>
                 <div>
-                  <div className="text-[#9e9ea6]">{isAr ? 'الرأس' : 'HEAD'}</div>
-                  <div className="text-[#f2cf66] font-bold">{selectedWeapon.headshotDamage}</div>
+                  <div className="text-[#94a3b8]">{isAr ? 'الرأس' : 'HEAD'}</div>
+                  <div className="text-[#fbbf24] font-bold">{selectedWeapon.headshotDamage}</div>
                 </div>
                 <div>
-                  <div className="text-[#9e9ea6]">{isAr ? 'المخزن' : 'MAG'}</div>
+                  <div className="text-[#94a3b8]">{isAr ? 'المخزن' : 'MAG'}</div>
                   <div className="text-white font-bold">{selectedWeapon.magSize}</div>
                 </div>
                 <div>
-                  <div className="text-[#9e9ea6]">{isAr ? 'المدى' : 'RNG'}</div>
+                  <div className="text-[#94a3b8]">{isAr ? 'المدى' : 'RNG'}</div>
                   <div className="text-white font-bold">{selectedWeapon.range}m</div>
                 </div>
               </div>

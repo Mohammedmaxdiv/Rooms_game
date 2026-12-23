@@ -12,6 +12,7 @@ interface LobbyViewportProps {
   cameraPreset: CameraPreset;
   zoom: number;
   customizeOffset?: boolean;
+  paused?: boolean;
   resetSignal: number;
   loadingLabel: string;
   modelErrorTitle: string;
@@ -29,6 +30,7 @@ export function LobbyViewport({
   cameraPreset,
   zoom,
   customizeOffset = false,
+  paused = false,
   resetSignal,
   loadingLabel,
   modelErrorTitle,
@@ -59,6 +61,7 @@ export function LobbyViewport({
       controller.setCameraPreset(cameraPreset);
       controller.setZoom(zoom);
       controller.setCustomizeOffset(customizeOffset);
+      controller.setPaused(paused);
     } catch {
       setContextLost(true);
       return;
@@ -115,6 +118,10 @@ export function LobbyViewport({
   useEffect(() => {
     controllerRef.current?.setCustomizeOffset(customizeOffset);
   }, [customizeOffset]);
+
+  useEffect(() => {
+    controllerRef.current?.setPaused(paused);
+  }, [paused]);
 
   useEffect(() => {
     if (resetSignal > 0) controllerRef.current?.resetView();
@@ -180,7 +187,7 @@ export function LobbyViewport({
       )}
 
       {contextLost && (
-        <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none bg-[#050506]">
+        <div className="absolute inset-0 flex items-center justify-center p-6 pointer-events-none bg-[#070916]">
           <div className="rg-panel max-w-sm rounded-2xl p-5 text-center">
             <p className="text-base font-bold text-[#d4af37]">{fallbackTitle}</p>
             <p className="mt-1.5 text-xs text-[#d4d4d4] leading-relaxed">{fallbackDesc}</p>

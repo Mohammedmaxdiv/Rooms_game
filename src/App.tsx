@@ -567,10 +567,10 @@ export default function App() {
 
   return (
     <div
-      className="relative w-screen h-[100dvh] overflow-hidden bg-[#050506] text-white select-none"
+      className="relative w-screen h-[100dvh] overflow-hidden bg-[#070916] text-white select-none"
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      {/* 3D Lobby Showroom (unmounted during active 3D match to protect mobile GPU memory) */}
+      {/* 3D Lobby Showroom (paused when covered by secondary menus, unmounted during 3D match) */}
       {screen !== 'match' && (
         <LobbyViewport
           character={activeCharacter}
@@ -580,6 +580,7 @@ export default function App() {
           autoRotate={settings.autoRotateCharacter && screen === 'main'}
           cameraPreset={screen === 'customize' ? cameraPreset : 'lobby'}
           customizeOffset={screen === 'customize'}
+          paused={screen !== 'main' && screen !== 'customize'}
           zoom={screen === 'customize' ? cameraZoom : 1}
           resetSignal={resetSignal}
           loadingLabel={isAr ? 'جاري تحميل الشخصية...' : 'Loading character...'}
@@ -596,7 +597,7 @@ export default function App() {
           className="pointer-events-none fixed inset-x-0 bottom-0 h-44 z-[5]"
           style={{
             background:
-              'linear-gradient(to top, rgba(5,5,6,0.92) 0%, rgba(5,5,6,0.35) 55%, rgba(5,5,6,0) 100%)',
+              'linear-gradient(to top, rgba(7,9,22,0.92) 0%, rgba(7,9,22,0.35) 55%, rgba(7,9,22,0) 100%)',
           }}
         />
       )}
@@ -623,7 +624,7 @@ export default function App() {
 
       {/* Active 3D Match Viewport */}
       {screen === 'match' && (
-        <div className="fixed inset-0 z-30 bg-[#050506]">
+        <div className="fixed inset-0 z-30 bg-[#070916]">
           <div ref={matchMountRef} className="w-full h-full" />
 
           {matchHud && (
@@ -747,6 +748,15 @@ export default function App() {
           onChangeName={(name) => store.setPlayerName(name)}
           onChangeAvatar={(id) => store.setAvatarCharacter(id)}
           onUpdateCustomization={(id, patch) => store.updateCharacterCustomization(id, patch)}
+          onEquipVaultItem={(category, itemId) => {
+            store.equipVaultItem(category, itemId);
+            showToast('info', isAr ? 'تم تجهيز العنصر' : 'Item equipped');
+          }}
+          onPurchaseVaultItem={(itemId) => {
+            const res = store.purchaseVaultItem(itemId);
+            showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم الشراء والتجهيز' : 'Purchased & equipped') : (isAr ? 'الرصيد غير كافٍ' : res.error || 'Insufficient balance'));
+            return res;
+          }}
           onResetCustomization={(id) => store.resetCharacterCustomization(id)}
         />
       )}
@@ -850,9 +860,23 @@ export default function App() {
               equipRifle: weaponId !== 'none',
             })
           }
+          onPurchaseWeapon={(weaponId) => {
+            const res = store.purchaseWeapon(weaponId);
+            showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم فتح السلاح وتوفيره بالمخزن' : 'Weapon unlocked') : (isAr ? 'الرصيد غير كافٍ' : res.error || 'Insufficient balance'));
+            return res;
+          }}
           onEquipGlooSkin={(glooSkinId: GlooWallSkinId) =>
             store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId })
           }
+          onEquipVaultItem={(category, itemId) => {
+            store.equipVaultItem(category, itemId);
+            showToast('info', isAr ? 'تم التجهيز' : 'Equipped');
+          }}
+          onPurchaseVaultItem={(itemId) => {
+            const res = store.purchaseVaultItem(itemId);
+            showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم الشراء والتجهيز' : 'Purchased & equipped') : (isAr ? 'الرصيد غير كافٍ' : res.error || 'Insufficient balance'));
+            return res;
+          }}
           onClose={() => setScreen('main')}
         />
       )}
@@ -930,6 +954,17 @@ export default function App() {
             });
             showToast('info', isAr ? 'تم تجهيز السلاح بنجاح' : 'Weapon equipped');
           }}
+          onPurchaseWeapon={(weaponId) => {
+            const res = store.purchaseWeapon(weaponId);
+            if (res.ok) {
+              store.updateCharacterCustomization(profile.selectedCharacterId, {
+                weaponId,
+                equipRifle: true,
+              });
+            }
+            showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم شراء السلاح وتجهيزه' : 'Weapon purchased & equipped') : (isAr ? 'الرصيد غير كافٍ لشراء هذا السلاح' : res.error || 'Insufficient balance'));
+            return res;
+          }}
           onEquipOutfit={(outfitId, tintHex) => {
             store.updateCharacterCustomization(profile.selectedCharacterId, {
               outfitId,
@@ -949,14 +984,23 @@ export default function App() {
             store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId });
             showToast('info', isAr ? 'تم تجهيز درع Gloo' : 'Gloo Wall equipped');
           }}
+          onPurchaseVaultItem={(itemId) => {
+            const res = store.purchaseVaultItem(itemId);
+            showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم الشراء والتجهيز' : 'Purchased & equipped') : (isAr ? 'الرصيد غير كافٍ لشراء هذا العنصر' : res.error || 'Insufficient balance'));
+            return res;
+          }}
+          onEquipVaultItem={(category, itemId) => {
+            store.equipVaultItem(category, itemId);
+            showToast('info', isAr ? 'تم تجهيز العنصر بنجاح' : 'Item equipped');
+          }}
           onClose={() => setScreen('main')}
         />
       )}
 
-      {/* Toast Notification (Strict Black/Gold/White) */}
+      {/* Toast Notification */}
       {toast && (
         <div
-          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] rg-panel rounded-xl px-4 py-2 text-xs font-bold border-[#d4af37] text-[#f2cf66] max-w-[90vw] text-center"
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] rg-panel rounded-xl px-4 py-2 text-xs font-bold border-[#fbbf24] text-[#fbbf24] max-w-[90vw] text-center"
           dir={isAr ? 'rtl' : 'ltr'}
         >
           {toast.text}
@@ -966,7 +1010,7 @@ export default function App() {
       {/* Landscape-Only Enforcement Overlay on Portrait Mobile Phones */}
       {isPortraitMobile && (
         <div
-          className="fixed inset-0 z-[999] bg-[#050506] flex flex-col items-center justify-center p-6 text-center gap-5"
+          className="fixed inset-0 z-[999] bg-[#070916] flex flex-col items-center justify-center p-6 text-center gap-5"
           dir={isAr ? 'rtl' : 'ltr'}
         >
           <div className="w-20 h-20 border-2 border-[#f2cf66] bg-[#12100a] flex items-center justify-center">
