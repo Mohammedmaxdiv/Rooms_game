@@ -58,6 +58,7 @@ export interface DamageNumberSnapshot {
 
 export interface MatchHudSnapshot {
   hp: number;
+  pendingHeal: number;
   maxHp: number;
   armor: number;
   maxArmor: number;
@@ -188,6 +189,8 @@ interface ActorEntity {
   yaw: number;
   pitch: number;
   hp: number;
+  pendingHeal: number;
+  healTickTimer: number;
   maxHp: number;
   armor: number;
   maxArmor: number;
@@ -284,8 +287,8 @@ function buildCurvedGlooShape(
   const capR = thickness / 2;
   const a0 = -Math.PI / 2 - halfAngleRad;
   const a1 = -Math.PI / 2 + halfAngleRad;
-  const arcSteps = 24;
-  const capSteps = 10;
+  const arcSteps = 14;
+  const capSteps = 6;
 
   const shape = new THREE.Shape();
 
@@ -419,6 +422,9 @@ export class MatchEngine {
   private muzzleFlashLight: THREE.PointLight;
   private muzzleFlashTimer = 0;
   private recoilKick = 0;
+  private lastPreviewKey = '';
+  private lastCamTargetActor: ActorEntity | null = null;
+  private lastIsSpectating = false;
 
   // Accurate standing human capsule (~1.84m tall, radius 0.42m)
   private sharedHitGeo = new THREE.CapsuleGeometry(0.42, 1.08, 4, 8);
@@ -441,9 +447,9 @@ export class MatchEngine {
     this.renderer.toneMappingExposure = 1.15;
     this.renderer.shadowMap.enabled =
       !this.isSoftwareGl && cfg.settings.graphicsTier !== 'low' && cfg.settings.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.settings.graphicsTier === 'high' ? 2 : 1.5),
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.settings.graphicsTier === 'high' ? 1.5 : 1.0),
     );
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -459,33 +465,36 @@ export class MatchEngine {
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 220);
+    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 300);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envTarget = pmrem.fromScene(roomEnv, 0.04);
-    this.scene.environment = this.envTarget.texture;
-    roomEnv.dispose();
-    pmrem.dispose();
+    if (cfg.settings.graphicsTier !== 'low') {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const roomEnv = new RoomEnvironment();
+      this.envTarget = pmrem.fromScene(roomEnv, 0.04);
+      this.scene.environment = this.envTarget.texture;
+      roomEnv.dispose();
+      pmrem.dispose();
+    }
 
-    const hemi = new THREE.HemisphereLight('#ffffff', '#3a3a2f', 1.15);
-    const sun = new THREE.DirectionalLight('#fff5de', 2.25);
+    const hemi = new THREE.HemisphereLight('#ffffff', '#3a3a2f', 1.25);
+    const sun = new THREE.DirectionalLight('#fff5de', 2.2);
     sun.position.set(22, 36, 18);
-    sun.castShadow = true;
-    sun.shadow.mapSize.width = 1024;
-    sun.shadow.mapSize.height = 1024;
+    sun.castShadow = this.renderer.shadowMap.enabled;
+    const shadowSize = cfg.settings.graphicsTier === 'high' ? 1024 : 512;
+    sun.shadow.mapSize.width = shadowSize;
+    sun.shadow.mapSize.height = shadowSize;
     sun.shadow.camera.left = -35;
     sun.shadow.camera.right = 35;
     sun.shadow.camera.top = 35;
     sun.shadow.camera.bottom = -35;
-    sun.shadow.bias = -0.0006;
+    sun.shadow.bias = -0.0008;
     this.scene.add(hemi, sun);
 
     // Muzzle flash point light for crisp gunshot feedback
     this.muzzleFlashLight = new THREE.PointLight('#f2cf66', 0, 12, 2);
     this.scene.add(this.muzzleFlashLight);
 
-    // Shared sleek curved tactical Gloo Shield geometries (reused for solid walls + transparent preview)
+    // Shared sleek curved tactical Gloo Shield geometries (optimized low-vertex round bevels for silky FPS)
     const outerR = 2.72;
     const thickness = 0.34;
     const halfAngle = 0.64;
@@ -495,13 +504,13 @@ export class MatchEngine {
     this.sharedGlooBodyGeo = new THREE.ExtrudeGeometry(buildCurvedGlooShape(outerR, thickness, halfAngle), {
       depth: coreHeight,
       bevelEnabled: true,
-      bevelThickness: 0.16,
-      bevelSize: 0.1,
-      bevelSegments: 6,
-      curveSegments: 28,
+      bevelThickness: 0.14,
+      bevelSize: 0.09,
+      bevelSegments: 3,
+      curveSegments: 12,
     });
     this.sharedGlooBodyGeo.rotateX(-Math.PI / 2);
-    this.sharedGlooBodyGeo.translate(0, 0.16, -midR + 0.08);
+    this.sharedGlooBodyGeo.translate(0, 0.14, -midR + 0.08);
     this.sharedGlooBodyGeo.computeVertexNormals();
 
     this.sharedGlooCrestGeo = new THREE.ExtrudeGeometry(
@@ -509,10 +518,10 @@ export class MatchEngine {
       {
         depth: 0.07,
         bevelEnabled: true,
-        bevelThickness: 0.045,
-        bevelSize: 0.04,
-        bevelSegments: 4,
-        curveSegments: 24,
+        bevelThickness: 0.04,
+        bevelSize: 0.035,
+        bevelSegments: 2,
+        curveSegments: 10,
       },
     );
     this.sharedGlooCrestGeo.rotateX(-Math.PI / 2);
@@ -524,10 +533,10 @@ export class MatchEngine {
       {
         depth: 0.07,
         bevelEnabled: true,
-        bevelThickness: 0.028,
+        bevelThickness: 0.025,
         bevelSize: 0.03,
-        bevelSegments: 3,
-        curveSegments: 24,
+        bevelSegments: 2,
+        curveSegments: 10,
       },
     );
     this.sharedGlooBandGeo.rotateX(-Math.PI / 2);
@@ -657,6 +666,8 @@ export class MatchEngine {
         yaw: team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5,
         pitch: 0,
         hp: 100,
+        pendingHeal: 0,
+        healTickTimer: 0,
         maxHp: 100,
         armor: 50,
         maxArmor: 100,
@@ -1372,6 +1383,8 @@ export class MatchEngine {
       a.vy = 0;
       a.yaw = a.team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5;
       a.hp = 100;
+      a.pendingHeal = 0;
+      a.healTickTimer = 0;
       a.armor = 50;
       a.alive = true;
       a.glooCharges = a.isBot ? diffCfg.glooCharges : 5;
@@ -1451,10 +1464,18 @@ export class MatchEngine {
     // Also top up current weapon reserve slightly
     actor.reserve[actor.weaponIndex] += Math.round(WEAPON_CATALOG[actor.weaponIndex].magSize * 0.5);
 
-    // Bonus tactical utility inside crate (generous Gloo so max-4 cycle is rewarding)
-    if (item.bonusKind === 'medkit') actor.hp = Math.min(actor.maxHp, actor.hp + 40);
-    else if (item.bonusKind === 'armor') actor.armor = Math.min(actor.maxArmor, actor.armor + 45);
-    else actor.glooCharges = Math.min(8, actor.glooCharges + 3);
+    // Bonus tactical utility inside crate — MEDKIT heals progressively in levels (+10 HP per 0.42s), NOT all at once!
+    if (item.bonusKind === 'medkit') {
+      const missing = Math.max(0, actor.maxHp - (actor.hp + actor.pendingHeal));
+      if (missing > 0) {
+        actor.pendingHeal += Math.min(missing, 40);
+        if (actor.healTickTimer <= 0) actor.healTickTimer = 0.25;
+      }
+    } else if (item.bonusKind === 'armor') {
+      actor.armor = Math.min(actor.maxArmor, actor.armor + 45);
+    } else {
+      actor.glooCharges = Math.min(8, actor.glooCharges + 3);
+    }
 
     if (actor.isLocal) playLootOpenSfx(this.cfg.settings.sfxEnabled);
 
@@ -1549,8 +1570,9 @@ export class MatchEngine {
       bot.glooCooldown = 6.0;
     }
 
-    // Shoot with difficulty-scaled cadence & line-of-sight check
-    if (dist < 32 && bot.fireCooldown <= 0 && bot.reloadTimer <= 0) {
+    // Shoot with full weapon range across long open arenas (up to 95m for bots)
+    const botRange = Math.min(WEAPON_CATALOG[bot.weaponIndex]?.range ?? 95, 95);
+    if (dist < botRange && bot.fireCooldown <= 0 && bot.reloadTimer <= 0) {
       const origin = _v1.set(bot.x, bot.y + 1.45, bot.z);
       const target = _v2.set(nearest.x, nearest.y + 1.25, nearest.z);
       const dir = target.sub(origin).normalize();
@@ -1614,6 +1636,22 @@ export class MatchEngine {
       if (a.fireCooldown > 0) a.fireCooldown = Math.max(0, a.fireCooldown - dt);
       if (a.glooCooldown > 0) a.glooCooldown = Math.max(0, a.glooCooldown - dt);
       if (a.lastDamagedTimer > 0) a.lastDamagedTimer = Math.max(0, a.lastDamagedTimer - dt);
+
+      // Gradual staged healing in levels (+10 HP every 0.42s) instead of instant full jump!
+      if (a.alive && a.pendingHeal > 0) {
+        if (a.hp >= a.maxHp) {
+          a.pendingHeal = 0;
+          a.healTickTimer = 0;
+        } else {
+          a.healTickTimer -= dt;
+          if (a.healTickTimer <= 0) {
+            const step = Math.min(10, a.pendingHeal, a.maxHp - a.hp);
+            a.hp += step;
+            a.pendingHeal = Math.max(0, a.pendingHeal - step);
+            a.healTickTimer = 0.42;
+          }
+        }
+      }
       if (a.reloadTimer > 0) {
         a.reloadTimer -= dt;
         if (a.reloadTimer <= 0) {
@@ -1760,15 +1798,104 @@ export class MatchEngine {
     }
   }
 
+  private flushImmediateActions(): void {
+    const a = this.localActor;
+    if (!a || !a.alive || this.paused || this.matchFinished) return;
+    let changedHud = false;
+
+    if (this.input.jumpQueued) {
+      this.input.jumpQueued = false;
+      if (a.grounded) {
+        a.vy = 7.8;
+        a.grounded = false;
+        changedHud = true;
+      }
+    }
+    if (this.input.reloadQueued) {
+      this.input.reloadQueued = false;
+      this.startReload(a);
+      changedHud = true;
+    }
+    if (this.input.glooCancelQueued) {
+      this.input.glooCancelQueued = false;
+      this.glooPreviewActive = false;
+      changedHud = true;
+    }
+    if (this.input.glooQueued) {
+      this.input.glooQueued = false;
+      if (!this.glooPreviewActive) {
+        if (a.glooCharges > 0) {
+          this.glooPreviewActive = true;
+          this.lastPreviewKey = '';
+          this.glooPreviewTransform = this.computeGlooPlacement(a);
+        }
+      } else {
+        this.placeGlooWall(a, this.glooPreviewTransform);
+        this.glooPreviewActive = false;
+        this.glooFireBlockTimer = 0.22;
+      }
+      changedHud = true;
+    }
+    if (this.input.switchWeaponQueued) {
+      this.input.switchWeaponQueued = false;
+      this.glooPreviewActive = false;
+      const list = a.unlockedWeapons.length > 0 ? a.unlockedWeapons : [0];
+      const curIdx = list.indexOf(a.weaponIndex);
+      a.weaponIndex = list[(curIdx + 1) % list.length];
+      a.reloadTimer = 0;
+      this.syncActorWeaponModel(a);
+      changedHud = true;
+    }
+    if (this.input.lootQueued) {
+      this.input.lootQueued = false;
+      const nearby = this.checkNearbyLoot(a);
+      if (nearby) this.collectLoot(a, nearby);
+      changedHud = true;
+    }
+    if (this.input.isFiring) {
+      if (this.glooPreviewActive) {
+        this.placeGlooWall(a, this.glooPreviewTransform);
+        this.glooPreviewActive = false;
+        this.input.isFiring = false;
+        this.glooFireBlockTimer = 0.24;
+        changedHud = true;
+      } else if (this.glooFireBlockTimer <= 0 && a.fireCooldown <= 0 && a.reloadTimer <= 0) {
+        this.fireActorWeapon(a);
+        changedHud = true;
+      }
+    }
+
+    if (changedHud) {
+      this.hudTimer = 0;
+      this.pushHudSnapshot(this.lastCamTargetActor ?? a, this.lastIsSpectating);
+    }
+  }
+
   public setInputState(patch: Partial<MatchInputState>): void {
+    const prevAim = this.input.isAiming;
+    const prevCrouch = this.input.isCrouching;
     Object.assign(this.input, patch);
+    if (this.localActor && patch.isCrouching !== undefined) {
+      this.localActor.crouching = this.input.isCrouching;
+    }
+    // Execute discrete button presses instantaneously (0ms delay instead of waiting for next tick!)
+    this.flushImmediateActions();
+    if (
+      this.localActor &&
+      (prevAim !== this.input.isAiming || prevCrouch !== this.input.isCrouching)
+    ) {
+      this.hudTimer = 0;
+      this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
+    }
   }
 
   public addLookDelta(dx: number, dy: number): void {
     if (!this.localActor || !this.localActor.alive) return;
-    const sens = (this.input.isAiming ? this.cfg.settings.aimSensitivity : this.cfg.settings.sensitivity) * 0.0046;
+    const sens = this.input.isAiming
+      ? this.cfg.settings.aimSensitivity * 0.0082
+      : this.cfg.settings.sensitivity * 0.0112;
     this.localActor.yaw -= dx * sens;
-    this.localActor.pitch = Math.max(-0.52, Math.min(0.45, this.localActor.pitch - dy * sens));
+    this.localActor.pitch = Math.max(-0.82, Math.min(0.72, this.localActor.pitch - dy * sens));
   }
 
   public cycleSpectatorTarget(): void {
@@ -1904,36 +2031,87 @@ export class MatchEngine {
     });
   }
 
-  private startLoop(): void {
-    const afterDraw = (cb: () => void) => {
-      const gl = this.renderer.getContext() as WebGL2RenderingContext;
-      if (!gl || typeof gl.fenceSync !== 'function') {
-        this.frameId = window.setTimeout(cb, 80);
-        return;
-      }
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (this.disposed) {
-          if (sync) gl.deleteSync(sync);
-          return;
-        }
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) this.frameId = window.setTimeout(poll, 5);
-        else {
-          if (sync) gl.deleteSync(sync);
-          this.frameId = window.setTimeout(cb, 80);
-        }
-      };
-      this.frameId = window.setTimeout(poll, 5);
-    };
+  private pushHudSnapshot(camTargetActor: ActorEntity | null, isSpectating: boolean): void {
+    if (!this.localActor) return;
+    const activeWeapon = WEAPON_CATALOG[this.localActor.weaponIndex] ?? WEAPON_CATALOG[0];
+    const nearby = this.localActor.alive ? this.checkNearbyLoot(this.localActor) : null;
+    const lootLabel = nearby
+      ? this.cfg.settings.language === 'ar'
+        ? `فتح الصندوق: ${WEAPON_CATALOG[nearby.weaponIndex].nameAr} + ذخيرة`
+        : `Open Crate: ${WEAPON_CATALOG[nearby.weaponIndex].nameEn} + Ammo`
+      : null;
 
+    const width = Math.max(1, this.container.clientWidth);
+    const projectedDamages: DamageNumberSnapshot[] = [];
+    for (const d of this.damagePopups) {
+      _proj.set(d.worldX, d.worldY + d.age * 1.15, d.worldZ).project(this.camera);
+      if (_proj.z >= -1 && _proj.z <= 1) {
+        const xPct = (_proj.x * 0.5 + 0.5) * 100 + (d.jitterX / width) * 100;
+        const yPct = (-_proj.y * 0.5 + 0.5) * 100;
+        if (xPct >= 2 && xPct <= 98 && yPct >= 2 && yPct <= 96) {
+          const t = d.age / d.ttl;
+          projectedDamages.push({
+            id: d.id,
+            amount: d.amount,
+            isHeadshot: d.isHeadshot,
+            xPct,
+            yPct,
+            opacity: t > 0.55 ? Math.max(0, 1 - (t - 0.55) / 0.45) : 1,
+            scale: d.isHeadshot ? 1.25 - t * 0.2 : 1.0 - t * 0.12,
+          });
+        }
+      }
+    }
+
+    this.cfg.onHudUpdate({
+      hp: Math.round(this.localActor.hp),
+      pendingHeal: Math.round(this.localActor.pendingHeal),
+      maxHp: this.localActor.maxHp,
+      armor: Math.round(this.localActor.armor),
+      maxArmor: this.localActor.maxArmor,
+      weaponIndex: this.localActor.weaponIndex,
+      ammoInMag: this.localActor.ammoMag[this.localActor.weaponIndex],
+      reserveAmmo: this.localActor.reserve[this.localActor.weaponIndex],
+      isReloading: this.localActor.reloadTimer > 0,
+      isAiming: this.input.isAiming,
+      scopeFov: activeWeapon.scopeFov,
+      isCrouching: this.localActor.crouching,
+      glooCharges: this.localActor.glooCharges,
+      activeGlooCount: this.glooWalls.filter((g) => g.ownerId === this.localActor?.id).length,
+      isGlooPreviewing: this.glooPreviewActive,
+      roundNumber: this.roundNumber,
+      roundTimeLeftSec: Math.ceil(this.roundTimeLeftSec),
+      roundsToWin: this.cfg.roundsToWin,
+      alphaScore: this.alphaScore,
+      bravoScore: this.bravoScore,
+      alphaAlive: this.actors.filter((a) => a.team === 'alpha' && a.alive).length,
+      bravoAlive: this.actors.filter((a) => a.team === 'bravo' && a.alive).length,
+      eliminations: this.eliminations,
+      deaths: this.deaths,
+      damageDealt: this.damageDealt,
+      nearLootLabel: lootLabel,
+      isSpectating,
+      spectateTargetName: isSpectating && camTargetActor ? camTargetActor.name : '',
+      yawDeg: ((this.localActor.yaw * 180) / Math.PI + 360) % 360,
+      hitFlash: this.hitFlashTimer > 0,
+      hitConfirmKind: this.hitConfirmKind,
+      damageNumbers: projectedDamages,
+      killBanner: this.killBanner,
+      minimapActors: this.lastMinimapActors,
+      arenaHalfSize: this.builtMap.def.arenaHalfSize,
+      arenaHalfX: this.builtMap.def.arenaHalfX,
+      arenaHalfZ: this.builtMap.def.arenaHalfZ,
+      roundTransitionText: this.roundTransitionText,
+    });
+  }
+
+  private startLoop(): void {
     const tick = () => {
       if (this.disposed) return;
-      const dt = Math.min(this.clock.getDelta(), 0.06);
+      const dt = Math.min(this.clock.getDelta(), 0.05);
       const elapsed = this.clock.getElapsedTime();
 
-      const FIXED_DT = 1 / 30;
+      const FIXED_DT = 1 / 60;
       this.simAccum += dt;
       while (this.simAccum >= FIXED_DT) {
         this.stepSimulation(FIXED_DT);
@@ -1979,12 +2157,17 @@ export class MatchEngine {
         this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
         this.muzzleFlashLight.intensity = this.muzzleFlashTimer > 0 ? 6.5 : 0;
       }
-      this.recoilKick = THREE.MathUtils.damp(this.recoilKick, 0, 14, dt);
+      this.recoilKick = THREE.MathUtils.damp(this.recoilKick, 0, 18, dt);
 
-      // Update transparent Gloo Wall ghost preview smoothly with player movement/aim
+      // Update transparent Gloo Wall ghost preview (cached raycast only when moved/rotated/gloo changed!)
       if (this.glooPreviewActive && this.localActor?.alive && this.localActor.glooCharges > 0) {
-        const spot = this.computeGlooPlacement(this.localActor);
-        this.glooPreviewTransform = spot;
+        const la = this.localActor;
+        const pKey = `${Math.round(la.x * 16)},${Math.round(la.y * 16)},${Math.round(la.z * 16)},${Math.round(la.yaw * 40)},${this.glooWalls.length}`;
+        if (pKey !== this.lastPreviewKey) {
+          this.lastPreviewKey = pKey;
+          this.glooPreviewTransform = this.computeGlooPlacement(la);
+        }
+        const spot = this.glooPreviewTransform;
         this.glooPreviewGroup.visible = true;
         this.glooPreviewGroup.position.set(spot.x, spot.y, spot.z);
         this.glooPreviewGroup.rotation.y = spot.yaw;
@@ -2008,6 +2191,8 @@ export class MatchEngine {
           isSpectating = true;
         }
       }
+      this.lastCamTargetActor = camTargetActor;
+      this.lastIsSpectating = isSpectating;
 
       const activeWeapon = WEAPON_CATALOG[this.localActor?.weaponIndex ?? 0] ?? WEAPON_CATALOG[0];
       if (camTargetActor) {
@@ -2022,8 +2207,10 @@ export class MatchEngine {
             ? 1.48
             : 1.98;
         const targetFov = aim ? activeWeapon.scopeFov : 62;
-        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 15, dt);
-        this.camera.updateProjectionMatrix();
+        if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+          this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 24, dt);
+          this.camera.updateProjectionMatrix();
+        }
 
         // Hide local rig whenever telescopic scope is active so helmet/shoulders never clip the lens
         if (this.localActor?.rig) {
@@ -2040,9 +2227,9 @@ export class MatchEngine {
           Math.sin(camTargetActor.yaw) * sideOffset;
         const cy = camTargetActor.y + camHeight - Math.sin(camTargetActor.pitch) * (aim ? 0.0 : 1.4);
 
-        this.camera.position.x = aim ? cx : THREE.MathUtils.damp(this.camera.position.x, cx, 14, dt);
-        this.camera.position.y = aim ? cy : THREE.MathUtils.damp(this.camera.position.y, cy, 14, dt);
-        this.camera.position.z = aim ? cz : THREE.MathUtils.damp(this.camera.position.z, cz, 14, dt);
+        this.camera.position.x = aim ? cx : THREE.MathUtils.damp(this.camera.position.x, cx, 22, dt);
+        this.camera.position.y = aim ? cy : THREE.MathUtils.damp(this.camera.position.y, cy, 22, dt);
+        this.camera.position.z = aim ? cz : THREE.MathUtils.damp(this.camera.position.z, cz, 22, dt);
 
         _v1.set(
           camTargetActor.x + Math.sin(camTargetActor.yaw) * 18,
@@ -2081,83 +2268,15 @@ export class MatchEngine {
         }));
       }
 
-      // Throttled HUD updates (~15Hz for crisp damage number rise)
+      // Smooth HUD snapshot updates (~20Hz; discrete actions flush immediately via flushImmediateActions!)
       this.hudTimer += dt;
-      if (this.hudTimer >= 0.065 && this.localActor) {
+      if (this.hudTimer >= 0.05 && this.localActor) {
         this.hudTimer = 0;
-        const nearby = this.localActor.alive ? this.checkNearbyLoot(this.localActor) : null;
-        const lootLabel = nearby
-          ? this.cfg.settings.language === 'ar'
-            ? `فتح الصندوق: ${WEAPON_CATALOG[nearby.weaponIndex].nameAr} + ذخيرة`
-            : `Open Crate: ${WEAPON_CATALOG[nearby.weaponIndex].nameEn} + Ammo`
-          : null;
-
-        // Project active floating damage numbers into screen coordinates
-        const width = Math.max(1, this.container.clientWidth);
-        const projectedDamages: DamageNumberSnapshot[] = [];
-        for (const d of this.damagePopups) {
-          _proj.set(d.worldX, d.worldY + d.age * 1.15, d.worldZ).project(this.camera);
-          if (_proj.z >= -1 && _proj.z <= 1) {
-            const xPct = (_proj.x * 0.5 + 0.5) * 100 + (d.jitterX / width) * 100;
-            const yPct = (-_proj.y * 0.5 + 0.5) * 100;
-            if (xPct >= 2 && xPct <= 98 && yPct >= 2 && yPct <= 96) {
-              const t = d.age / d.ttl;
-              projectedDamages.push({
-                id: d.id,
-                amount: d.amount,
-                isHeadshot: d.isHeadshot,
-                xPct,
-                yPct,
-                opacity: t > 0.55 ? Math.max(0, 1 - (t - 0.55) / 0.45) : 1,
-                scale: d.isHeadshot ? 1.25 - t * 0.2 : 1.0 - t * 0.12,
-              });
-            }
-          }
-        }
-
-        this.cfg.onHudUpdate({
-          hp: Math.round(this.localActor.hp),
-          maxHp: this.localActor.maxHp,
-          armor: Math.round(this.localActor.armor),
-          maxArmor: this.localActor.maxArmor,
-          weaponIndex: this.localActor.weaponIndex,
-          ammoInMag: this.localActor.ammoMag[this.localActor.weaponIndex],
-          reserveAmmo: this.localActor.reserve[this.localActor.weaponIndex],
-          isReloading: this.localActor.reloadTimer > 0,
-          isAiming: this.input.isAiming,
-          scopeFov: activeWeapon.scopeFov,
-          isCrouching: this.localActor.crouching,
-          glooCharges: this.localActor.glooCharges,
-          activeGlooCount: this.glooWalls.filter((g) => g.ownerId === this.localActor?.id).length,
-          isGlooPreviewing: this.glooPreviewActive,
-          roundNumber: this.roundNumber,
-          roundTimeLeftSec: Math.ceil(this.roundTimeLeftSec),
-          roundsToWin: this.cfg.roundsToWin,
-          alphaScore: this.alphaScore,
-          bravoScore: this.bravoScore,
-          alphaAlive: this.actors.filter((a) => a.team === 'alpha' && a.alive).length,
-          bravoAlive: this.actors.filter((a) => a.team === 'bravo' && a.alive).length,
-          eliminations: this.eliminations,
-          deaths: this.deaths,
-          damageDealt: this.damageDealt,
-          nearLootLabel: lootLabel,
-          isSpectating,
-          spectateTargetName: isSpectating && camTargetActor ? camTargetActor.name : '',
-          yawDeg: ((this.localActor.yaw * 180) / Math.PI + 360) % 360,
-          hitFlash: this.hitFlashTimer > 0,
-          hitConfirmKind: this.hitConfirmKind,
-          damageNumbers: projectedDamages,
-          killBanner: this.killBanner,
-          minimapActors: this.lastMinimapActors,
-          arenaHalfSize: this.builtMap.def.arenaHalfSize,
-          arenaHalfX: this.builtMap.def.arenaHalfX,
-          arenaHalfZ: this.builtMap.def.arenaHalfZ,
-          roundTransitionText: this.roundTransitionText,
-        });
+        this.pushHudSnapshot(camTargetActor, isSpectating);
       }
 
       this.renderer.render(this.scene, this.camera);
-      if (this.isSoftwareGl) afterDraw(tick);
+      if (this.isSoftwareGl) this.frameId = window.setTimeout(tick, 16);
       else this.frameId = requestAnimationFrame(tick);
     };
 

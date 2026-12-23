@@ -101,6 +101,112 @@ export function MatchHud({
   const knobRef = useRef<HTMLDivElement | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  // Joystick-style drag-to-aim Fire buttons (zero React re-render during drag!)
+  const fireKnobRef = useRef<HTMLDivElement | null>(null);
+  const fireLeftKnobRef = useRef<HTMLDivElement | null>(null);
+  const fireStickRef = useRef<{
+    id: number;
+    side: 'right' | 'left';
+    cx: number;
+    cy: number;
+    lastX: number;
+    lastY: number;
+    tiltX: number;
+    tiltY: number;
+    maxR: number;
+  } | null>(null);
+  const fireRafRef = useRef<number>(0);
+
+  const onLookDeltaRef = useRef(onLookDelta);
+  onLookDeltaRef.current = onLookDelta;
+
+  useEffect(() => {
+    return () => {
+      cancelAnimationFrame(fireRafRef.current);
+    };
+  }, []);
+
+  const stopFireStickLoop = () => {
+    cancelAnimationFrame(fireRafRef.current);
+    fireRafRef.current = 0;
+  };
+
+  const startFireStickLoop = () => {
+    stopFireStickLoop();
+    const step = () => {
+      const st = fireStickRef.current;
+      if (!st) return;
+      if (Math.abs(st.tiltX) > 6 || Math.abs(st.tiltY) > 6) {
+        onLookDeltaRef.current(st.tiltX * 0.22, st.tiltY * 0.16);
+      }
+      fireRafRef.current = requestAnimationFrame(step);
+    };
+    fireRafRef.current = requestAnimationFrame(step);
+  };
+
+  const handleFireStickDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    side: 'right' | 'left',
+    maxR: number,
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    fireStickRef.current = {
+      id: e.pointerId,
+      side,
+      cx: rect.left + rect.width / 2,
+      cy: rect.top + rect.height / 2,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      tiltX: 0,
+      tiltY: 0,
+      maxR,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    onInput({ isFiring: true });
+    startFireStickLoop();
+  };
+
+  const handleFireStickMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = fireStickRef.current;
+    if (!st || st.id !== e.pointerId) return;
+    e.stopPropagation();
+    const stepDx = e.clientX - st.lastX;
+    const stepDy = e.clientY - st.lastY;
+    st.lastX = e.clientX;
+    st.lastY = e.clientY;
+
+    let ox = e.clientX - st.cx;
+    let oy = e.clientY - st.cy;
+    const dist = Math.hypot(ox, oy);
+    if (dist > st.maxR) {
+      ox = (ox / dist) * st.maxR;
+      oy = (oy / dist) * st.maxR;
+    }
+    st.tiltX = ox;
+    st.tiltY = oy;
+
+    const knobEl = st.side === 'right' ? fireKnobRef.current : fireLeftKnobRef.current;
+    if (knobEl) {
+      knobEl.style.transform = `translate(${ox}px, ${oy}px)`;
+    }
+    // Immediate 1:1 aim rotation as you drag the Fire button
+    onLookDelta(stepDx * 1.15, stepDy * 1.15);
+  };
+
+  const handleFireStickUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = fireStickRef.current;
+    if (!st || st.id !== e.pointerId) return;
+    const knobEl = st.side === 'right' ? fireKnobRef.current : fireLeftKnobRef.current;
+    if (knobEl) {
+      knobEl.style.transform = 'translate(0px, 0px)';
+    }
+    fireStickRef.current = null;
+    stopFireStickLoop();
+    onInput({ isFiring: false });
+  };
+
   const weapon = WEAPON_CATALOG[hud.weaponIndex] ?? WEAPON_CATALOG[0];
 
   // Draw crisp 10Hz minimap on canvas (Black, Gold, White only!)
@@ -444,11 +550,25 @@ export function MatchHud({
               <span className="text-[10px] font-mono text-white w-7 text-right">{hud.armor}</span>
             </div>
             <div className="flex items-center gap-2">
-              <Heart className="w-3.5 h-3.5 text-white shrink-0" />
-              <div className="flex-1 h-2.5 rounded-full bg-[#1e1e24] overflow-hidden">
-                <div className="h-full bg-white" style={{ width: `${(hud.hp / hud.maxHp) * 100}%` }} />
+              <Heart className={`w-3.5 h-3.5 shrink-0 ${hud.pendingHeal > 0 ? 'text-[#f2cf66] animate-pulse' : 'text-white'}`} />
+              <div className="flex-1 h-2.5 rounded-full bg-[#1e1e24] overflow-hidden relative">
+                {hud.pendingHeal > 0 && (
+                  <div
+                    className="h-full bg-[#d4af37]/75 absolute inset-y-0 left-0 animate-pulse"
+                    style={{ width: `${Math.min(100, ((hud.hp + hud.pendingHeal) / hud.maxHp) * 100)}%` }}
+                  />
+                )}
+                <div
+                  className="h-full bg-white relative transition-[width] duration-150"
+                  style={{ width: `${(hud.hp / hud.maxHp) * 100}%` }}
+                />
               </div>
-              <span className="text-[10px] font-mono text-white w-7 text-right">{hud.hp}</span>
+              <span className="text-[10px] font-mono text-white w-12 text-right whitespace-nowrap">
+                {hud.hp}
+                {hud.pendingHeal > 0 && (
+                  <span className="text-[#f2cf66] font-extrabold">+{hud.pendingHeal}</span>
+                )}
+              </span>
             </div>
           </div>
         </div>
@@ -472,45 +592,47 @@ export function MatchHud({
             />
           </div>
 
-          {/* Primary Right Fire Button (unmistakable Bullet icon + label) */}
-          <button
-            type="button"
+          {/* Primary Right Fire-Stick (joystick-style drag-to-aim + fire!) */}
+          <div
             style={placeStyle('fire')}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onInput({ isFiring: true });
-            }}
-            onPointerUp={() => onInput({ isFiring: false })}
-            onPointerLeave={() => onInput({ isFiring: false })}
-            onPointerCancel={() => onInput({ isFiring: false })}
-            className="rg-btn-gold w-20 h-20 rounded-full flex flex-col items-center justify-center gap-0.5 touch-none cursor-pointer z-[30] border-2 border-white/80"
-            aria-label={isAr ? 'إطلاق' : 'Fire'}
+            onPointerDown={(e) => handleFireStickDown(e, 'right', 36)}
+            onPointerMove={handleFireStickMove}
+            onPointerUp={handleFireStickUp}
+            onPointerCancel={handleFireStickUp}
+            className="w-28 h-28 rounded-full bg-[#0b0b0d]/30 border-2 border-[#d4af37]/45 flex items-center justify-center touch-none cursor-pointer z-[30]"
+            aria-label={isAr ? 'إطلاق وتصويب' : 'Fire and Aim'}
           >
-            <BulletFireIcon className="w-9 h-9 text-[#050506]" />
-            <span className="text-[10px] font-extrabold text-[#050506] leading-none">
-              {hud.isGlooPreviewing ? (isAr ? 'وضع' : 'PLACE') : isAr ? 'إطلاق' : 'FIRE'}
-            </span>
-          </button>
+            <div
+              ref={fireKnobRef}
+              className="rg-btn-gold w-20 h-20 rounded-full flex flex-col items-center justify-center gap-0.5 pointer-events-none border-2 border-white/85 transition-[box-shadow] shadow-lg"
+            >
+              <BulletFireIcon className="w-9 h-9 text-[#050506]" />
+              <span className="text-[10px] font-extrabold text-[#050506] leading-none">
+                {hud.isGlooPreviewing ? (isAr ? 'وضع' : 'PLACE') : isAr ? 'إطلاق' : 'FIRE'}
+              </span>
+            </div>
+          </div>
 
-          {/* Secondary Left Fire Button (ideal for firing while scoped!) */}
-          <button
-            type="button"
+          {/* Secondary Left Fire-Stick (ideal for aiming & firing while scoped!) */}
+          <div
             style={placeStyle('fire_left')}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onInput({ isFiring: true });
-            }}
-            onPointerUp={() => onInput({ isFiring: false })}
-            onPointerLeave={() => onInput({ isFiring: false })}
-            onPointerCancel={() => onInput({ isFiring: false })}
-            className="rg-btn-gold w-14 h-14 rounded-full flex flex-col items-center justify-center gap-0.5 touch-none cursor-pointer z-[30] border-2 border-white/80"
+            onPointerDown={(e) => handleFireStickDown(e, 'left', 26)}
+            onPointerMove={handleFireStickMove}
+            onPointerUp={handleFireStickUp}
+            onPointerCancel={handleFireStickUp}
+            className="w-20 h-20 rounded-full bg-[#0b0b0d]/30 border-2 border-[#d4af37]/45 flex items-center justify-center touch-none cursor-pointer z-[30]"
             aria-label={isAr ? 'إطلاق يسار' : 'Left Fire'}
           >
-            <BulletFireIcon className="w-6 h-6 text-[#050506]" />
-            <span className="text-[9px] font-extrabold text-[#050506] leading-none">
-              {hud.isGlooPreviewing ? (isAr ? 'وضع' : 'PLACE') : isAr ? 'إطلاق' : 'FIRE'}
-            </span>
-          </button>
+            <div
+              ref={fireLeftKnobRef}
+              className="rg-btn-gold w-14 h-14 rounded-full flex flex-col items-center justify-center gap-0.5 pointer-events-none border-2 border-white/85 shadow-lg"
+            >
+              <BulletFireIcon className="w-6 h-6 text-[#050506]" />
+              <span className="text-[9px] font-extrabold text-[#050506] leading-none">
+                {hud.isGlooPreviewing ? (isAr ? 'وضع' : 'PLACE') : isAr ? 'إطلاق' : 'FIRE'}
+              </span>
+            </div>
+          </div>
 
           {/* Scope / Telescope Toggle Button */}
           <button
@@ -540,9 +662,10 @@ export function MatchHud({
             style={placeStyle('jump')}
             onPointerDown={(e) => {
               e.stopPropagation();
+              e.preventDefault();
               onInput({ jumpQueued: true });
             }}
-            className="rg-btn-dark w-12 h-12 rounded-full flex items-center justify-center cursor-pointer z-[30]"
+            className="rg-btn-dark w-12 h-12 rounded-full flex items-center justify-center cursor-pointer touch-none z-[30]"
             aria-label="Jump"
           >
             <ArrowUp className="w-5 h-5 text-white" />
@@ -554,9 +677,10 @@ export function MatchHud({
             style={placeStyle('crouch')}
             onPointerDown={(e) => {
               e.stopPropagation();
+              e.preventDefault();
               onInput({ isCrouching: !hud.isCrouching });
             }}
-            className={`w-12 h-12 rounded-full text-[9px] font-extrabold border cursor-pointer z-[30] ${
+            className={`w-12 h-12 rounded-full text-[9px] font-extrabold border cursor-pointer touch-none z-[30] ${
               hud.isCrouching
                 ? 'bg-[#d4af37] text-[#050506] border-white'
                 : 'bg-[#0b0b0d]/85 text-white border-[#d4af37]/70'
@@ -571,9 +695,10 @@ export function MatchHud({
             style={placeStyle('reload')}
             onPointerDown={(e) => {
               e.stopPropagation();
+              e.preventDefault();
               onInput({ reloadQueued: true });
             }}
-            className="rg-btn-dark w-12 h-12 rounded-full flex items-center justify-center cursor-pointer z-[30]"
+            className="rg-btn-dark w-12 h-12 rounded-full flex items-center justify-center cursor-pointer touch-none z-[30]"
             aria-label="Reload"
           >
             <RefreshCw className={`w-5 h-5 text-[#d4af37] ${hud.isReloading ? 'animate-spin' : ''}`} />
@@ -585,9 +710,10 @@ export function MatchHud({
             style={placeStyle('gloo')}
             onPointerDown={(e) => {
               e.stopPropagation();
+              e.preventDefault();
               onInput({ glooQueued: true });
             }}
-            className={`w-14 h-14 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer z-[30] border-2 ${
+            className={`w-14 h-14 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 ${
               hud.isGlooPreviewing
                 ? 'bg-[#d4af37] text-[#050506] border-white'
                 : 'rg-btn-dark border-[#d4af37]/85 text-white'

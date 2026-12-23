@@ -193,7 +193,7 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
       new THREE.MeshStandardMaterial({ color: '#d4d4dc', roughness: 0.45, metalness: 0.1 }),
     );
 
-    // Flat pure white arena floor inside the sealed rectangular room (88m x 32m)
+    // Flat pure white arena floor inside the open-sky sealed rectangular room (88m x 32m, NO ROOF!)
     const floor = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(92, 36)),
       whiteFloorMat,
@@ -202,27 +202,36 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     floor.receiveShadow = true;
     group.add(floor);
 
-    // Subtle sealed white perimeter walls — 16m HIGH so nobody can ever see outside or exit!
-    const wallH = 16;
+    // Tall sealed white perimeter walls — 18m HIGH with open sky above (NO ceiling/roof!)
+    const wallH = 18;
     const wallT = 1.6;
-    addBox('wr_outer_n', 0, 0, -16.8, 91.2, wallH, wallT, whiteWallMat, { walkableTop: false });
-    addBox('wr_outer_s', 0, 0, 16.8, 91.2, wallH, wallT, whiteWallMat, { walkableTop: false });
-    addBox('wr_outer_w', -44.8, 0, 0, wallT, wallH, 35.2, whiteWallMat, { walkableTop: false });
-    addBox('wr_outer_e', 44.8, 0, 0, wallT, wallH, 35.2, whiteWallMat, { walkableTop: false });
+    addBox('wr_outer_n', 0, 0, -16.8, 91.2, wallH, wallT, whiteWallMat, { walkableTop: false, castShadow: false });
+    addBox('wr_outer_s', 0, 0, 16.8, 91.2, wallH, wallT, whiteWallMat, { walkableTop: false, castShadow: false });
+    addBox('wr_outer_w', -44.8, 0, 0, wallT, wallH, 35.2, whiteWallMat, { walkableTop: false, castShadow: false });
+    addBox('wr_outer_e', 44.8, 0, 0, wallT, wallH, 35.2, whiteWallMat, { walkableTop: false, castShadow: false });
 
-    // Alpha Open Base (West short end: x = -44 to -33.5, width = 14m, raised floor y = 1.0m, NO doors!)
-    addBox('wr_a_floor', -38.75, 0, 0, 10.5, 1.0, 14.0, whitePlatformMat, { walkableTop: true });
-    addBox('wr_a_step', -32.7, 0, 0, 1.6, 0.5, 14.0, edgeLineMat, { walkableTop: true });
-    addBox('wr_a_side_n', -38.75, 1.0, -7.4, 10.5, 4.4, 0.8, whiteWallMat);
-    addBox('wr_a_side_s', -38.75, 1.0, 7.4, 10.5, 4.4, 0.8, whiteWallMat);
-    addBox('wr_a_roof', -38.75, 5.4, 0, 11.2, 0.55, 15.6, whiteWallMat, { walkableTop: false });
+    // Alpha High Open Base (West short end: raised 4.2m high, NO roof, NO doors!)
+    const roomY = 4.2;
+    addBox('wr_a_floor', -38.75, 0, 0, 10.5, roomY, 14.0, whitePlatformMat, { walkableTop: true, castShadow: false });
+    addBox('wr_a_lip', -33.55, roomY - 0.18, 0, 0.25, 0.18, 14.0, edgeLineMat, { walkableTop: false, blocksBullets: false, castShadow: false });
+    addBox('wr_a_side_n', -38.75, roomY, -7.4, 10.5, 4.0, 0.8, whiteWallMat, { castShadow: false });
+    addBox('wr_a_side_s', -38.75, roomY, 7.4, 10.5, 4.0, 0.8, whiteWallMat, { castShadow: false });
 
-    // Bravo Open Base (East short end: x = +33.5 to +44, ~74m spawn-to-spawn distance, completely open field between!)
-    addBox('wr_b_floor', 38.75, 0, 0, 10.5, 1.0, 14.0, whitePlatformMat, { walkableTop: true });
-    addBox('wr_b_step', 32.7, 0, 0, 1.6, 0.5, 14.0, edgeLineMat, { walkableTop: true });
-    addBox('wr_b_side_n', 38.75, 1.0, -7.4, 10.5, 4.4, 0.8, whiteWallMat);
-    addBox('wr_b_side_s', 38.75, 1.0, 7.4, 10.5, 4.4, 0.8, whiteWallMat);
-    addBox('wr_b_roof', 38.75, 5.4, 0, 11.2, 0.55, 15.6, whiteWallMat, { walkableTop: false });
+    // Difficult narrow flank jump ledges (1.05m jump delta > 0.76m auto-climb -> MUST jump carefully to re-enter!)
+    addBox('wr_a_ldg_1', -32.4, 0, -10.6, 1.35, 1.05, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
+    addBox('wr_a_ldg_2', -32.4, 0, -8.3, 1.35, 2.1, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
+    addBox('wr_a_ldg_3', -32.4, 0, -5.9, 1.35, 3.15, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
+
+    // Bravo High Open Base (East short end: raised 4.2m high, NO roof, NO doors, ~74m away!)
+    addBox('wr_b_floor', 38.75, 0, 0, 10.5, roomY, 14.0, whitePlatformMat, { walkableTop: true, castShadow: false });
+    addBox('wr_b_lip', 33.55, roomY - 0.18, 0, 0.25, 0.18, 14.0, edgeLineMat, { walkableTop: false, blocksBullets: false, castShadow: false });
+    addBox('wr_b_side_n', 38.75, roomY, -7.4, 10.5, 4.0, 0.8, whiteWallMat, { castShadow: false });
+    addBox('wr_b_side_s', 38.75, roomY, 7.4, 10.5, 4.0, 0.8, whiteWallMat, { castShadow: false });
+
+    // Difficult narrow flank jump ledges for Bravo side
+    addBox('wr_b_ldg_1', 32.4, 0, 10.6, 1.35, 1.05, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
+    addBox('wr_b_ldg_2', 32.4, 0, 8.3, 1.35, 2.1, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
+    addBox('wr_b_ldg_3', 32.4, 0, 5.9, 1.35, 3.15, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
 
     // Faint flat floor center stripe (no obstacle, zero height collision) for spatial orientation
     const centerLine = new THREE.Mesh(
