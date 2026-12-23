@@ -42,22 +42,22 @@ export const HUD_CONTROL_LABELS: Record<HudControlId, { ar: string; en: string }
 
 export function createDefaultHudControls(): Record<HudControlId, HudControlPlacement> {
   return {
-    joystick: { xPct: 14, yPct: 74, scale: 1.0, opacity: 0.9 },
-    fire: { xPct: 86, yPct: 68, scale: 1.15, opacity: 0.96 },
-    fire_left: { xPct: 10, yPct: 48, scale: 0.96, opacity: 0.94 },
-    aim: { xPct: 92, yPct: 44, scale: 1.0, opacity: 0.94 },
-    jump: { xPct: 92, yPct: 86, scale: 0.92, opacity: 0.9 },
-    crouch: { xPct: 81, yPct: 88, scale: 0.9, opacity: 0.9 },
-    reload: { xPct: 71, yPct: 84, scale: 0.9, opacity: 0.9 },
-    gloo: { xPct: 74, yPct: 68, scale: 0.94, opacity: 0.94 },
-    loot: { xPct: 50, yPct: 66, scale: 0.96, opacity: 0.96 },
-    weapon_switch: { xPct: 50, yPct: 90, scale: 0.95, opacity: 0.95 },
-    minimap: { xPct: 11, yPct: 16, scale: 1.0, opacity: 0.92 },
-    vitals: { xPct: 30, yPct: 91, scale: 0.94, opacity: 0.94 },
+    joystick: { xPct: 14, yPct: 76, scale: 1.0, opacity: 0.92 },
+    fire: { xPct: 84, yPct: 69, scale: 1.12, opacity: 0.96 },
+    fire_left: { xPct: 21, yPct: 48, scale: 0.92, opacity: 0.94 },
+    aim: { xPct: 92, yPct: 50, scale: 0.98, opacity: 0.95 },
+    jump: { xPct: 92, yPct: 84, scale: 0.92, opacity: 0.92 },
+    crouch: { xPct: 81, yPct: 89, scale: 0.9, opacity: 0.92 },
+    reload: { xPct: 72, yPct: 78, scale: 0.88, opacity: 0.92 },
+    gloo: { xPct: 8, yPct: 55, scale: 0.94, opacity: 0.95 },
+    loot: { xPct: 50, yPct: 68, scale: 0.96, opacity: 0.96 },
+    weapon_switch: { xPct: 88, yPct: 7.5, scale: 0.95, opacity: 0.96 },
+    minimap: { xPct: 10, yPct: 18, scale: 0.96, opacity: 0.95 },
+    vitals: { xPct: 50, yPct: 91, scale: 1.0, opacity: 0.96 },
   };
 }
 
-const STORAGE_KEY = 'room_games_hud_layouts_v3';
+const STORAGE_KEY = 'room_games_hud_layouts_v5';
 
 export interface HudLayoutState {
   activePresetId: string;

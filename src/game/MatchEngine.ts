@@ -56,6 +56,13 @@ export interface DamageNumberSnapshot {
   scale: number;
 }
 
+export interface WeaponSlotSnapshot {
+  index: number;
+  ammoInMag: number;
+  magSize: number;
+  reserveAmmo: number;
+}
+
 export interface MatchHudSnapshot {
   hp: number;
   pendingHeal: number;
@@ -65,6 +72,7 @@ export interface MatchHudSnapshot {
   weaponIndex: number;
   ammoInMag: number;
   reserveAmmo: number;
+  weaponSlots: WeaponSlotSnapshot[];
   isReloading: boolean;
   isAiming: boolean;
   scopeFov: number;
@@ -109,6 +117,7 @@ export interface MatchInputState {
   glooCancelQueued?: boolean;
   lootQueued: boolean;
   switchWeaponQueued: boolean;
+  selectWeaponIndex?: number;
 }
 
 interface BotDifficultyParams {
@@ -1726,6 +1735,19 @@ export class MatchEngine {
           }
         }
 
+        if (
+          this.input.selectWeaponIndex !== undefined &&
+          a.unlockedWeapons.includes(this.input.selectWeaponIndex)
+        ) {
+          this.glooPreviewActive = false;
+          if (a.weaponIndex !== this.input.selectWeaponIndex) {
+            a.weaponIndex = this.input.selectWeaponIndex;
+            a.reloadTimer = 0;
+            this.syncActorWeaponModel(a);
+          }
+          this.input.selectWeaponIndex = undefined;
+        }
+
         if (this.input.switchWeaponQueued) {
           this.glooPreviewActive = false;
           const list = a.unlockedWeapons.length > 0 ? a.unlockedWeapons : [0];
@@ -1835,6 +1857,19 @@ export class MatchEngine {
         this.glooFireBlockTimer = 0.22;
       }
       changedHud = true;
+    }
+    if (this.input.selectWeaponIndex !== undefined) {
+      const targetIdx = this.input.selectWeaponIndex;
+      this.input.selectWeaponIndex = undefined;
+      if (a.unlockedWeapons.includes(targetIdx)) {
+        this.glooPreviewActive = false;
+        if (a.weaponIndex !== targetIdx) {
+          a.weaponIndex = targetIdx;
+          a.reloadTimer = 0;
+          this.syncActorWeaponModel(a);
+        }
+        changedHud = true;
+      }
     }
     if (this.input.switchWeaponQueued) {
       this.input.switchWeaponQueued = false;
@@ -2072,6 +2107,22 @@ export class MatchEngine {
       weaponIndex: this.localActor.weaponIndex,
       ammoInMag: this.localActor.ammoMag[this.localActor.weaponIndex],
       reserveAmmo: this.localActor.reserve[this.localActor.weaponIndex],
+      weaponSlots: (() => {
+        const list =
+          this.localActor.unlockedWeapons.length > 0
+            ? this.localActor.unlockedWeapons
+            : [this.localActor.weaponIndex];
+        const picked = list.slice(0, 3);
+        if (!picked.includes(this.localActor.weaponIndex)) {
+          picked[picked.length - 1] = this.localActor.weaponIndex;
+        }
+        return picked.map((idx) => ({
+          index: idx,
+          ammoInMag: this.localActor!.ammoMag[idx] ?? 0,
+          magSize: (WEAPON_CATALOG[idx] ?? WEAPON_CATALOG[0]).magSize,
+          reserveAmmo: this.localActor!.reserve[idx] ?? 0,
+        }));
+      })(),
       isReloading: this.localActor.reloadTimer > 0,
       isAiming: this.input.isAiming,
       scopeFov: activeWeapon.scopeFov,
