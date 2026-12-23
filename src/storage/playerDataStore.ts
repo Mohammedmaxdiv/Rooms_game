@@ -70,6 +70,14 @@ export function createInitialSettings(): AppSettings {
     voiceVolume: 0.8,
     sensitivity: 1.0,
     aimSensitivity: 0.6,
+    sensGeneral: 100,
+    sensRedDot: 100,
+    sens2x: 90,
+    sens4x: 80,
+    sensSniper: 75,
+    sensFreeCam: 70,
+    autoPickup: true,
+    vibration: true,
     voiceMode: 'off',
   };
 }
@@ -93,10 +101,12 @@ function safeParseProfile(raw: string | null): PlayerProfile {
       for (const ch of CHARACTERS) {
         const saved = parsed.customizations[ch.id];
         if (saved && typeof saved === 'object') {
+          const legacyWeapon = (saved.weaponId as string | undefined) === 'uzi_gold' ? 'mp5a5' : saved.weaponId;
           mergedCustomizations[ch.id] = {
             ...ch.defaultCustomization,
             glooSkinId: 'gloo_obsidian',
             ...saved,
+            weaponId: legacyWeapon ?? ch.defaultCustomization.weaponId,
           };
         }
       }
@@ -182,6 +192,14 @@ function safeParseSettings(raw: string | null): AppSettings {
       voiceVolume: clamp(parsed.voiceVolume, 0, 1, defaults.voiceVolume),
       sensitivity: clamp(parsed.sensitivity, 0.3, 2.5, defaults.sensitivity),
       aimSensitivity: clamp(parsed.aimSensitivity, 0.2, 2.0, defaults.aimSensitivity),
+      sensGeneral: clamp(parsed.sensGeneral, 0, 200, defaults.sensGeneral),
+      sensRedDot: clamp(parsed.sensRedDot, 0, 200, defaults.sensRedDot),
+      sens2x: clamp(parsed.sens2x, 0, 200, defaults.sens2x),
+      sens4x: clamp(parsed.sens4x, 0, 200, defaults.sens4x),
+      sensSniper: clamp(parsed.sensSniper, 0, 200, defaults.sensSniper),
+      sensFreeCam: clamp(parsed.sensFreeCam, 0, 200, defaults.sensFreeCam),
+      autoPickup: typeof parsed.autoPickup === 'boolean' ? parsed.autoPickup : defaults.autoPickup,
+      vibration: typeof parsed.vibration === 'boolean' ? parsed.vibration : defaults.vibration,
       voiceMode:
         parsed.voiceMode === 'off' ||
         parsed.voiceMode === 'listen' ||

@@ -252,19 +252,28 @@ function classifyMaterial(name: string, meshName: string): MatRole {
 
 function getWeaponWorldLength(weaponId: WeaponSlotId): number {
   switch (weaponId) {
+    case 'awm':
+      return 1.12;
+    case 'm24':
+      return 1.06;
     case 'sniper':
       return 1.02;
     case 'shotgun':
-      return 0.86;
+      return 0.88;
+    case 'm4a1':
+      return 0.88;
     case 'ar_heavy':
-      return 0.84;
+      return 0.86;
+    case 'scarl':
+      return 0.82;
     case 'ak':
-      return 0.8;
+      return 0.72;
+    case 'mp5a5':
+      return 0.62;
     case 'smg':
       return 0.56;
-    case 'uzi_gold':
-      return 0.44;
     case 'pistol':
+    case 'm1911':
       return 0.31;
     default:
       return 0.72;
@@ -491,11 +500,11 @@ export async function createCharacterRigInstance(
       const gCenter = gBox.getCenter(new THREE.Vector3());
       gun.position.set(-gCenter.x * s, -gCenter.y * s, -gCenter.z * s);
 
-      // Normalize weapon GLBs whose barrel runs along Z (e.g. uzi_gold) to match X-axis rifle models
+      // Normalize weapon GLBs whose barrel runs along -Z (awm, m24, scarl, m4a1, mp5a5, m1911) to point along +X
       const weaponNormalize = new THREE.Group();
       weaponNormalize.add(gun);
-      if (gSize.z > gSize.x * 1.35) {
-        weaponNormalize.rotation.y = Math.PI * 0.5;
+      if (gSize.z > gSize.x * 1.3) {
+        weaponNormalize.rotation.y = -Math.PI * 0.5;
       }
 
       gun.traverse((o) => {

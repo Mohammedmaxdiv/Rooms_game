@@ -874,6 +874,45 @@ export default function App() {
           onUpdateSettings={(patch) => store.updateSettings(patch)}
           onResetSettings={() => store.resetSettingsToDefault()}
           onOpenHudEditor={() => handleOpenHudEditor('settings')}
+          onOpenTraining={() => {
+            const trainingRoom: RoomFullState = {
+              id: `train-${Date.now()}`,
+              code: 'TRN0',
+              name: isAr ? 'ميدان التدريب' : 'Training Range',
+              hostPlayerId: profile.playerId,
+              hostName: profile.playerName,
+              mapId: 'white_room',
+              mode: '1v1',
+              maxPlayers: 2,
+              playerCount: 1,
+              spectatorCount: 0,
+              availableSlots: 1,
+              hasPassword: false,
+              fillBots: true,
+              botDifficulty: 'easy',
+              allowSpectators: false,
+              roundsToWin: 5,
+              status: 'in_match',
+              hostIp: '127.0.0.1',
+              port: 3000,
+              wsPath: '/ws',
+              createdAt: Date.now(),
+              participants: [
+                {
+                  playerId: profile.playerId,
+                  playerName: profile.playerName,
+                  characterId: profile.selectedCharacterId,
+                  team: 'alpha',
+                  slotIndex: 0,
+                  isHost: true,
+                  isReady: true,
+                  joinedAt: Date.now(),
+                },
+              ],
+            };
+            setActiveMatchRoom(trainingRoom);
+            setScreen('match');
+          }}
           onResetAllData={() => store.resetAll()}
           onClose={() => setScreen('main')}
         />
@@ -881,7 +920,35 @@ export default function App() {
 
       {screen === 'store' && (
         <StoreModal
+          profile={profile}
           lang={lang}
+          onSelectCharacter={(id) => store.selectCharacter(id)}
+          onEquipWeapon={(weaponId) => {
+            store.updateCharacterCustomization(profile.selectedCharacterId, {
+              weaponId,
+              equipRifle: weaponId !== 'none',
+            });
+            showToast('info', isAr ? 'تم تجهيز السلاح بنجاح' : 'Weapon equipped');
+          }}
+          onEquipOutfit={(outfitId, tintHex) => {
+            store.updateCharacterCustomization(profile.selectedCharacterId, {
+              outfitId,
+              outfitTintHex: tintHex,
+            });
+            showToast('info', isAr ? 'تم ارتداء الطقم' : 'Outfit equipped');
+          }}
+          onEquipHairstyle={(hairStyleId, hairColorHex, visorHex) => {
+            store.updateCharacterCustomization(profile.selectedCharacterId, {
+              hairStyleId,
+              hairColorHex,
+              visorHex,
+            });
+            showToast('info', isAr ? 'تم تحديث الشعر' : 'Hair updated');
+          }}
+          onEquipGlooSkin={(glooSkinId: GlooWallSkinId) => {
+            store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId });
+            showToast('info', isAr ? 'تم تجهيز درع Gloo' : 'Gloo Wall equipped');
+          }}
           onClose={() => setScreen('main')}
         />
       )}

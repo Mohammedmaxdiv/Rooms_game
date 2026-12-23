@@ -178,11 +178,16 @@ const BOT_DIFFICULTY_CONFIG: Record<BotDifficulty, BotDifficultyParams> = {
 const WEAPON_TO_SLOT_ID: Record<WeaponDef['id'], WeaponSlotId> = {
   assault_rifle: 'ak',
   ar_heavy: 'ar_heavy',
+  m4a1: 'm4a1',
+  scarl: 'scarl',
   tactical_smg: 'smg',
-  uzi_gold: 'uzi_gold',
+  mp5a5: 'mp5a5',
   shotgun: 'shotgun',
   sniper: 'sniper',
+  awm: 'awm',
+  m24: 'm24',
   pistol: 'pistol',
+  m1911: 'm1911',
 };
 
 interface ActorEntity {
@@ -1162,6 +1167,9 @@ export class MatchEngine {
       this.muzzleFlashLight.intensity = 6.5;
       this.muzzleFlashTimer = 0.055;
       this.recoilKick = 0;
+      if (this.cfg.settings.vibration && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try { navigator.vibrate(12); } catch { /* noop */ }
+      }
     }
 
     const diffCfg = BOT_DIFFICULTY_CONFIG[this.botDifficulty];
@@ -1756,7 +1764,7 @@ export class MatchEngine {
           this.input.switchWeaponQueued = false;
         }
 
-        if (this.input.lootQueued) {
+        if (this.input.lootQueued || this.cfg.settings.autoPickup) {
           const nearby = this.checkNearbyLoot(a);
           if (nearby) this.collectLoot(a, nearby);
           this.input.lootQueued = false;
@@ -1924,9 +1932,19 @@ export class MatchEngine {
 
   public addLookDelta(dx: number, dy: number): void {
     if (!this.localActor || !this.localActor.alive) return;
-    const sens = this.input.isAiming
-      ? this.cfg.settings.aimSensitivity * 0.0082
-      : this.cfg.settings.sensitivity * 0.0112;
+    const s = this.cfg.settings;
+    let sens: number;
+    if (this.input.isAiming) {
+      const fov = WEAPON_CATALOG[this.localActor.weaponIndex]?.scopeFov ?? 40;
+      const scopeVal =
+        fov <= 20 ? s.sensSniper
+        : fov <= 30 ? s.sens4x
+        : fov <= 40 ? s.sens2x
+        : s.sensRedDot;
+      sens = Math.max(0.08, scopeVal / 100) * 0.0085;
+    } else {
+      sens = Math.max(0.1, s.sensGeneral / 100) * 0.0112;
+    }
     this.localActor.yaw -= dx * sens;
     this.localActor.pitch = Math.max(-0.82, Math.min(0.72, this.localActor.pitch - dy * sens));
   }

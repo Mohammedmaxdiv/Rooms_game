@@ -94,20 +94,20 @@ export function playGunshotSfx(
   if (!ctx) return;
   const v = Math.max(0.08, Math.min(1, volumeScale));
 
-  if (weaponId === 'sniper') {
+  if (weaponId === 'sniper' || weaponId === 'awm' || weaponId === 'm24') {
     playNoiseBurst(ctx, 0.28, 'bandpass', 2400, 260, 0.34 * v);
-    playTone(ctx, 'sawtooth', 165, 42, 0.22, 0.28 * v);
+    playTone(ctx, 'sawtooth', weaponId === 'awm' ? 148 : 165, 40, 0.24, 0.3 * v);
   } else if (weaponId === 'shotgun') {
     playNoiseBurst(ctx, 0.22, 'lowpass', 2600, 180, 0.36 * v);
     playTone(ctx, 'triangle', 140, 38, 0.16, 0.24 * v);
-  } else if (weaponId === 'tactical_smg' || weaponId === 'uzi_gold') {
+  } else if (weaponId === 'tactical_smg' || weaponId === 'mp5a5') {
     playNoiseBurst(ctx, 0.065, 'bandpass', 2800, 900, 0.18 * v);
     playTone(ctx, 'square', 240, 95, 0.04, 0.09 * v);
-  } else if (weaponId === 'pistol') {
+  } else if (weaponId === 'pistol' || weaponId === 'm1911') {
     playNoiseBurst(ctx, 0.09, 'bandpass', 2200, 620, 0.2 * v);
     playTone(ctx, 'triangle', 210, 75, 0.06, 0.12 * v);
   } else {
-    // Assault rifles (AK / Heavy AR)
+    // Assault rifles (AK-47 / M4A1 / SCAR-L / AKS-74U)
     playNoiseBurst(ctx, 0.11, 'bandpass', 2100, 420, 0.25 * v);
     playTone(ctx, 'sawtooth', 190, 58, 0.08, 0.16 * v);
   }

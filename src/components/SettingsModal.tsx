@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import {
+  ChevronRight,
   Crosshair,
   Globe,
   LogOut,
   Mic,
+  Minus,
   Monitor,
   PencilLine,
   Plus,
   RefreshCw,
   RotateCcw,
   Trash2,
+  Vibrate,
   Volume2,
   VolumeX,
   Wifi,
@@ -31,12 +34,57 @@ interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onResetSettings: () => void;
   onOpenHudEditor: () => void;
+  onOpenTraining?: () => void;
   onResetAllData: () => void;
   onClose: () => void;
 }
 
 type SideCategory = 'in_match' | 'display' | 'sound' | 'network' | 'language';
-type InMatchSubTab = 'hud' | 'controls' | 'sensitivity';
+type InMatchSubTab = 'hud' | 'controls' | 'sensitivity' | 'autopickup' | 'vibration';
+type SensKey =
+  | 'sensGeneral'
+  | 'sensRedDot'
+  | 'sens2x'
+  | 'sens4x'
+  | 'sensSniper'
+  | 'sensFreeCam';
+
+type SensPresetId = 'default' | 'high' | 'low' | 'pro';
+
+const SENS_PRESETS: Record<SensPresetId, Record<SensKey, number>> = {
+  default: {
+    sensGeneral: 100,
+    sensRedDot: 100,
+    sens2x: 90,
+    sens4x: 80,
+    sensSniper: 75,
+    sensFreeCam: 70,
+  },
+  high: {
+    sensGeneral: 172,
+    sensRedDot: 175,
+    sens2x: 156,
+    sens4x: 135,
+    sensSniper: 114,
+    sensFreeCam: 78,
+  },
+  low: {
+    sensGeneral: 65,
+    sensRedDot: 70,
+    sens2x: 60,
+    sens4x: 55,
+    sensSniper: 50,
+    sensFreeCam: 45,
+  },
+  pro: {
+    sensGeneral: 145,
+    sensRedDot: 130,
+    sens2x: 112,
+    sens4x: 98,
+    sensSniper: 82,
+    sensFreeCam: 90,
+  },
+};
 
 /** Mini live HUD layout thumbnail rendered straight from real saved coordinates */
 function MiniHudPreviewCard({
@@ -62,7 +110,6 @@ function MiniHudPreviewCard({
           : 'border border-white/25 hover:border-white/55 bg-[#141519]'
       }`}
     >
-      {/* Subtle stylized arena backdrop */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
@@ -70,8 +117,6 @@ function MiniHudPreviewCard({
             'linear-gradient(180deg, #2b2c34 0%, #3d3e46 52%, #1d1e22 52%, #121316 100%)',
         }}
       />
-
-      {/* Top center Preset Label Tab matching reference #1, #2, #6 */}
       <div
         className={`absolute top-0 left-1/2 -translate-x-1/2 px-4 py-0.5 text-[10px] sm:text-[11px] font-black tracking-wider uppercase z-20 ${
           isActive ? 'bg-[#f2cf66] text-[#050506]' : 'bg-[#6f727b]/85 text-white'
@@ -81,21 +126,17 @@ function MiniHudPreviewCard({
         {preset.name}
       </div>
 
-      {/* Tiny accurate button previews at real coordinates */}
-      {/* Minimap */}
       <div
         style={{ left: `${c.minimap.xPct}%`, top: `${c.minimap.yPct}%` }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 bg-[#0a0a0d]/85 border border-white/50 pointer-events-none"
       />
-      {/* Weapon Box */}
       <div
         style={{ left: `${c.weapon_switch.xPct}%`, top: `max(12%, ${c.weapon_switch.yPct}%)` }}
         className="absolute -translate-x-1/2 bg-[#0a0a0d]/85 border border-white/45 px-1 py-0.5 pointer-events-none flex items-center gap-1"
       >
         <span className="text-[6px] font-mono font-bold text-white leading-none">30/120</span>
-        <WeaponGlyph weaponId="assault_rifle" className="w-5 h-2 text-white" />
+        <WeaponGlyph weaponId="m4a1" className="w-5 h-2 text-white" />
       </div>
-      {/* Vitals */}
       <div
         style={{ left: `${c.vitals.xPct}%`, top: `${c.vitals.yPct}%` }}
         className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col gap-0.5 pointer-events-none"
@@ -103,29 +144,24 @@ function MiniHudPreviewCard({
         <div className="w-12 h-[2px] bg-[#f2cf66]" />
         <div className="w-16 h-[3.5px] bg-white" />
       </div>
-      {/* Joystick */}
       <div
         style={{ left: `${c.joystick.xPct}%`, top: `${c.joystick.yPct}%` }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full border border-white/55 bg-black/45 flex items-center justify-center pointer-events-none"
       >
         <div className="w-2.5 h-2.5 rounded-full bg-[#d4af37]" />
       </div>
-      {/* Fire */}
       <div
         style={{ left: `${c.fire.xPct}%`, top: `${c.fire.yPct}%` }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#d4af37]/90 border border-white pointer-events-none"
       />
-      {/* Left Fire */}
       <div
         style={{ left: `${c.fire_left.xPct}%`, top: `${c.fire_left.yPct}%` }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-white/30 border border-white/75 pointer-events-none"
       />
-      {/* Scope */}
       <div
         style={{ left: `${c.aim.xPct}%`, top: `${c.aim.yPct}%` }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-black/60 border border-white/75 pointer-events-none"
       />
-      {/* Jump & Crouch & Gloo & Reload */}
       <div
         style={{ left: `${c.jump.xPct}%`, top: `${c.jump.yPct}%` }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-black/60 border border-white/70 pointer-events-none"
@@ -139,7 +175,6 @@ function MiniHudPreviewCard({
         className="absolute -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-black/60 border border-[#f2cf66]/80 pointer-events-none"
       />
 
-      {/* Centered Bold Gold CUSTOM Button on active HUD card matching reference #1, #2, #6! */}
       {isActive && (
         <button
           type="button"
@@ -157,6 +192,122 @@ function MiniHudPreviewCard({
   );
 }
 
+/** Stylized firing-range sensitivity preview graphic matching the user's attached screenshots */
+function SensitivityRangePreview({
+  activeKey,
+  caption,
+}: {
+  activeKey: SensKey;
+  caption: string;
+}) {
+  const isFreeCam = activeKey === 'sensFreeCam';
+  const isScope =
+    activeKey === 'sensRedDot' ||
+    activeKey === 'sens2x' ||
+    activeKey === 'sens4x' ||
+    activeKey === 'sensSniper';
+
+  return (
+    <div className="flex flex-col gap-1.5 min-h-0">
+      <div className="relative aspect-[3/2] w-full max-h-[240px] border border-white/25 bg-[#121318] overflow-hidden">
+        <svg
+          viewBox="0 0 360 240"
+          className="w-full h-full"
+          preserveAspectRatio="xMidYMid meet"
+          aria-hidden="true"
+        >
+          {/* Ceiling + depth perspective */}
+          <rect x="0" y="0" width="360" height="240" fill="#23242b" />
+          <polygon points="0,0 360,0 285,82 75,82" fill="#2f3038" />
+          <line x1="0" y1="0" x2="75" y2="82" stroke="#181920" strokeWidth="2" />
+          <line x1="360" y1="0" x2="285" y2="82" stroke="#181920" strokeWidth="2" />
+          <line x1="120" y1="0" x2="145" y2="82" stroke="#1d1e25" strokeWidth="1.5" />
+          <line x1="240" y1="0" x2="215" y2="82" stroke="#1d1e25" strokeWidth="1.5" />
+
+          {/* Range Floor */}
+          <polygon points="75,82 285,82 360,180 0,180" fill="#18191f" />
+          <line x1="180" y1="82" x2="180" y2="180" stroke="#30323c" strokeWidth="1.5" />
+          <line x1="125" y1="82" x2="70" y2="180" stroke="#2c2e38" strokeWidth="1.2" />
+          <line x1="235" y1="82" x2="290" y2="180" stroke="#2c2e38" strokeWidth="1.2" />
+          <line x1="55" y1="115" x2="305" y2="115" stroke="#ffffff" strokeOpacity="0.14" strokeDasharray="6 6" />
+          <line x1="25" y1="145" x2="335" y2="145" stroke="#ffffff" strokeOpacity="0.14" strokeDasharray="8 6" />
+
+          {/* Range Distance Markers */}
+          <text x="26" y="102" textAnchor="middle" fill="#f2cf66" fontSize="11" fontWeight="bold" fontFamily="monospace">10M</text>
+          <text x="142" y="96" textAnchor="middle" fill="#d4af37" fontSize="9" fontWeight="bold" fontFamily="monospace">30M</text>
+          <text x="228" y="96" textAnchor="middle" fill="#d4af37" fontSize="9" fontWeight="bold" fontFamily="monospace">50M</text>
+          <text x="328" y="102" textAnchor="middle" fill="#f2cf66" fontSize="11" fontWeight="bold" fontFamily="monospace">40M</text>
+
+          {/* Tactical Crates */}
+          <rect x="128" y="110" width="38" height="24" fill="#3a3322" stroke="#d4af37" strokeOpacity="0.5" />
+          <rect x="195" y="116" width="30" height="18" fill="#2c2820" stroke="#ffffff" strokeOpacity="0.2" />
+
+          {/* Shooting Bench Barrier */}
+          <rect x="0" y="168" width="360" height="12" fill="#141418" />
+          <rect x="0" y="180" width="360" height="60" fill="#2c2519" />
+          {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((x) => (
+            <line key={x} x1={x} y1="180" x2={x} y2="240" stroke="#18130b" strokeWidth="2" />
+          ))}
+
+          {/* Target Silhouette inside range */}
+          <circle cx="180" cy="96" r="14" fill="none" stroke="#ffffff" strokeOpacity="0.65" strokeWidth="1.4" strokeDasharray="3 3" />
+          <circle cx="180" cy="96" r="2.2" fill="#f2cf66" />
+
+          {/* Operator Silhouette */}
+          <g transform="translate(88, 122)">
+            <circle cx="18" cy="14" r="9" fill="#0d0d12" stroke="#ffffff" strokeOpacity="0.5" strokeWidth="1" />
+            <rect x="6" y="25" width="24" height="36" rx="4" fill="#18181f" stroke="#f2cf66" strokeOpacity="0.65" strokeWidth="1.2" />
+            <rect x="8" y="62" width="8" height="44" rx="2" fill="#0f1014" />
+            <rect x="20" y="62" width="8" height="44" rx="2" fill="#0f1014" />
+          </g>
+
+          {/* Gesture Arrow Overlay matching reference screenshots */}
+          {isFreeCam ? (
+            <g>
+              <circle cx="272" cy="108" r="20" fill="#f2cf66" fillOpacity="0.16" stroke="#f2cf66" strokeWidth="2" strokeDasharray="4 3" />
+              <circle cx="272" cy="108" r="6" fill="#ffffff" />
+              <path d="M272 108 L296 156" stroke="#ffffff" strokeWidth="12" strokeOpacity="0.28" strokeLinecap="round" />
+              <path d="M272 108 L296 156" stroke="#f2cf66" strokeWidth="2.5" strokeLinecap="round" />
+            </g>
+          ) : isScope ? (
+            <g>
+              <circle cx="180" cy="96" r="46" fill="none" stroke="#f2cf66" strokeWidth="2" />
+              <line x1="126" y1="96" x2="234" y2="96" stroke="#f2cf66" strokeOpacity="0.85" strokeWidth="1.2" />
+              <line x1="180" y1="42" x2="180" y2="150" stroke="#f2cf66" strokeOpacity="0.85" strokeWidth="1.2" />
+              <circle cx="180" cy="96" r="3.5" fill="#f2cf66" />
+              <path d="M200 112 L255 96" stroke="#f2cf66" strokeWidth="3" strokeLinecap="round" />
+            </g>
+          ) : (
+            <g>
+              <path
+                d="M196 108 Q228 84 268 100"
+                fill="none"
+                stroke="#f2cf66"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+              />
+              <polygon points="274,102 260,92 262,107" fill="#f2cf66" />
+              <polygon points="190,111 205,112 199,98" fill="#f2cf66" />
+              <circle cx="242" cy="118" r="9" fill="#ffffff" fillOpacity="0.3" stroke="#ffffff" strokeWidth="1.6" />
+              <path d="M242 118 L256 154" stroke="#ffffff" strokeWidth="9" strokeOpacity="0.24" strokeLinecap="round" />
+            </g>
+          )}
+        </svg>
+
+        {/* Bottom-left subtle HP bar matching reference firing-range thumbnail */}
+        <div className="absolute bottom-2 left-2 right-20 pointer-events-none">
+          <div className="text-[8px] font-mono font-bold text-white/85 mb-0.5">HP 200/200</div>
+          <div className="h-[3px] bg-white/85 w-2/3" />
+        </div>
+      </div>
+
+      <p className="text-[11px] font-semibold text-[#e6e6ec] leading-snug">
+        {caption}
+      </p>
+    </div>
+  );
+}
+
 export function SettingsModal({
   settings,
   networkInfo,
@@ -165,12 +316,15 @@ export function SettingsModal({
   onUpdateSettings,
   onResetSettings,
   onOpenHudEditor,
+  onOpenTraining,
   onResetAllData,
   onClose,
 }: SettingsModalProps) {
   const isAr = settings.language === 'ar';
   const [category, setCategory] = useState<SideCategory>('in_match');
-  const [subTab, setSubTab] = useState<InMatchSubTab>('hud');
+  const [subTab, setSubTab] = useState<InMatchSubTab>('sensitivity');
+  const [activeSensKey, setActiveSensKey] = useState<SensKey>('sensGeneral');
+  const [sensPreset, setSensPreset] = useState<SensPresetId>('default');
   const [confirmReset, setConfirmReset] = useState(false);
 
   const sidebarItems: { id: SideCategory; label: string; icon: React.ReactNode }[] = [
@@ -185,7 +339,74 @@ export function SettingsModal({
     { id: 'hud', label: 'HUD' },
     { id: 'controls', label: isAr ? 'التحكم' : 'CONTROLS' },
     { id: 'sensitivity', label: isAr ? 'الحساسية' : 'SENSITIVITY' },
+    { id: 'autopickup', label: isAr ? 'التقاط تلقائي' : 'AUTO PICKUP' },
+    { id: 'vibration', label: isAr ? 'الاهتزاز' : 'VIBRATION' },
   ];
+
+  const sensRows: { key: SensKey; label: string; caption: string }[] = [
+    {
+      key: 'sensGeneral',
+      label: isAr ? 'عام' : 'General',
+      caption: isAr
+        ? 'حساسية دوران الكاميرا والتوجيه العام داخل المعركة'
+        : 'The sensitivity of camera rotation during general movement',
+    },
+    {
+      key: 'sensRedDot',
+      label: isAr ? 'نقطة حمراء (Red Dot)' : 'Red Dot',
+      caption: isAr
+        ? 'حساسية التصويب عند استخدام النقطة الحمراء أو الأسلحة القريبة'
+        : 'The sensitivity while aiming through a Red Dot sight',
+    },
+    {
+      key: 'sens2x',
+      label: isAr ? 'منظار 2x' : '2x Scope',
+      caption: isAr
+        ? 'حساسية الحركة عند استخدام منظار 2x المتوسط'
+        : 'The sensitivity while aiming through a 2x Scope',
+    },
+    {
+      key: 'sens4x',
+      label: isAr ? 'منظار 4x' : '4x Scope',
+      caption: isAr
+        ? 'حساسية التصويب الدقيق باستخدام منظار 4x للبنادق الهجومية'
+        : 'The sensitivity while aiming through a 4x Scope',
+    },
+    {
+      key: 'sensSniper',
+      label: isAr ? 'منظار القناصة' : 'Sniper Scope',
+      caption: isAr
+        ? 'حساسية القناصة (AWM / M24) عند التكبير العالي'
+        : 'The sensitivity while aiming with AWM or M24 Sniper Scopes',
+    },
+    {
+      key: 'sensFreeCam',
+      label: isAr ? 'زر الكاميرا الحرة' : 'Free Camera Button',
+      caption: isAr
+        ? 'حساسية السحب بزر الكاميرا الحرة لتفقد المحيط أثناء الجري'
+        : 'The sensitivity of dragging with Free Camera',
+    },
+  ];
+
+  const activeSensRow = sensRows.find((r) => r.key === activeSensKey) ?? sensRows[0];
+
+  const handleApplySensPreset = (presetId: SensPresetId) => {
+    setSensPreset(presetId);
+    const p = SENS_PRESETS[presetId];
+    onUpdateSettings({
+      ...p,
+      sensitivity: Number((p.sensGeneral / 100).toFixed(2)),
+      aimSensitivity: Number((p.sensRedDot / 100).toFixed(2)),
+    });
+  };
+
+  const handleSetSensValue = (key: SensKey, rawVal: number) => {
+    const val = Math.max(0, Math.min(200, Math.round(rawVal)));
+    const patch: Partial<AppSettings> = { [key]: val };
+    if (key === 'sensGeneral') patch.sensitivity = Number((val / 100).toFixed(2));
+    if (key === 'sensRedDot') patch.aimSensitivity = Number((val / 100).toFixed(2));
+    onUpdateSettings(patch);
+  };
 
   const tiers: { id: GraphicsTier; label: string }[] = [
     { id: 'low', label: isAr ? 'منخفض' : 'LOW' },
@@ -224,9 +445,9 @@ export function SettingsModal({
       className="fixed inset-0 z-40 flex bg-[#050506] text-white select-none overflow-hidden"
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      {/* LEFT / START SIDEBAR matching reference #1, #2, #6 */}
-      <aside className="w-[144px] sm:w-[178px] bg-[#0a0a0d] border-e border-white/15 flex flex-col justify-between shrink-0 py-3">
-        <div className="space-y-0.5 pt-2 sm:pt-4">
+      {/* Vertical Sidebar matching reference */}
+      <aside className="w-[132px] sm:w-[172px] bg-[#0a0a0d] border-e border-white/15 flex flex-col justify-between shrink-0 py-2.5">
+        <div className="space-y-0.5 pt-1 sm:pt-3">
           {sidebarItems.map((item) => {
             const active = category === item.id;
             return (
@@ -234,7 +455,7 @@ export function SettingsModal({
                 key={item.id}
                 type="button"
                 onClick={() => setCategory(item.id)}
-                className={`w-full h-10 px-3 sm:px-4 flex items-center gap-2.5 text-xs font-black tracking-wide transition-colors cursor-pointer ${
+                className={`w-full h-9 sm:h-10 px-3 flex items-center gap-2 text-[11px] sm:text-xs font-black tracking-wide transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#f2cf66] text-[#050506]'
                     : 'text-white/85 hover:bg-white/10 hover:text-white'
@@ -247,12 +468,11 @@ export function SettingsModal({
           })}
         </div>
 
-        {/* Bottom Sidebar Return to Lobby button */}
-        <div className="px-2.5">
+        <div className="px-2">
           <button
             type="button"
             onClick={onClose}
-            className="w-full h-9 px-3 bg-[#15151b] hover:bg-[#22222b] border border-white/20 text-[11px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full h-9 px-2.5 bg-[#15151b] hover:bg-[#22222b] border border-white/20 text-[11px] font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5 text-[#f2cf66]" />
             <span className="truncate">{isAr ? 'العودة للوبي' : 'BACK TO LOBBY'}</span>
@@ -260,10 +480,10 @@ export function SettingsModal({
         </div>
       </aside>
 
-      {/* MAIN RIGHT AREA */}
+      {/* Main Content Area */}
       <section className="flex-1 min-w-0 flex flex-col bg-[#08080b]">
-        {/* Top Header Bar: SETTINGS + Close X */}
-        <header className="h-11 px-4 sm:px-5 border-b border-white/15 flex items-center justify-between shrink-0">
+        {/* Header Bar */}
+        <header className="h-10 px-3 sm:px-5 border-b border-white/15 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <span className="w-1.5 h-4 bg-[#f2cf66]" />
             <h1 className="text-sm sm:text-base font-black tracking-widest uppercase text-white">
@@ -280,10 +500,10 @@ export function SettingsModal({
           </button>
         </header>
 
-        {/* Sub-Tabs Strip inside IN-MATCH matching reference #1, #2, #6 */}
+        {/* Sub-Tabs Strip inside IN-MATCH */}
         {category === 'in_match' && (
-          <div className="px-3 sm:px-5 pt-2.5 shrink-0">
-            <div className="grid grid-cols-3 bg-[#141418] border border-white/15 max-w-xl">
+          <div className="px-3 sm:px-5 pt-2 shrink-0">
+            <div className="grid grid-cols-5 bg-[#141418] border border-white/15 overflow-x-auto">
               {subTabs.map((t) => {
                 const active = subTab === t.id;
                 return (
@@ -291,7 +511,7 @@ export function SettingsModal({
                     key={t.id}
                     type="button"
                     onClick={() => setSubTab(t.id)}
-                    className={`h-8 sm:h-9 text-xs font-black tracking-widest uppercase cursor-pointer relative ${
+                    className={`h-8 text-[10px] sm:text-xs font-black tracking-wide uppercase cursor-pointer relative whitespace-nowrap px-1 ${
                       active ? 'bg-white text-[#050506]' : 'text-white/80 hover:text-white'
                     }`}
                   >
@@ -306,7 +526,7 @@ export function SettingsModal({
           </div>
         )}
 
-        {/* Scrollable Content */}
+        {/* Main Scroll Area */}
         <main className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 py-2.5">
           {category === 'in_match' && subTab === 'hud' && (
             <div className="grid grid-cols-2 gap-2.5">
@@ -372,40 +592,182 @@ export function SettingsModal({
             </div>
           )}
 
+          {/* EXACT REFERENCE SENSITIVITY TAB */}
           {category === 'in_match' && subTab === 'sensitivity' && (
-            <div className="max-w-xl space-y-3">
-              <div className="bg-[#121216] border border-white/15 p-3.5 space-y-3">
-                <label className="block space-y-1">
-                  <div className="flex justify-between text-xs font-bold text-white">
-                    <span>{isAr ? 'حساسية الكاميرا (عام)' : 'Look Sensitivity (General)'}</span>
-                    <span className="font-mono text-[#f2cf66]">{settings.sensitivity.toFixed(1)}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.4}
-                    max={2.4}
-                    step={0.1}
-                    value={settings.sensitivity}
-                    onChange={(e) => onUpdateSettings({ sensitivity: Number(e.target.value) })}
-                    className="w-full accent-[#f2cf66]"
-                  />
-                </label>
+            <div className="flex flex-col sm:flex-row items-start gap-3">
+              {/* Left Tactical Range Preview */}
+              <div className="hidden sm:flex sm:w-[38%] max-w-[360px] flex-col shrink-0">
+                <SensitivityRangePreview
+                  activeKey={activeSensKey}
+                  caption={activeSensRow.caption}
+                />
+              </div>
 
-                <label className="block space-y-1">
-                  <div className="flex justify-between text-xs font-bold text-white">
-                    <span>{isAr ? 'حساسية التلسكوب (Scope)' : 'Scope Sensitivity (ADS)'}</span>
-                    <span className="font-mono text-[#f2cf66]">{settings.aimSensitivity.toFixed(1)}</span>
+              {/* Right 6-Slider Panel */}
+              <div className="w-full flex-1 min-w-0 flex flex-col gap-1">
+                {/* Header + Preset Selector */}
+                <div className="flex items-center justify-between gap-2 pb-0.5 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-1 h-3.5 bg-[#f2cf66]" />
+                    <span className="text-xs font-black tracking-widest uppercase text-white">
+                      {isAr ? 'الحساسية' : 'SENSITIVITY'}
+                    </span>
                   </div>
-                  <input
-                    type="range"
-                    min={0.3}
-                    max={1.8}
-                    step={0.1}
-                    value={settings.aimSensitivity}
-                    onChange={(e) => onUpdateSettings({ aimSensitivity: Number(e.target.value) })}
-                    className="w-full accent-[#f2cf66]"
-                  />
-                </label>
+                  <select
+                    value={sensPreset}
+                    onChange={(e) => handleApplySensPreset(e.target.value as SensPresetId)}
+                    className="h-6 sm:h-7 bg-[#141418] border border-white/25 px-2.5 text-[11px] font-black text-white uppercase cursor-pointer"
+                    aria-label="Sensitivity preset"
+                  >
+                    <option value="default">{isAr ? 'افتراضي' : 'DEFAULT'}</option>
+                    <option value="high">{isAr ? 'عالي' : 'HIGH'}</option>
+                    <option value="pro">{isAr ? 'احترافي' : 'PRO'}</option>
+                    <option value="low">{isAr ? 'منخفض' : 'LOW'}</option>
+                  </select>
+                </div>
+
+                {/* 6 Tactile Rows (0 - 200) — guaranteed single-screen fit on 844x390 */}
+                <div className="flex flex-col gap-1 lg:gap-2">
+                  {sensRows.map((row) => {
+                    const value = settings[row.key] ?? 100;
+                    const active = activeSensKey === row.key;
+                    const pct = (value / 200) * 100;
+                    return (
+                      <div
+                        key={row.key}
+                        onClick={() => setActiveSensKey(row.key)}
+                        className={`h-[30px] lg:h-[44px] px-2.5 flex items-center gap-2 sm:gap-3 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#1a1810] border border-[#f2cf66]'
+                            : 'bg-[#121217] border border-white/15 hover:border-white/35'
+                        }`}
+                      >
+                        <span className="w-[100px] sm:w-[132px] text-[10px] sm:text-[11px] font-extrabold text-white truncate shrink-0">
+                          {row.label}
+                        </span>
+
+                        <span className="w-7 text-end text-[11px] sm:text-xs font-mono font-black tabular-nums text-white shrink-0">
+                          {value}
+                        </span>
+
+                        {/* Strict LTR control cluster so - [gold fill ====|----] + never invert in Arabic RTL */}
+                        <div className="flex-1 min-w-[90px] flex items-center gap-1.5 sm:gap-2" dir="ltr">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveSensKey(row.key);
+                              handleSetSensValue(row.key, value - 5);
+                            }}
+                            className="w-5 h-5 lg:w-6 lg:h-6 bg-white hover:bg-[#f2cf66] text-[#050506] flex items-center justify-center shrink-0 cursor-pointer"
+                            aria-label={`Decrease ${row.label}`}
+                          >
+                            <Minus className="w-3 h-3 stroke-[3]" />
+                          </button>
+
+                          <div className="relative flex-1 min-w-[50px] h-5 flex items-center">
+                            <div className="w-full h-1.5 bg-white/15 relative overflow-hidden pointer-events-none">
+                              <div
+                                className="h-full bg-[#f2cf66]"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <div
+                              className="w-2.5 h-3.5 lg:h-4 bg-white border border-[#050506] absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none"
+                              style={{ left: `${pct}%` }}
+                            />
+                            <input
+                              type="range"
+                              min={0}
+                              max={200}
+                              step={1}
+                              value={value}
+                              onFocus={() => setActiveSensKey(row.key)}
+                              onChange={(e) => {
+                                setActiveSensKey(row.key);
+                                handleSetSensValue(row.key, Number(e.target.value));
+                              }}
+                              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                              aria-label={row.label}
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveSensKey(row.key);
+                              handleSetSensValue(row.key, value + 5);
+                            }}
+                            className="w-5 h-5 lg:w-6 lg:h-6 bg-white hover:bg-[#f2cf66] text-[#050506] flex items-center justify-center shrink-0 cursor-pointer"
+                            aria-label={`Increase ${row.label}`}
+                          >
+                            <Plus className="w-3 h-3 stroke-[3]" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {category === 'in_match' && subTab === 'autopickup' && (
+            <div className="max-w-xl space-y-2.5">
+              <div className="bg-[#121216] border border-white/15 p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-extrabold text-white">
+                    {isAr ? 'الالتقاط التلقائي لصناديق اللوت' : 'Auto Pickup Loot Crates'}
+                  </div>
+                  <div className="text-[10px] text-[#9e9ea6]">
+                    {isAr
+                      ? 'يلتقط الأسلحة والذخيرة والدرع تلقائياً عند الاقتراب من الصندوق'
+                      : 'Automatically collects weapons, ammo, and supplies when close to a crate'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ autoPickup: !settings.autoPickup })}
+                  className={`px-4 h-8 text-xs font-black cursor-pointer shrink-0 ${
+                    settings.autoPickup
+                      ? 'bg-[#f2cf66] text-[#050506]'
+                      : 'bg-[#050506] text-[#9e9ea6] border border-white/20'
+                  }`}
+                >
+                  {settings.autoPickup ? (isAr ? 'مفعّل' : 'ON') : isAr ? 'مغلق' : 'OFF'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {category === 'in_match' && subTab === 'vibration' && (
+            <div className="max-w-xl space-y-2.5">
+              <div className="bg-[#121216] border border-white/15 p-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Vibrate className="w-4 h-4 text-[#f2cf66] shrink-0" />
+                  <div>
+                    <div className="text-xs font-extrabold text-white">
+                      {isAr ? 'اهتزاز عند إطلاق النار' : 'Haptic Firing Vibration'}
+                    </div>
+                    <div className="text-[10px] text-[#9e9ea6]">
+                      {isAr
+                        ? 'تفعيل اهتزاز خفيف على الجوال عند كل طلقة'
+                        : 'Light mobile haptic pulse when firing weapons'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ vibration: !settings.vibration })}
+                  className={`px-4 h-8 text-xs font-black cursor-pointer shrink-0 ${
+                    settings.vibration
+                      ? 'bg-[#f2cf66] text-[#050506]'
+                      : 'bg-[#050506] text-[#9e9ea6] border border-white/20'
+                  }`}
+                >
+                  {settings.vibration ? (isAr ? 'مفعّل' : 'ON') : isAr ? 'مغلق' : 'OFF'}
+                </button>
               </div>
             </div>
           )}
@@ -645,9 +1007,9 @@ export function SettingsModal({
           )}
         </main>
 
-        {/* Bottom Footer Action Bar inside HUD Tab matching reference #1 & #6 (MORE HUD Gold CTA) */}
+        {/* Bottom Action Footer for HUD Tab */}
         {category === 'in_match' && subTab === 'hud' && (
-          <footer className="h-12 px-3 sm:px-5 border-t border-white/15 bg-[#0a0a0d] flex items-center justify-between gap-2 shrink-0">
+          <footer className="h-11 px-3 sm:px-5 border-t border-white/15 bg-[#0a0a0d] flex items-center justify-between gap-2 shrink-0">
             <button
               type="button"
               onClick={handleResetAllHuds}
@@ -660,11 +1022,36 @@ export function SettingsModal({
             <button
               type="button"
               onClick={handleAddHudPreset}
-              className="h-9 px-5 bg-[#f2cf66] hover:bg-[#ffe07a] text-[#050506] text-xs font-black tracking-wider uppercase flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-4 bg-[#f2cf66] hover:bg-[#ffe07a] text-[#050506] text-xs font-black tracking-wider uppercase flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{isAr ? 'إضافة تخطيط HUD' : 'MORE HUD'}</span>
             </button>
+          </footer>
+        )}
+
+        {/* Bottom Action Footer for SENSITIVITY Tab matching reference (Reset + Gold TRAINING >>) */}
+        {category === 'in_match' && subTab === 'sensitivity' && (
+          <footer className="h-10 px-3 sm:px-5 border-t border-white/15 bg-[#0a0a0d] flex items-center justify-between shrink-0">
+            <button
+              type="button"
+              onClick={() => handleApplySensPreset('default')}
+              className="w-8 h-8 border border-white/20 bg-[#16161b] hover:border-[#f2cf66] flex items-center justify-center text-white cursor-pointer"
+              title={isAr ? 'إعادة ضبط الحساسية' : 'Reset Sensitivity'}
+            >
+              <RotateCcw className="w-4 h-4 text-[#f2cf66]" />
+            </button>
+
+            {onOpenTraining && (
+              <button
+                type="button"
+                onClick={onOpenTraining}
+                className="flex items-center gap-1 text-xs font-black tracking-widest uppercase text-[#f2cf66] hover:text-white border-b-2 border-[#f2cf66] pb-0.5 cursor-pointer"
+              >
+                <span>{isAr ? 'التدريب' : 'TRAINING'}</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
           </footer>
         )}
       </section>

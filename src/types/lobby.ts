@@ -15,11 +15,16 @@ export type CharacterId =
 export type WeaponSlotId =
   | 'ak'
   | 'ar_heavy'
+  | 'm4a1'
+  | 'scarl'
   | 'smg'
+  | 'mp5a5'
   | 'shotgun'
   | 'sniper'
-  | 'uzi_gold'
+  | 'awm'
+  | 'm24'
   | 'pistol'
+  | 'm1911'
   | 'none';
 
 export type ModelFormat = 'GLB' | 'VRM';
@@ -169,6 +174,14 @@ export interface AppSettings {
   voiceVolume: number;
   sensitivity: number;
   aimSensitivity: number;
+  sensGeneral: number;
+  sensRedDot: number;
+  sens2x: number;
+  sens4x: number;
+  sensSniper: number;
+  sensFreeCam: number;
+  autoPickup: boolean;
+  vibration: boolean;
   voiceMode: VoiceMode;
 }
 
