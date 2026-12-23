@@ -187,6 +187,8 @@ export function MatchHud({
 
   const onLookDeltaRef = useRef(onLookDelta);
   onLookDeltaRef.current = onLookDelta;
+  const isFiringRef = useRef(hud.isFiring);
+  isFiringRef.current = hud.isFiring;
 
   useEffect(() => {
     return () => {
@@ -204,8 +206,8 @@ export function MatchHud({
     const step = () => {
       const st = fireStickRef.current;
       if (!st) return;
-      if (Math.abs(st.tiltX) > 6 || Math.abs(st.tiltY) > 6) {
-        onLookDeltaRef.current(st.tiltX * 0.22, st.tiltY * 0.16);
+      if (Math.abs(st.tiltX) > 14 || Math.abs(st.tiltY) > 14) {
+        onLookDeltaRef.current(st.tiltX * 0.2, st.tiltY * 0.14);
       }
       fireRafRef.current = requestAnimationFrame(step);
     };
@@ -259,7 +261,10 @@ export function MatchHud({
     if (knobEl) {
       knobEl.style.transform = `translate(${ox}px, ${oy}px)`;
     }
-    onLookDelta(stepDx * 1.15, stepDy * 1.15);
+    // Only rotate when user intentionally tilts the Fire-Stick beyond lock deadzone
+    if (dist > 14) {
+      onLookDelta(stepDx * 1.1, stepDy * 1.1);
+    }
   };
 
   const handleFireStickUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -352,6 +357,8 @@ export function MatchHud({
     const dy = e.clientY - lookRef.current.lastY;
     lookRef.current.lastX = e.clientX;
     lookRef.current.lastY = e.clientY;
+    // Lock aiming spot steady while firing; moves normally the moment firing stops
+    if (isFiringRef.current) return;
     onLookDelta(dx, dy);
   };
   const onLookUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -475,7 +482,7 @@ export function MatchHud({
         />
       )}
 
-      {/* Center Reticle + Hit Confirm Flash */}
+      {/* Center Reticle + Locked Firing Brackets + Hit Confirm Flash */}
       {!hud.isSpectating && (
         <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-[10]">
           {hud.hitConfirmKind !== 'none' && (
@@ -489,17 +496,22 @@ export function MatchHud({
             </svg>
           )}
           <div
-            className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform ${
+            className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform duration-75 ${
               hud.isAiming
                 ? 'border border-transparent scale-75'
-                : 'border border-white/80'
+                : hud.isFiring
+                  ? 'border-2 border-[#f2cf66] scale-90 shadow-[0_0_8px_rgba(242,207,102,0.55)]'
+                  : 'border border-white/85'
             }`}
           >
             <div
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ backgroundColor: hitColor }}
+              className={`rounded-full ${hud.isFiring ? 'w-2 h-2' : 'w-1.5 h-1.5'}`}
+              style={{ backgroundColor: hud.isFiring && hud.hitConfirmKind === 'none' ? '#f2cf66' : hitColor }}
             />
           </div>
+          {hud.isFiring && !hud.isAiming && (
+            <div className="absolute -inset-2 pointer-events-none border border-[#d4af37]/45 rounded-full" />
+          )}
         </div>
       )}
 

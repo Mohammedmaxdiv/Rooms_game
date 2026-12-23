@@ -1,16 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Backpack,
-  Crown,
-  Pause,
-  Play,
-  ShoppingBag,
-  Sliders,
-  Trophy,
-  User,
-  Users,
-  Wifi,
-} from 'lucide-react';
+import { Pause, RotateCw } from 'lucide-react';
 import { playUiTone } from './audio/uiAudio';
 import { CharactersPage } from './components/CharactersPage';
 import { CreateRoomModal } from './components/CreateRoomModal';
@@ -18,12 +7,11 @@ import { CustomizeCharacterModal } from './components/CustomizeCharacterModal';
 import { InventoryModal } from './components/InventoryModal';
 import { JoinRoomsScreen } from './components/JoinRoomsScreen';
 import { LobbyViewport } from './components/LobbyViewport';
-import { RoomGamesLogo } from './components/RoomGamesLogo';
+import { MainLobbyOverlay } from './components/MainLobbyOverlay';
 import { RoomLobbyScreen } from './components/RoomLobbyScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { StatsModal } from './components/StatsModal';
 import { StoreModal } from './components/StoreModal';
-import { TopPlayerBar } from './components/TopPlayerBar';
 import { CHARACTERS, CHARACTER_MAP } from './data/characters';
 import { TRANSLATIONS } from './data/i18n';
 import { MatchEngine, MatchHudSnapshot, MatchInputState } from './game/MatchEngine';
@@ -194,6 +182,36 @@ export default function App() {
     document.documentElement.lang = lang;
     document.documentElement.dir = isAr ? 'rtl' : 'ltr';
   }, [lang, isAr]);
+
+  // Enforce Landscape-Only mode across Web, Mobile Browsers & Android WebView
+  const [isPortraitMobile, setIsPortraitMobile] = useState(false);
+  useEffect(() => {
+    const checkOrientation = () => {
+      const portrait = window.innerHeight > window.innerWidth && window.innerWidth < 900;
+      setIsPortraitMobile(portrait);
+    };
+    checkOrientation();
+    window.addEventListener('resize', checkOrientation);
+    window.addEventListener('orientationchange', checkOrientation);
+
+    const tryLockLandscape = () => {
+      const orient = window.screen.orientation as ScreenOrientation & {
+        lock?: (mode: string) => Promise<void>;
+      };
+      if (orient && typeof orient.lock === 'function') {
+        orient.lock('landscape').catch(() => {
+          // Browsers require fullscreen/gesture or ignore on desktop
+        });
+      }
+    };
+    tryLockLandscape();
+    window.addEventListener('pointerdown', tryLockLandscape, { once: true });
+
+    return () => {
+      window.removeEventListener('resize', checkOrientation);
+      window.removeEventListener('orientationchange', checkOrientation);
+    };
+  }, []);
 
   const disconnectSocket = useCallback(() => {
     socketRef.current?.disconnect();
@@ -583,151 +601,24 @@ export default function App() {
         />
       )}
 
-      {/* Main Lobby Overlay — Clean, organized, 3D character 100% unobstructed */}
+      {/* Main Lobby Overlay — Exact Free Fire landscape layout in Black / Gold / White */}
       {screen === 'main' && (
-        <div className="relative z-10 flex flex-col justify-between h-full p-3 sm:p-5 pointer-events-none">
-          {/* Top Bar */}
-          <div className="flex items-start justify-between gap-3 pt-[max(0.25rem,env(safe-area-inset-top))]">
-            <div className="pointer-events-auto">
-              <TopPlayerBar
-                profile={profile}
-                levelPrefix="Lv."
-                profileLabel={isAr ? 'الملف الشخصي' : 'Profile'}
-                settingsLabel={isAr ? 'الإعدادات' : 'Settings'}
-                resetViewLabel={isAr ? 'إعادة ضبط الكاميرا' : 'Reset Camera'}
-                onOpenProfile={() => {
-                  playUiTone('open', settings.sfxEnabled);
-                  setScreen('profile');
-                }}
-                onOpenSettings={() => {
-                  playUiTone('open', settings.sfxEnabled);
-                  setScreen('settings');
-                }}
-                onResetView={() => {
-                  playUiTone('select', settings.sfxEnabled);
-                  setResetSignal((n) => n + 1);
-                }}
-              />
-            </div>
-
-            <div className="hidden sm:flex fixed top-2.5 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
-              <RoomGamesLogo />
-            </div>
-          </div>
-
-          {/* Slim Organized Side Rail — Zero floating panels over the character */}
-          <div className="flex-1 flex items-center justify-end my-2 min-h-0">
-            <nav
-              aria-label={isAr ? 'القائمة' : 'Menu'}
-              className="flex flex-col gap-2 pointer-events-auto"
-            >
-              {[
-                {
-                  id: 'characters' as const,
-                  label: isAr ? 'الشخصيات' : 'Characters',
-                  icon: <Users className="w-4 h-4 text-[#d4af37]" />,
-                },
-                {
-                  id: 'customize' as const,
-                  label: isAr ? 'تخصيص' : 'Customize',
-                  icon: <Sliders className="w-4 h-4 text-[#d4af37]" />,
-                },
-                {
-                  id: 'inventory' as const,
-                  label: isAr ? 'المخزون' : 'Inventory',
-                  icon: <Backpack className="w-4 h-4 text-[#d4af37]" />,
-                },
-                {
-                  id: 'stats' as const,
-                  label: isAr ? 'الإحصائيات' : 'Stats',
-                  icon: <Trophy className="w-4 h-4 text-[#d4af37]" />,
-                },
-                {
-                  id: 'profile' as const,
-                  label: isAr ? 'الملف' : 'Profile',
-                  icon: <User className="w-4 h-4 text-[#d4af37]" />,
-                },
-                {
-                  id: 'store' as const,
-                  label: isAr ? 'المتجر' : 'Store',
-                  icon: <ShoppingBag className="w-4 h-4 text-[#d4af37]" />,
-                },
-              ].map((btn) => (
-                <button
-                  key={btn.id}
-                  type="button"
-                  onClick={() => {
-                    if (btn.id === 'customize') {
-                      handleOpenCustomize();
-                    } else {
-                      playUiTone('open', settings.sfxEnabled);
-                      setScreen(btn.id);
-                    }
-                  }}
-                  className="rg-panel h-11 px-3.5 rounded-xl flex items-center gap-2.5 text-xs font-extrabold text-white hover:border-[#f2cf66] transition cursor-pointer"
-                >
-                  {btn.icon}
-                  <span className="hidden sm:inline">{btn.label}</span>
-                </button>
-              ))}
-            </nav>
-          </div>
-
-          {/* Bottom Dock: Developer Credit + Selected Hero Chip + Primary CTA "بدء روم" */}
-          <div className="flex flex-wrap items-end justify-between gap-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-            <div className="flex items-center gap-2.5 pointer-events-auto">
-              {/* Footer Credit strictly محمد عاصم / Mohammed Asim */}
-              <div className="rg-panel rounded-xl px-3.5 py-2 flex items-center gap-2.5">
-                <Crown className="w-4 h-4 text-[#d4af37] fill-[#d4af37] shrink-0" />
-                <div className="leading-tight">
-                  <div className="text-[10px] text-[#949494] font-semibold">
-                    {isAr ? 'تطوير' : 'Developed by'}
-                  </div>
-                  <div className="text-xs font-extrabold text-white">
-                    {isAr ? 'محمد عاصم' : 'Mohammed Asim'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="rg-panel rounded-xl px-3 py-2 hidden md:flex items-center gap-2 text-[11px] font-bold">
-                <Wifi className="w-4 h-4 text-[#d4af37]" />
-                <span className="text-white">
-                  {lanState === 'connected'
-                    ? networkInfo?.primaryIp ?? (isAr ? 'خادم متصل' : 'Server Online')
-                    : isAr
-                      ? 'خادم تلقائي جاهز'
-                      : 'Auto-Host Ready'}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 pointer-events-auto">
-              <button
-                type="button"
-                onClick={() => {
-                  playUiTone('open', settings.sfxEnabled);
-                  setScreen('characters');
-                }}
-                className="rg-btn-dark h-12 sm:h-14 px-4 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer"
-              >
-                <Users className="w-4 h-4 text-[#d4af37]" />
-                <span>{isAr ? activeCharacter.nameAr : activeCharacter.nameEn}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  playUiTone('confirm', settings.sfxEnabled);
-                  setScreen('rooms_gateway');
-                }}
-                className="rg-btn-gold rg-gold-glow h-12 sm:h-14 px-7 sm:px-10 rounded-2xl text-sm sm:text-base font-extrabold flex items-center gap-2 cursor-pointer"
-              >
-                <Play className="w-5 h-5 fill-current" />
-                <span>{isAr ? 'بدء روم' : 'Start Room'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <MainLobbyOverlay
+          profile={profile}
+          activeCharacter={activeCharacter}
+          lang={lang}
+          lanState={lanState}
+          networkInfo={networkInfo}
+          onNavigate={(target) => {
+            playUiTone(target === 'rooms_gateway' ? 'confirm' : 'open', settings.sfxEnabled);
+            setScreen(target);
+          }}
+          onOpenCustomize={handleOpenCustomize}
+          onResetView={() => {
+            playUiTone('select', settings.sfxEnabled);
+            setResetSignal((n) => n + 1);
+          }}
+        />
       )}
 
       {/* Active 3D Match Viewport */}
@@ -978,6 +869,8 @@ export default function App() {
         <SettingsModal
           settings={settings}
           networkInfo={networkInfo}
+          layoutState={hudLayoutState}
+          onChangeLayoutState={handleUpdateHudLayout}
           onUpdateSettings={(patch) => store.updateSettings(patch)}
           onResetSettings={() => store.resetSettingsToDefault()}
           onOpenHudEditor={() => handleOpenHudEditor('settings')}
@@ -1000,6 +893,42 @@ export default function App() {
           dir={isAr ? 'rtl' : 'ltr'}
         >
           {toast.text}
+        </div>
+      )}
+
+      {/* Landscape-Only Enforcement Overlay on Portrait Mobile Phones */}
+      {isPortraitMobile && (
+        <div
+          className="fixed inset-0 z-[999] bg-[#050506] flex flex-col items-center justify-center p-6 text-center gap-5"
+          dir={isAr ? 'rtl' : 'ltr'}
+        >
+          <div className="w-20 h-20 border-2 border-[#f2cf66] bg-[#12100a] flex items-center justify-center">
+            <RotateCw className="w-10 h-10 text-[#f2cf66] animate-spin" style={{ animationDuration: '3.5s' }} />
+          </div>
+          <div className="space-y-2 max-w-xs">
+            <h2 className="text-xl font-black text-white">
+              {isAr ? 'أدر هاتفك للوضع الأفقي' : 'Rotate to Landscape'}
+            </h2>
+            <p className="text-xs font-semibold text-[#b8b8c0] leading-relaxed">
+              {isAr
+                ? 'لعبة ROOM GAMES تعمل بالوضع الأفقي (المقلوب) بالكامل فقط للحصول على أفضل تجربة لعب.'
+                : 'ROOM GAMES is strictly landscape-only for the best tactical gameplay experience.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const orient = window.screen.orientation as ScreenOrientation & {
+                lock?: (mode: string) => Promise<void>;
+              };
+              if (orient && typeof orient.lock === 'function') {
+                orient.lock('landscape').catch(() => {});
+              }
+            }}
+            className="h-10 px-6 bg-[#d4af37] text-[#050506] text-xs font-black tracking-wide cursor-pointer"
+          >
+            {isAr ? 'تدوير تلقائي' : 'Lock Landscape'}
+          </button>
         </div>
       )}
     </div>

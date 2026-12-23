@@ -27,19 +27,20 @@ export interface HudLayoutPreset {
 
 export const HUD_CONTROL_LABELS: Record<HudControlId, { ar: string; en: string }> = {
   joystick: { ar: 'عصا الحركة', en: 'Joystick' },
-  fire: { ar: 'إطلاق النار', en: 'Fire' },
+  fire: { ar: 'زر الإطلاق', en: 'Fire' },
   fire_left: { ar: 'إطلاق يسار', en: 'Left Fire' },
   aim: { ar: 'التلسكوب', en: 'Scope' },
   jump: { ar: 'القفز', en: 'Jump' },
   crouch: { ar: 'الانحناء', en: 'Crouch' },
   reload: { ar: 'التلقيم', en: 'Reload' },
-  gloo: { ar: 'جدار Gloo', en: 'Gloo Wall' },
+  gloo: { ar: 'جدار الجلو', en: 'Gloo Wall' },
   loot: { ar: 'فتح الصندوق', en: 'Open Crate' },
-  weapon_switch: { ar: 'تبديل السلاح', en: 'Switch' },
+  weapon_switch: { ar: 'مربع الأسلحة', en: 'Weapons' },
   minimap: { ar: 'الخريطة المصغرة', en: 'Minimap' },
-  vitals: { ar: 'الصحة والدرع', en: 'HP / Armor' },
+  vitals: { ar: 'الصحة والدرع', en: 'HP / AR' },
 };
 
+/** HUD 1 — Classic Balanced Tactical (matches reference layout) */
 export function createDefaultHudControls(): Record<HudControlId, HudControlPlacement> {
   return {
     joystick: { xPct: 14, yPct: 76, scale: 1.0, opacity: 0.92 },
@@ -50,14 +51,84 @@ export function createDefaultHudControls(): Record<HudControlId, HudControlPlace
     crouch: { xPct: 81, yPct: 89, scale: 0.9, opacity: 0.92 },
     reload: { xPct: 72, yPct: 78, scale: 0.88, opacity: 0.92 },
     gloo: { xPct: 8, yPct: 55, scale: 0.94, opacity: 0.95 },
-    loot: { xPct: 50, yPct: 68, scale: 0.96, opacity: 0.96 },
+    loot: { xPct: 50, yPct: 74, scale: 0.96, opacity: 0.96 },
     weapon_switch: { xPct: 88, yPct: 7.5, scale: 0.95, opacity: 0.96 },
     minimap: { xPct: 10, yPct: 18, scale: 0.96, opacity: 0.95 },
     vitals: { xPct: 50, yPct: 91, scale: 1.0, opacity: 0.96 },
   };
 }
 
-const STORAGE_KEY = 'room_games_hud_layouts_v5';
+/** HUD 2 — Two-Thumb Speed (closer inner action buttons for fast reaction) */
+export function createPreset2Controls(): Record<HudControlId, HudControlPlacement> {
+  return {
+    joystick: { xPct: 13, yPct: 77, scale: 0.96, opacity: 0.88 },
+    fire: { xPct: 83, yPct: 66, scale: 1.18, opacity: 0.95 },
+    fire_left: { xPct: 16, yPct: 44, scale: 0.9, opacity: 0.85 },
+    aim: { xPct: 92, yPct: 46, scale: 1.02, opacity: 0.95 },
+    jump: { xPct: 92, yPct: 82, scale: 0.95, opacity: 0.92 },
+    crouch: { xPct: 76, yPct: 87, scale: 0.92, opacity: 0.92 },
+    reload: { xPct: 70, yPct: 70, scale: 0.86, opacity: 0.9 },
+    gloo: { xPct: 72, yPct: 54, scale: 0.98, opacity: 0.96 },
+    loot: { xPct: 50, yPct: 74, scale: 0.95, opacity: 0.95 },
+    weapon_switch: { xPct: 88, yPct: 7.5, scale: 0.95, opacity: 0.96 },
+    minimap: { xPct: 10, yPct: 18, scale: 0.94, opacity: 0.92 },
+    vitals: { xPct: 50, yPct: 91, scale: 0.96, opacity: 0.95 },
+  };
+}
+
+/** HUD 3 — 3-Finger Claw (left-top fire & gloo for simultaneous aim+shoot) */
+export function createPreset3Controls(): Record<HudControlId, HudControlPlacement> {
+  return {
+    joystick: { xPct: 14, yPct: 78, scale: 0.95, opacity: 0.85 },
+    fire: { xPct: 86, yPct: 72, scale: 1.08, opacity: 0.92 },
+    fire_left: { xPct: 26, yPct: 24, scale: 1.15, opacity: 0.96 },
+    aim: { xPct: 92, yPct: 48, scale: 1.05, opacity: 0.96 },
+    jump: { xPct: 92, yPct: 86, scale: 0.96, opacity: 0.95 },
+    crouch: { xPct: 76, yPct: 85, scale: 0.96, opacity: 0.95 },
+    reload: { xPct: 74, yPct: 64, scale: 0.88, opacity: 0.9 },
+    gloo: { xPct: 12, yPct: 50, scale: 1.05, opacity: 0.96 },
+    loot: { xPct: 50, yPct: 74, scale: 0.95, opacity: 0.95 },
+    weapon_switch: { xPct: 88, yPct: 7.5, scale: 0.94, opacity: 0.95 },
+    minimap: { xPct: 10, yPct: 18, scale: 0.92, opacity: 0.92 },
+    vitals: { xPct: 50, yPct: 91, scale: 0.96, opacity: 0.95 },
+  };
+}
+
+/** HUD 4 — 4-Finger Pro Claw (right-top scope & jump, left-top fire & gloo) */
+export function createPreset4Controls(): Record<HudControlId, HudControlPlacement> {
+  return {
+    joystick: { xPct: 14, yPct: 78, scale: 0.92, opacity: 0.82 },
+    fire: { xPct: 84, yPct: 74, scale: 1.12, opacity: 0.92 },
+    fire_left: { xPct: 24, yPct: 22, scale: 1.15, opacity: 0.95 },
+    aim: { xPct: 72, yPct: 26, scale: 1.05, opacity: 0.96 },
+    jump: { xPct: 92, yPct: 58, scale: 1.02, opacity: 0.95 },
+    crouch: { xPct: 92, yPct: 85, scale: 0.96, opacity: 0.94 },
+    reload: { xPct: 72, yPct: 74, scale: 0.88, opacity: 0.9 },
+    gloo: { xPct: 10, yPct: 48, scale: 1.06, opacity: 0.96 },
+    loot: { xPct: 50, yPct: 74, scale: 0.94, opacity: 0.95 },
+    weapon_switch: { xPct: 88, yPct: 7.5, scale: 0.92, opacity: 0.95 },
+    minimap: { xPct: 10, yPct: 18, scale: 0.9, opacity: 0.9 },
+    vitals: { xPct: 50, yPct: 91, scale: 0.94, opacity: 0.95 },
+  };
+}
+
+export function getFactoryControlsForPreset(presetId: string): Record<HudControlId, HudControlPlacement> {
+  if (presetId === 'hud-2') return createPreset2Controls();
+  if (presetId === 'hud-3') return createPreset3Controls();
+  if (presetId === 'hud-4') return createPreset4Controls();
+  return createDefaultHudControls();
+}
+
+export function createDefaultPresets(): HudLayoutPreset[] {
+  return [
+    { id: 'hud-1', name: 'HUD 1', controls: createDefaultHudControls() },
+    { id: 'hud-2', name: 'HUD 2', controls: createPreset2Controls() },
+    { id: 'hud-3', name: 'HUD 3', controls: createPreset3Controls() },
+    { id: 'hud-4', name: 'HUD 4', controls: createPreset4Controls() },
+  ];
+}
+
+const STORAGE_KEY = 'room_games_hud_layouts_v6';
 
 export interface HudLayoutState {
   activePresetId: string;
@@ -65,15 +136,10 @@ export interface HudLayoutState {
 }
 
 export function loadHudLayoutState(): HudLayoutState {
+  const defaultPresets = createDefaultPresets();
   const defaultState: HudLayoutState = {
-    activePresetId: 'default',
-    presets: [
-      {
-        id: 'default',
-        name: 'Default Tactical',
-        controls: createDefaultHudControls(),
-      },
-    ],
+    activePresetId: 'hud-1',
+    presets: defaultPresets,
   };
 
   if (typeof window === 'undefined') return defaultState;
@@ -82,11 +148,14 @@ export function loadHudLayoutState(): HudLayoutState {
     if (!raw) return defaultState;
     const parsed = JSON.parse(raw) as Partial<HudLayoutState>;
     if (!Array.isArray(parsed.presets) || parsed.presets.length === 0) return defaultState;
-    const validPresets = parsed.presets.map((p) => ({
-      id: typeof p.id === 'string' && p.id ? p.id : 'default',
-      name: typeof p.name === 'string' && p.name ? p.name.slice(0, 24) : 'Preset',
-      controls: { ...createDefaultHudControls(), ...(p.controls || {}) },
-    }));
+    const validPresets = parsed.presets.map((p, idx) => {
+      const safeId = typeof p.id === 'string' && p.id ? p.id : `hud-${idx + 1}`;
+      return {
+        id: safeId,
+        name: typeof p.name === 'string' && p.name ? p.name.slice(0, 24) : `HUD ${idx + 1}`,
+        controls: { ...getFactoryControlsForPreset(safeId), ...(p.controls || {}) },
+      };
+    });
     const activePresetId =
       parsed.activePresetId && validPresets.some((p) => p.id === parsed.activePresetId)
         ? parsed.activePresetId

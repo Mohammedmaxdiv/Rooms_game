@@ -74,6 +74,7 @@ export interface MatchHudSnapshot {
   reserveAmmo: number;
   weaponSlots: WeaponSlotSnapshot[];
   isReloading: boolean;
+  isFiring: boolean;
   isAiming: boolean;
   scopeFov: number;
   isCrouching: boolean;
@@ -1152,7 +1153,7 @@ export class MatchEngine {
       }
       baseDir.copy(targetPt).sub(origin).normalize();
 
-      // Crisp muzzle flash light + subtle camera recoil kick
+      // Crisp muzzle flash light (zero camera recoil drift so aiming point stays locked while firing!)
       this.muzzleFlashLight.position.set(
         origin.x + baseDir.x * 0.9,
         origin.y + baseDir.y * 0.5,
@@ -1160,17 +1161,14 @@ export class MatchEngine {
       );
       this.muzzleFlashLight.intensity = 6.5;
       this.muzzleFlashTimer = 0.055;
-      this.recoilKick = Math.min(
-        0.09,
-        this.recoilKick + (weapon.id === 'sniper' ? 0.055 : weapon.id === 'shotgun' ? 0.045 : 0.015),
-      );
+      this.recoilKick = 0;
     }
 
     const diffCfg = BOT_DIFFICULTY_CONFIG[this.botDifficulty];
     const baseSpread = shooter.isLocal
-      ? this.input.isAiming
-        ? weapon.adsSpreadRad
-        : weapon.spreadRad
+      ? weapon.id === 'shotgun'
+        ? 0.075
+        : 0
       : diffCfg.spreadRad;
 
     const isShotgun = weapon.id === 'shotgun';
@@ -2124,6 +2122,7 @@ export class MatchEngine {
         }));
       })(),
       isReloading: this.localActor.reloadTimer > 0,
+      isFiring: this.input.isFiring,
       isAiming: this.input.isAiming,
       scopeFov: activeWeapon.scopeFov,
       isCrouching: this.localActor.crouching,
@@ -2284,7 +2283,7 @@ export class MatchEngine {
 
         _v1.set(
           camTargetActor.x + Math.sin(camTargetActor.yaw) * 18,
-          camTargetActor.y + 1.44 + Math.sin(camTargetActor.pitch + (isSpectating ? 0 : this.recoilKick)) * 14,
+          camTargetActor.y + 1.44 + Math.sin(camTargetActor.pitch) * 14,
           camTargetActor.z + Math.cos(camTargetActor.yaw) * 18,
         );
         this.camera.lookAt(_v1);
