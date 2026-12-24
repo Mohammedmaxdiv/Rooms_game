@@ -450,10 +450,13 @@ class PlayerDataStore {
     }));
   }
 
-  /** Record a completed real 3D match result into stats, XP, ledger, and match history */
+  /** Record a completed real 3D match result into stats, XP, Coins (G), ledger, and match history */
   public recordMatchResult(summary: MatchResultSummary): void {
     const won = summary.winningTeam === summary.playerTeam;
     const now = Date.now();
+    const elims = Math.max(0, Math.floor(summary.eliminations));
+    const coinsEarned = (won ? 180 : 70) + elims * 35;
+
     const record: MatchHistoryRecord = {
       id: generateLocalId(),
       roomName: summary.roomName,
@@ -469,27 +472,42 @@ class PlayerDataStore {
       timestamp: now,
     };
 
-    const tx: BalanceTransaction = {
-      id: generateLocalId(),
-      currency: 'xp',
-      amount: summary.xpEarned,
-      reason: won
-        ? `Match Victory (${summary.mode}) - ${summary.roomName}`
-        : `Match Completed (${summary.mode}) - ${summary.roomName}`,
-      timestamp: now,
-    };
+    const ledgerEntries: BalanceTransaction[] = [];
+    if (summary.xpEarned > 0) {
+      ledgerEntries.push({
+        id: generateLocalId(),
+        currency: 'xp',
+        amount: summary.xpEarned,
+        reason: won
+          ? `Match Victory (${summary.mode}) - ${summary.roomName}`
+          : `Match Completed (${summary.mode}) - ${summary.roomName}`,
+        timestamp: now,
+      });
+    }
+    if (coinsEarned > 0) {
+      ledgerEntries.push({
+        id: generateLocalId(),
+        currency: 'coins',
+        amount: coinsEarned,
+        reason: won
+          ? `Victory Bonus +${elims} Elims (${summary.mode})`
+          : `Match Reward +${elims} Elims (${summary.mode})`,
+        timestamp: now,
+      });
+    }
 
     this.commitProfile((prev) => ({
       ...prev,
       totalXp: prev.totalXp + Math.max(0, Math.floor(summary.xpEarned)),
+      coins: prev.coins + coinsEarned,
       stats: {
         ...prev.stats,
         matchesPlayed: prev.stats.matchesPlayed + 1,
         wins: won ? prev.stats.wins + 1 : prev.stats.wins,
         losses: won ? prev.stats.losses : prev.stats.losses + 1,
-        eliminations: prev.stats.eliminations + Math.max(0, Math.floor(summary.eliminations)),
+        eliminations: prev.stats.eliminations + elims,
       },
-      ledger: summary.xpEarned > 0 ? [tx, ...prev.ledger].slice(0, 100) : prev.ledger,
+      ledger: [...ledgerEntries, ...prev.ledger].slice(0, 100),
       matchHistory: [record, ...prev.matchHistory].slice(0, 30),
     }));
   }

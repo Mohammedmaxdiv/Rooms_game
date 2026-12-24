@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { MAPS_CATALOG } from '../data/characters';
-import { discoverRooms, verifyRoomPassword } from '../network/roomClient';
+import { discoverRooms, resolveRoomEndpoint, verifyRoomPassword } from '../network/roomClient';
 import { Language, RoomSummary } from '../types/lobby';
 
 interface JoinRoomsScreenProps {
@@ -74,9 +74,11 @@ export function JoinRoomsScreen({
     host_unavailable: isAr ? 'المضيف غير متاح على هذا العنوان' : 'Host unavailable at address',
   };
 
-  const loadRooms = useCallback(async (hostOverride?: string, portOverride?: number) => {
-    setStatusKey('searching');
-    setError('');
+  const loadRooms = useCallback(async (hostOverride?: string, portOverride?: number, silent = false) => {
+    if (!silent) {
+      setStatusKey('searching');
+      setError('');
+    }
     try {
       const list = await discoverRooms(hostOverride, portOverride);
       setRooms(list);
@@ -87,21 +89,31 @@ export function JoinRoomsScreen({
         setActiveManual(null);
       }
     } catch (err) {
-      setRooms([]);
-      setStatusKey('host_unavailable');
-      setError(
-        err instanceof Error
-          ? err.message
-          : isAr
-            ? 'تعذر الوصول إلى المضيف المحلي.'
-            : 'Unable to reach local host.',
-      );
+      if (!silent) {
+        setRooms([]);
+        setStatusKey('host_unavailable');
+        setError(
+          err instanceof Error
+            ? err.message
+            : isAr
+              ? 'تعذر الوصول إلى المضيف المحلي.'
+              : 'Unable to reach local host.',
+        );
+      }
     }
   }, [isAr]);
 
   useEffect(() => {
     void loadRooms();
   }, [loadRooms]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (joiningId || passwordTarget) return;
+      void loadRooms(activeManual?.host, activeManual?.port, true);
+    }, 2500);
+    return () => window.clearInterval(interval);
+  }, [loadRooms, activeManual, joiningId, passwordTarget]);
 
   const handleManualConnect = (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,7 +137,8 @@ export function JoinRoomsScreen({
     setStatusKey('connecting');
     setError('');
     try {
-      await onJoinRoom(room, role, '', activeManual?.host, activeManual?.port);
+      const ep = resolveRoomEndpoint(room, activeManual?.host, activeManual?.port);
+      await onJoinRoom(room, role, '', ep.host, ep.port);
       setStatusKey('connected');
     } catch (err) {
       setStatusKey('failed');
@@ -147,11 +160,12 @@ export function JoinRoomsScreen({
     setCheckingPass(true);
     setPasswordError('');
     try {
+      const ep = resolveRoomEndpoint(passwordTarget.room, activeManual?.host, activeManual?.port);
       const valid = await verifyRoomPassword(
         passwordTarget.room.id,
         passwordInput,
-        activeManual?.host,
-        activeManual?.port,
+        ep.host,
+        ep.port,
       );
       if (!valid) {
         setPasswordError(isAr ? 'كلمة المرور غير صحيحة.' : 'Incorrect password.');
@@ -163,8 +177,8 @@ export function JoinRoomsScreen({
         passwordTarget.room,
         passwordTarget.role,
         passwordInput,
-        activeManual?.host,
-        activeManual?.port,
+        ep.host,
+        ep.port,
       );
       setStatusKey('connected');
       setPasswordTarget(null);
@@ -327,6 +341,11 @@ export function JoinRoomsScreen({
                           {isAr ? 'المضيف' : 'Host'}:{' '}
                           <span className="text-[#fbbf24] font-bold">{room.hostName}</span> ·{' '}
                           <span className="font-mono text-white">{room.code}</span>
+                          {room.hostIp && room.hostIp !== '127.0.0.1' && (
+                            <span className="font-mono text-[#93c5fd]" dir="ltr">
+                              {' '}· {room.hostIp}:{room.port}
+                            </span>
+                          )}
                         </p>
                       </div>
                       <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold bg-[#070916] border border-[#3b82f6]/50 text-[#fbbf24] shrink-0">

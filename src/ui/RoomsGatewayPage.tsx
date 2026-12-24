@@ -140,8 +140,8 @@ export function RoomsGatewayPage({
                     ? `بث اكتشاف UDP نشط على المنفذ ${networkInfo.udpPort}`
                     : `UDP Discovery active on port ${networkInfo.udpPort}`
                   : isAr
-                    ? 'اكتشاف الشبكة المحلية نشط على المنفذ 3000'
-                    : 'Local LAN discovery active on port 3000'}
+                    ? `استضافة الشبكة المحلية نشطة على ${networkInfo.primaryIp}:${networkInfo.port}`
+                    : `LAN host discovery active on ${networkInfo.primaryIp}:${networkInfo.port}`}
               </span>
               <span className="font-mono font-bold text-[#fbbf24]">
                 {isAr ? 'الغرف النشطة' : 'Active rooms'}: {networkInfo.activeRoomCount}

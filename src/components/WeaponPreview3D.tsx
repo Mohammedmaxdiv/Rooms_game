@@ -6,6 +6,8 @@ import { GlooSkinDef } from '../weapons/weaponCatalog';
 interface WeaponPreview3DProps {
   /** URL to verified weapon .glb model */
   modelUrl?: string | null;
+  /** Weapon ID for custom 3D attachments (e.g. M249 drum box) */
+  weaponId?: string;
   /** Optional curved Gloo Wall skin preview */
   glooSkin?: GlooSkinDef | null;
   /** Optional outfit color swatch preview (when no modelUrl/glooSkin) */
@@ -18,7 +20,12 @@ const loader = new GLTFLoader();
  * Interactive 3D spotlight stage for the Store/Vault right showcase panel.
  * Supports drag-to-orbit 360°, gentle turntable rotation, and clean WebGL disposal.
  */
-export function WeaponPreview3D({ modelUrl, glooSkin, accentHex = '#f2cf66' }: WeaponPreview3DProps) {
+export function WeaponPreview3D({
+  modelUrl,
+  weaponId,
+  glooSkin,
+  accentHex = '#f2cf66',
+}: WeaponPreview3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(Boolean(modelUrl));
   const [loadError, setLoadError] = useState(false);
@@ -101,6 +108,8 @@ export function WeaponPreview3D({ modelUrl, glooSkin, accentHex = '#f2cf66' }: W
     yawRef.current = 0.22;
     pitchRef.current = 0.05;
     autoSpinRef.current = true;
+    const extraGeos: THREE.BufferGeometry[] = [];
+    const extraMats: THREE.Material[] = [];
 
     if (glooSkin) {
       setLoading(false);
@@ -124,6 +133,8 @@ export function WeaponPreview3D({ modelUrl, glooSkin, accentHex = '#f2cf66' }: W
         emissiveIntensity: 0.18,
         side: THREE.DoubleSide,
       });
+      extraGeos.push(shieldGeo);
+      extraMats.push(shieldMat);
       const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
       shieldMesh.position.z = 0.5;
       holder.add(shieldMesh);
@@ -134,6 +145,8 @@ export function WeaponPreview3D({ modelUrl, glooSkin, accentHex = '#f2cf66' }: W
         metalness: 0.85,
         roughness: 0.2,
       });
+      extraGeos.push(trimGeo);
+      extraMats.push(trimMat);
       const topTrim = new THREE.Mesh(trimGeo, trimMat);
       topTrim.rotation.x = Math.PI / 2;
       topTrim.rotation.z = Math.PI * 0.16;
@@ -149,14 +162,19 @@ export function WeaponPreview3D({ modelUrl, glooSkin, accentHex = '#f2cf66' }: W
         .loadAsync(modelUrl)
         .then((gltf) => {
           if (disposed) return;
-          const root = gltf.scene;
+          const root = gltf.scene.clone(true);
           root.traverse((obj) => {
             if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-              if (!obj.material.map && obj.material.color.r < 0.09 && obj.material.color.g < 0.09 && obj.material.color.b < 0.09) {
-                obj.material = obj.material.clone();
-                obj.material.color.setHex(0x5e6370);
+              const cloned = obj.material.clone();
+              if (!cloned.map && cloned.color.r < 0.09 && cloned.color.g < 0.09 && cloned.color.b < 0.09) {
+                cloned.color.setHex(0x5e6370);
               }
-              obj.material.metalness = Math.min(obj.material.metalness, 0.65);
+              if (weaponId === 'm249') {
+                cloned.color.lerp(new THREE.Color('#22c55e'), 0.24);
+              }
+              cloned.metalness = Math.min(cloned.metalness, 0.65);
+              obj.material = cloned;
+              extraMats.push(cloned);
             }
           });
           const rawBox = new THREE.Box3().setFromObject(root);
@@ -175,6 +193,16 @@ export function WeaponPreview3D({ modelUrl, glooSkin, accentHex = '#f2cf66' }: W
           // Turn Z-barrel guns cleanly into broadside view for dramatic profile
           if (rawSize.z > rawSize.x * 1.3) {
             norm.rotation.y = -Math.PI * 0.5;
+          }
+          if (weaponId === 'm249') {
+            const drumGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.15, 16);
+            const drumMat = new THREE.MeshStandardMaterial({ color: '#166534', metalness: 0.45, roughness: 0.35 });
+            extraGeos.push(drumGeo);
+            extraMats.push(drumMat);
+            const drum = new THREE.Mesh(drumGeo, drumMat);
+            drum.rotation.z = Math.PI * 0.5;
+            drum.position.set(0.02, -0.14, 0.04);
+            norm.add(drum);
           }
           holder.add(norm);
           setLoading(false);
@@ -226,8 +254,10 @@ export function WeaponPreview3D({ modelUrl, glooSkin, accentHex = '#f2cf66' }: W
       baseMat.dispose();
       ringGeo.dispose();
       ringMat.dispose();
+      extraGeos.forEach((g) => g.dispose());
+      extraMats.forEach((m) => m.dispose());
     };
-  }, [modelUrl, glooSkin, accentHex]);
+  }, [modelUrl, weaponId, glooSkin, accentHex]);
 
   return (
     <div

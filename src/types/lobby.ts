@@ -239,6 +239,7 @@ export interface RoomSummary {
   hostIp: string;
   port: number;
   wsPath: string;
+  isLanPeer?: boolean;
   createdAt: number;
 }
 

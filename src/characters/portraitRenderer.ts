@@ -3,8 +3,8 @@ import { CHARACTER_MAP } from '../data/characters';
 import { CharacterCustomization, CharacterId } from '../types/lobby';
 import { createCharacterRigInstance } from './rigController';
 
-const CACHE_KEY_PREFIX = 'rg_portrait_v7_';
-const SIZE = 128;
+const CACHE_KEY_PREFIX = 'rg_portrait_v8_';
+const SIZE = 160;
 
 const memoryCache = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
@@ -25,7 +25,7 @@ function getOrCreatePortraitRenderer(): THREE.WebGLRenderer {
   canvas.height = SIZE;
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: false,
+    antialias: true,
     alpha: false,
     preserveDrawingBuffer: true,
     powerPreference: 'low-power',
@@ -34,7 +34,7 @@ function getOrCreatePortraitRenderer(): THREE.WebGLRenderer {
   renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 1.12;
 
   sharedRenderer = renderer;
   return renderer;
@@ -138,12 +138,12 @@ export function requestCharacterPortrait(
         bgTex = buildStudioBg();
         scene.background = bgTex;
 
-        const hemi = new THREE.HemisphereLight('#f5f5f8', '#141008', 1.15);
-        const keyLight = new THREE.DirectionalLight('#fff5e4', 2.0);
+        const hemi = new THREE.HemisphereLight('#f5f5f8', '#141008', 1.2);
+        const keyLight = new THREE.DirectionalLight('#fff5e4', 2.05);
         keyLight.position.set(1.8, 3.0, 2.8);
-        const faceFill = new THREE.DirectionalLight('#fff0dc', 0.85);
+        const faceFill = new THREE.DirectionalLight('#fff0dc', 0.9);
         faceFill.position.set(-1.5, 2.0, 3.2);
-        const rimAccent = new THREE.DirectionalLight('#8b5cf6', 1.35);
+        const rimAccent = new THREE.DirectionalLight('#8b5cf6', 1.4);
         rimAccent.position.set(-2.2, 2.2, -1.8);
         scene.add(hemi, keyLight, faceFill, rimAccent);
 
@@ -158,19 +158,19 @@ export function requestCharacterPortrait(
         rig.root.rotation.y = 0.2;
         scene.add(rig.root);
 
-        // Compute upper-body portrait framing from actual world bounds
+        // Compute upper-body portrait framing from actual world bounds with generous top headroom
         rig.root.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(rig.root);
         const h = Math.max(box.max.y - box.min.y, 1.0);
-        const headY = box.min.y + h * 0.81;
-        const dist = Math.max(0.82, h * 0.62);
+        const headY = box.min.y + h * 0.77;
+        const dist = Math.max(1.12, h * 0.82);
 
-        const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
-        camera.position.set(0, headY + 0.02, dist);
-        camera.lookAt(0, headY - 0.04, 0);
+        const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+        camera.position.set(0, headY + 0.06, dist);
+        camera.lookAt(0, headY - 0.02, 0);
 
         renderer.render(scene, camera);
-        const dataUrl = renderer.domElement.toDataURL('image/jpeg', 0.82);
+        const dataUrl = renderer.domElement.toDataURL('image/jpeg', 0.84);
         saveStoredPortrait(key, dataUrl);
 
         const subs = listeners.get(key);

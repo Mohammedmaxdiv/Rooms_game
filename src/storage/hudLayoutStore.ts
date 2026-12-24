@@ -7,7 +7,6 @@ export type HudControlId =
   | 'crouch'
   | 'reload'
   | 'gloo'
-  | 'loot'
   | 'weapon_switch'
   | 'minimap'
   | 'vitals';
@@ -33,82 +32,77 @@ export const HUD_CONTROL_LABELS: Record<HudControlId, { ar: string; en: string }
   jump: { ar: 'القفز', en: 'Jump' },
   crouch: { ar: 'الانحناء', en: 'Crouch' },
   reload: { ar: 'التلقيم', en: 'Reload' },
-  gloo: { ar: 'جدار الجلو', en: 'Gloo Wall' },
-  loot: { ar: 'فتح الصندوق', en: 'Open Crate' },
+  gloo: { ar: 'جدار الحماية', en: 'Shield Wall' },
   weapon_switch: { ar: 'مربع الأسلحة', en: 'Weapons' },
   minimap: { ar: 'الخريطة المصغرة', en: 'Minimap' },
   vitals: { ar: 'الصحة والدرع', en: 'HP / AR' },
 };
 
-/** HUD 1 — Classic Balanced Tactical (clean, compact, non-overlapping on 844x390 & 667x375) */
+/** HUD 1 — Balanced Tactical Landscape (zero overlap across 667x375 & 844x390) */
 export function createDefaultHudControls(): Record<HudControlId, HudControlPlacement> {
   return {
-    joystick: { xPct: 13, yPct: 76, scale: 0.9, opacity: 0.92 },
-    fire: { xPct: 84, yPct: 68, scale: 0.96, opacity: 0.96 },
-    fire_left: { xPct: 21, yPct: 45, scale: 0.84, opacity: 0.92 },
-    aim: { xPct: 93, yPct: 49, scale: 0.9, opacity: 0.95 },
-    jump: { xPct: 93, yPct: 83, scale: 0.86, opacity: 0.92 },
-    crouch: { xPct: 80, yPct: 89, scale: 0.86, opacity: 0.92 },
-    reload: { xPct: 70, yPct: 77, scale: 0.84, opacity: 0.92 },
-    gloo: { xPct: 7.5, yPct: 54, scale: 0.88, opacity: 0.95 },
-    loot: { xPct: 50, yPct: 73, scale: 0.9, opacity: 0.96 },
-    weapon_switch: { xPct: 87.5, yPct: 8.5, scale: 0.88, opacity: 0.96 },
-    minimap: { xPct: 9.5, yPct: 19, scale: 0.9, opacity: 0.95 },
-    vitals: { xPct: 50, yPct: 91.5, scale: 0.92, opacity: 0.96 },
+    joystick: { xPct: 12, yPct: 74, scale: 0.96, opacity: 0.92 },
+    fire: { xPct: 84, yPct: 66, scale: 0.88, opacity: 0.96 },
+    fire_left: { xPct: 19, yPct: 44, scale: 0.84, opacity: 0.92 },
+    aim: { xPct: 93, yPct: 47, scale: 0.9, opacity: 0.95 },
+    jump: { xPct: 93, yPct: 82, scale: 0.92, opacity: 0.95 },
+    crouch: { xPct: 77, yPct: 88, scale: 0.92, opacity: 0.95 },
+    reload: { xPct: 69, yPct: 73, scale: 0.86, opacity: 0.92 },
+    gloo: { xPct: 7.5, yPct: 51, scale: 0.9, opacity: 0.95 },
+    weapon_switch: { xPct: 88, yPct: 11, scale: 0.86, opacity: 0.96 },
+    minimap: { xPct: 8.5, yPct: 18.5, scale: 0.9, opacity: 0.95 },
+    vitals: { xPct: 49, yPct: 92, scale: 0.9, opacity: 0.96 },
   };
 }
 
 /** HUD 2 — Two-Thumb Speed (closer inner action buttons for fast reaction) */
 export function createPreset2Controls(): Record<HudControlId, HudControlPlacement> {
   return {
-    joystick: { xPct: 12.5, yPct: 77, scale: 0.88, opacity: 0.9 },
-    fire: { xPct: 83, yPct: 66, scale: 1.0, opacity: 0.96 },
-    fire_left: { xPct: 17, yPct: 44, scale: 0.84, opacity: 0.88 },
-    aim: { xPct: 93, yPct: 47, scale: 0.92, opacity: 0.96 },
-    jump: { xPct: 93, yPct: 82, scale: 0.88, opacity: 0.94 },
-    crouch: { xPct: 77, yPct: 88, scale: 0.86, opacity: 0.94 },
-    reload: { xPct: 70, yPct: 72, scale: 0.84, opacity: 0.92 },
-    gloo: { xPct: 73, yPct: 54, scale: 0.9, opacity: 0.96 },
-    loot: { xPct: 50, yPct: 73, scale: 0.9, opacity: 0.95 },
-    weapon_switch: { xPct: 87.5, yPct: 8.5, scale: 0.88, opacity: 0.96 },
-    minimap: { xPct: 9.5, yPct: 19, scale: 0.88, opacity: 0.94 },
-    vitals: { xPct: 50, yPct: 91.5, scale: 0.9, opacity: 0.96 },
+    joystick: { xPct: 12, yPct: 76, scale: 0.94, opacity: 0.9 },
+    fire: { xPct: 83, yPct: 65, scale: 0.92, opacity: 0.96 },
+    fire_left: { xPct: 17, yPct: 43, scale: 0.84, opacity: 0.88 },
+    aim: { xPct: 93, yPct: 46, scale: 0.92, opacity: 0.96 },
+    jump: { xPct: 93, yPct: 82, scale: 0.92, opacity: 0.94 },
+    crouch: { xPct: 76, yPct: 88, scale: 0.9, opacity: 0.94 },
+    reload: { xPct: 69, yPct: 71, scale: 0.84, opacity: 0.92 },
+    gloo: { xPct: 72, yPct: 52, scale: 0.9, opacity: 0.96 },
+    weapon_switch: { xPct: 88, yPct: 11, scale: 0.86, opacity: 0.96 },
+    minimap: { xPct: 8.5, yPct: 18.5, scale: 0.88, opacity: 0.94 },
+    vitals: { xPct: 49, yPct: 92, scale: 0.88, opacity: 0.96 },
   };
 }
 
 /** HUD 3 — 3-Finger Claw (left-top fire & gloo for simultaneous aim+shoot) */
 export function createPreset3Controls(): Record<HudControlId, HudControlPlacement> {
   return {
-    joystick: { xPct: 13.5, yPct: 78, scale: 0.88, opacity: 0.88 },
-    fire: { xPct: 85, yPct: 71, scale: 0.94, opacity: 0.94 },
-    fire_left: { xPct: 26, yPct: 25, scale: 1.0, opacity: 0.96 },
-    aim: { xPct: 93, yPct: 48, scale: 0.94, opacity: 0.96 },
-    jump: { xPct: 93, yPct: 85, scale: 0.9, opacity: 0.95 },
-    crouch: { xPct: 76, yPct: 86, scale: 0.88, opacity: 0.95 },
-    reload: { xPct: 73, yPct: 64, scale: 0.84, opacity: 0.92 },
-    gloo: { xPct: 10, yPct: 51, scale: 0.94, opacity: 0.96 },
-    loot: { xPct: 50, yPct: 73, scale: 0.9, opacity: 0.95 },
-    weapon_switch: { xPct: 87.5, yPct: 8.5, scale: 0.88, opacity: 0.95 },
-    minimap: { xPct: 9.5, yPct: 19, scale: 0.86, opacity: 0.94 },
-    vitals: { xPct: 50, yPct: 91.5, scale: 0.9, opacity: 0.95 },
+    joystick: { xPct: 13, yPct: 77, scale: 0.92, opacity: 0.88 },
+    fire: { xPct: 85, yPct: 70, scale: 0.88, opacity: 0.94 },
+    fire_left: { xPct: 26, yPct: 24, scale: 0.96, opacity: 0.96 },
+    aim: { xPct: 93, yPct: 47, scale: 0.92, opacity: 0.96 },
+    jump: { xPct: 93, yPct: 84, scale: 0.92, opacity: 0.95 },
+    crouch: { xPct: 76, yPct: 87, scale: 0.9, opacity: 0.95 },
+    reload: { xPct: 72, yPct: 63, scale: 0.84, opacity: 0.92 },
+    gloo: { xPct: 9.5, yPct: 50, scale: 0.92, opacity: 0.96 },
+    weapon_switch: { xPct: 88, yPct: 11, scale: 0.86, opacity: 0.95 },
+    minimap: { xPct: 8.5, yPct: 18.5, scale: 0.86, opacity: 0.94 },
+    vitals: { xPct: 49, yPct: 92, scale: 0.88, opacity: 0.95 },
   };
 }
 
 /** HUD 4 — 4-Finger Pro Claw (right-top scope & jump, left-top fire & gloo) */
 export function createPreset4Controls(): Record<HudControlId, HudControlPlacement> {
   return {
-    joystick: { xPct: 13.5, yPct: 78, scale: 0.86, opacity: 0.85 },
-    fire: { xPct: 84, yPct: 73, scale: 0.96, opacity: 0.94 },
-    fire_left: { xPct: 24, yPct: 23, scale: 1.0, opacity: 0.96 },
-    aim: { xPct: 73, yPct: 27, scale: 0.94, opacity: 0.96 },
+    joystick: { xPct: 13, yPct: 77, scale: 0.9, opacity: 0.86 },
+    fire: { xPct: 84, yPct: 72, scale: 0.9, opacity: 0.94 },
+    fire_left: { xPct: 24, yPct: 22, scale: 0.96, opacity: 0.96 },
+    aim: { xPct: 73, yPct: 27, scale: 0.92, opacity: 0.96 },
     jump: { xPct: 93, yPct: 58, scale: 0.92, opacity: 0.95 },
-    crouch: { xPct: 93, yPct: 85, scale: 0.9, opacity: 0.94 },
-    reload: { xPct: 72, yPct: 74, scale: 0.84, opacity: 0.92 },
-    gloo: { xPct: 9, yPct: 50, scale: 0.94, opacity: 0.96 },
-    loot: { xPct: 50, yPct: 73, scale: 0.88, opacity: 0.95 },
-    weapon_switch: { xPct: 87.5, yPct: 8.5, scale: 0.86, opacity: 0.95 },
-    minimap: { xPct: 9.5, yPct: 19, scale: 0.86, opacity: 0.92 },
-    vitals: { xPct: 50, yPct: 91.5, scale: 0.88, opacity: 0.95 },
+    crouch: { xPct: 93, yPct: 85, scale: 0.92, opacity: 0.94 },
+    reload: { xPct: 72, yPct: 73, scale: 0.84, opacity: 0.92 },
+    gloo: { xPct: 9, yPct: 50, scale: 0.92, opacity: 0.96 },
+    weapon_switch: { xPct: 88, yPct: 11, scale: 0.84, opacity: 0.95 },
+    minimap: { xPct: 8.5, yPct: 18.5, scale: 0.86, opacity: 0.92 },
+    vitals: { xPct: 49, yPct: 92, scale: 0.88, opacity: 0.95 },
   };
 }
 
@@ -128,7 +122,7 @@ export function createDefaultPresets(): HudLayoutPreset[] {
   ];
 }
 
-const STORAGE_KEY = 'room_games_hud_layouts_v7';
+const STORAGE_KEY = 'room_games_hud_layouts_v8';
 
 export interface HudLayoutState {
   activePresetId: string;

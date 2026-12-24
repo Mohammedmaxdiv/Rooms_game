@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
-  Backpack,
   Check,
   Coins,
   Crosshair,
   Diamond,
+  Info,
   Lock,
   RotateCw,
   Shield,
@@ -15,6 +15,7 @@ import {
   Users,
   Wind,
   X,
+  Backpack,
 } from 'lucide-react';
 import {
   BACKPACK_CATALOG,
@@ -36,7 +37,12 @@ import {
   VaultItemDef,
   WeaponSlotId,
 } from '../types/lobby';
-import { WeaponGlyph } from '../ui/WeaponGlyph';
+import {
+  HairArtwork,
+  OutfitArtwork,
+  VaultItemArtwork,
+  WeaponThumb3D,
+} from '../ui/VaultArtwork';
 import {
   GLOO_WALL_SKINS,
   WEAPON_CATALOG,
@@ -90,19 +96,30 @@ const WEAPON_ID_TO_SLOT: Record<WeaponDef['id'], WeaponSlotId> = {
 };
 
 const RARITY_COLOR: Record<ItemRarity, string> = {
-  common: '#64748b',
+  common: '#94a3b8',
   rare: '#3b82f6',
   epic: '#a855f7',
   legendary: '#f59e0b',
 };
 
-function renderVaultIcon(cat: VaultCategory, accentHex: string) {
-  const cls = 'w-7 h-7 sm:w-9 sm:h-9';
-  if (cat === 'backpacks') return <Backpack className={cls} style={{ color: accentHex }} />;
-  if (cat === 'melee') return <Swords className={cls} style={{ color: accentHex }} />;
-  if (cat === 'surfboards') return <Wind className={cls} style={{ color: accentHex }} />;
-  return <Smile className={cls} style={{ color: accentHex }} />;
-}
+const RARITY_LABEL_AR: Record<ItemRarity, string> = {
+  common: 'عادي',
+  rare: 'نادر',
+  epic: 'ملحمي',
+  legendary: 'أسطوري',
+};
+
+const CATEGORY_LABEL_AR: Record<string, string> = {
+  ar: 'بندقية هجومية',
+  lmg: 'رشاش ثقيل',
+  smg: 'رشاش خفيف',
+  shotgun: 'شوتغن',
+  sniper: 'قناصة',
+  pistol: 'مسدس',
+  tactical: 'تكتيكي',
+  hoodie: 'سترة قتالية',
+  tshirt: 'قميص قتالي',
+};
 
 export function StoreModal({
   profile,
@@ -252,7 +269,7 @@ export function StoreModal({
     },
     {
       id: 'gloo',
-      label: isAr ? 'جدار Gloo' : 'GLOO WALL',
+      label: isAr ? 'جدران الحماية' : 'SHIELDS',
       count: GLOO_WALL_SKINS.length,
       icon: <Shield className="w-3.5 h-3.5 shrink-0" />,
     },
@@ -339,16 +356,16 @@ export function StoreModal({
 
   const showcaseSubtitle =
     category === 'weapons'
-      ? `${selectedWeapon.category.toUpperCase()}${selectedWeaponMeta?.rarity ? ` · ${selectedWeaponMeta.rarity.toUpperCase()}` : ''}`
+      ? `${isAr ? (CATEGORY_LABEL_AR[selectedWeapon.category] ?? selectedWeapon.category) : selectedWeapon.category.toUpperCase()}${selectedWeaponMeta?.rarity ? ` · ${isAr ? RARITY_LABEL_AR[selectedWeaponMeta.rarity] : selectedWeaponMeta.rarity.toUpperCase()}` : ''}`
       : category === 'outfits'
-        ? selectedOutfit.category.toUpperCase()
+        ? isAr ? (CATEGORY_LABEL_AR[selectedOutfit.category] ?? selectedOutfit.category) : selectedOutfit.category.toUpperCase()
         : category === 'hair'
-          ? isAr ? 'مظهر الشعر' : 'HAIR STYLE'
+          ? isAr ? 'تصفيف الشعر والعدسة' : 'HAIR STYLE'
           : category === 'gloo'
-            ? isAr ? 'درع تكتيكي منحني' : 'CURVED SHIELD'
+            ? isAr ? 'درع تكتيكي منحني (190 HP)' : 'CURVED SHIELD (190 HP)'
             : isVaultCategory && selectedVaultItem
-              ? `${selectedVaultItem.rarity.toUpperCase()} · ${isAr ? selectedVaultItem.descAr : selectedVaultItem.descEn}`
-              : isAr ? selectedChar.roleAr : selectedChar.roleEn;
+              ? `${isAr ? RARITY_LABEL_AR[selectedVaultItem.rarity] : selectedVaultItem.rarity.toUpperCase()} · ${isAr ? selectedVaultItem.descAr : selectedVaultItem.descEn}`
+              : `${isAr ? selectedChar.roleAr : selectedChar.roleEn} · 200 HP`;
 
   return (
     <div
@@ -373,11 +390,15 @@ export function StoreModal({
           <div className="flex items-center gap-2.5 text-[11px] font-mono font-bold tabular-nums">
             <span className="flex items-center gap-1 text-[#fbbf24]">
               <Coins className="w-3 h-3" />
-              {profile.coins}
+              {profile.coins}G
             </span>
             <span className="flex items-center gap-1 text-[#60a5fa]">
               <Diamond className="w-3 h-3 fill-[#3b82f6]/85" />
               {profile.gems}
+            </span>
+            <span className="hidden lg:flex items-center gap-1 text-[9px] font-sans text-[#93c5fd]">
+              <Info className="w-3 h-3 text-[#fbbf24]" />
+              {isAr ? '+180G فوز · +35G إقصاء' : '+180G Win · +35G Elim'}
             </span>
           </div>
         </div>
@@ -487,18 +508,17 @@ export function StoreModal({
                         : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
                     }`}
                   >
-                    <div className="w-full flex items-center justify-between text-[8px] font-mono font-bold text-[#94a3b8]">
-                      <span className="uppercase">{w.category}</span>
+                    <div className="w-full flex items-center justify-between text-[8px] font-bold text-[#93c5fd]">
+                      <span className="truncate">{isAr ? (CATEGORY_LABEL_AR[w.category] ?? w.category) : w.category.toUpperCase()}</span>
                       {!isOwned ? (
-                        <Lock className="w-2.5 h-2.5 text-[#fbbf24]" />
+                        <Lock className="w-2.5 h-2.5 text-[#fbbf24] shrink-0" />
                       ) : isEq ? (
-                        <Check className="w-2.5 h-2.5 text-[#fbbf24] stroke-[3]" />
+                        <Check className="w-2.5 h-2.5 text-[#fbbf24] stroke-[3] shrink-0" />
                       ) : null}
                     </div>
-                    <WeaponGlyph
-                      weaponId={w.id}
-                      className={`w-full h-7 ${isSelected ? 'text-[#fbbf24]' : 'text-white'}`}
-                    />
+                    <div className="w-full flex-1 min-h-0 my-0.5 rounded-sm overflow-hidden">
+                      <WeaponThumb3D weaponId={w.id} className="w-full h-full" />
+                    </div>
                     <span className="text-[8px] font-extrabold text-white truncate w-full text-center leading-tight">
                       {w.nameEn.split(' ')[0]}
                     </span>
@@ -514,10 +534,6 @@ export function StoreModal({
               OUTFIT_CATALOG.map((item) => {
                 const isSelected = item.id === selectedOutfit.id;
                 const isEq = activeCustom.outfitId === item.id;
-                const isLight =
-                  item.tintHex.toLowerCase() === '#ffffff' ||
-                  item.tintHex.toLowerCase() === '#f4f4f5' ||
-                  item.tintHex.toLowerCase() === '#d4af37';
                 return (
                   <button
                     key={item.id}
@@ -529,11 +545,8 @@ export function StoreModal({
                         : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
                     }`}
                   >
-                    <div
-                      className="w-full flex-1 flex items-center justify-center border border-white/15 relative rounded-sm"
-                      style={{ backgroundColor: item.tintHex }}
-                    >
-                      <Shirt className="w-5 h-5" style={{ color: isLight ? '#050506' : '#ffffff' }} />
+                    <div className="w-full flex-1 flex items-center justify-center bg-[#090d1e] border border-white/10 relative rounded-sm">
+                      <OutfitArtwork tintHex={item.tintHex} className="w-9 h-9" />
                       {isEq && (
                         <span className="absolute top-0.5 end-0.5 w-3.5 h-3.5 bg-[#fbbf24] text-[#070916] flex items-center justify-center">
                           <Check className="w-2.5 h-2.5 stroke-[3]" />
@@ -562,10 +575,9 @@ export function StoreModal({
                         : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
                     }`}
                   >
-                    <div
-                      className="w-9 h-9 mt-1 rounded-full border-2 border-[#fbbf24]"
-                      style={{ backgroundColor: hs.colorHex }}
-                    />
+                    <div className="w-full flex-1 flex items-center justify-center bg-[#090d1e] rounded-sm">
+                      <HairArtwork hairHex={hs.colorHex} visorHex={hs.visorHex} className="w-9 h-9" />
+                    </div>
                     {isEq && (
                       <Check className="absolute top-1 end-1 w-3 h-3 text-[#fbbf24] stroke-[3]" />
                     )}
@@ -593,15 +605,15 @@ export function StoreModal({
                         : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
                     }`}
                   >
-                    <div className="w-full flex items-center justify-between text-[7px] font-mono font-bold uppercase">
-                      <span style={{ color: rarityHex }}>{item.rarity}</span>
+                    <div className="w-full flex items-center justify-between text-[7px] font-black">
+                      <span style={{ color: rarityHex }}>{isAr ? RARITY_LABEL_AR[item.rarity] : item.rarity.toUpperCase()}</span>
                       {!status.owned ? (
                         <Lock className="w-2.5 h-2.5 text-[#fbbf24]" />
                       ) : status.equipped ? (
                         <Check className="w-2.5 h-2.5 text-[#fbbf24] stroke-[3]" />
                       ) : null}
                     </div>
-                    {renderVaultIcon(item.category, item.accentHex)}
+                    <VaultItemArtwork id={item.id} accentHex={item.accentHex} className="w-9 h-9" />
                     <span className="text-[8px] font-bold text-white truncate w-full text-center">
                       {isAr ? item.nameAr : item.nameEn}
                     </span>
@@ -687,7 +699,11 @@ export function StoreModal({
           <div className="flex-1 min-h-0 relative">
             {category === 'weapons' && (
               <>
-                <WeaponPreview3D modelUrl={selectedWeapon.modelUrl} accentHex="#fbbf24" />
+                <WeaponPreview3D
+                  modelUrl={selectedWeapon.modelUrl}
+                  weaponId={selectedWeapon.id}
+                  accentHex="#fbbf24"
+                />
                 <div className="absolute top-2 end-2 flex items-center gap-1 text-[9px] font-bold text-[#93c5fd] pointer-events-none">
                   <RotateCw className="w-3 h-3 text-[#fbbf24]" />
                   <span>{isAr ? 'اسحب للتدوير 360°' : 'Drag to rotate 360°'}</span>
@@ -701,32 +717,16 @@ export function StoreModal({
 
             {category === 'outfits' && (
               <div className="w-full h-full flex items-center justify-center p-3">
-                <div
-                  className="w-24 h-24 sm:w-32 sm:h-32 border-2 border-[#fbbf24] flex items-center justify-center shadow-2xl rounded-xl"
-                  style={{ backgroundColor: selectedOutfit.tintHex }}
-                >
-                  <Shirt
-                    className="w-12 h-12"
-                    style={{
-                      color:
-                        selectedOutfit.tintHex.toLowerCase() === '#ffffff' ||
-                        selectedOutfit.tintHex.toLowerCase() === '#f4f4f5' ||
-                        selectedOutfit.tintHex.toLowerCase() === '#d4af37'
-                          ? '#050506'
-                          : '#ffffff',
-                    }}
-                  />
+                <div className="w-28 h-28 sm:w-36 sm:h-36 border-2 border-[#fbbf24] bg-[#0b1024]/90 flex items-center justify-center shadow-2xl rounded-2xl">
+                  <OutfitArtwork tintHex={selectedOutfit.tintHex} className="w-24 h-24 sm:w-28 sm:h-28" />
                 </div>
               </div>
             )}
 
             {category === 'hair' && (
               <div className="w-full h-full flex items-center justify-center p-3">
-                <div
-                  className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-[#fbbf24] flex items-center justify-center shadow-2xl"
-                  style={{ backgroundColor: selectedHair.colorHex }}
-                >
-                  <Sparkles className="w-9 h-9 text-[#070916]/60" />
+                <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl border-2 border-[#fbbf24] bg-[#0b1024]/90 flex items-center justify-center shadow-2xl">
+                  <HairArtwork hairHex={selectedHair.colorHex} visorHex={selectedHair.visorHex} className="w-24 h-24 sm:w-28 sm:h-28" />
                 </div>
               </div>
             )}
@@ -734,15 +734,15 @@ export function StoreModal({
             {isVaultCategory && selectedVaultItem && (
               <div className="w-full h-full flex items-center justify-center p-3">
                 <div
-                  className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl border-2 bg-[#0b1024]/90 flex flex-col items-center justify-center gap-2 shadow-2xl"
+                  className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl border-2 bg-[#0b1024]/90 flex flex-col items-center justify-center gap-1.5 shadow-2xl"
                   style={{ borderColor: RARITY_COLOR[selectedVaultItem.rarity] }}
                 >
-                  {renderVaultIcon(selectedVaultItem.category, selectedVaultItem.accentHex)}
+                  <VaultItemArtwork id={selectedVaultItem.id} accentHex={selectedVaultItem.accentHex} className="w-20 h-20 sm:w-24 sm:h-24" />
                   <span
-                    className="text-[10px] font-mono font-black uppercase px-2 py-0.5 rounded bg-[#070916]"
+                    className="text-[10px] font-black px-2 py-0.5 rounded bg-[#070916]"
                     style={{ color: RARITY_COLOR[selectedVaultItem.rarity] }}
                   >
-                    {selectedVaultItem.rarity}
+                    {isAr ? RARITY_LABEL_AR[selectedVaultItem.rarity] : selectedVaultItem.rarity.toUpperCase()}
                   </span>
                 </div>
               </div>
@@ -761,7 +761,7 @@ export function StoreModal({
           <div className="px-3 sm:px-4 pb-2.5 pt-2 bg-[#070916]/92 border-t border-[#3b82f6]/25 shrink-0 space-y-1.5">
             <div className="flex items-end justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-[9px] font-bold text-[#60a5fa] tracking-wider uppercase truncate">
+                <div className="text-[9px] font-bold text-[#60a5fa] tracking-wider truncate">
                   {showcaseSubtitle}
                 </div>
                 <h2 className="text-xs sm:text-base font-black text-white truncate leading-tight">
@@ -797,7 +797,7 @@ export function StoreModal({
                     </span>
                   </>
                 ) : (
-                  <span>{isAr ? 'تجهيز الآن' : 'EQUIP'}</span>
+                  <span>{isAr ? 'تجهيز' : 'EQUIP'}</span>
                 )}
               </button>
             </div>

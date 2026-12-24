@@ -15,6 +15,7 @@ import {
   RoomParticipant,
   WeaponSlotId,
 } from '../types/lobby';
+import { intersectRayAabbDistance, ThirdPersonCameraController } from './ThirdPersonCameraController';
 import {
   playFootstepSfx,
   playGlooBreakSfx,
@@ -112,6 +113,9 @@ export interface MatchHudSnapshot {
   damageNumbers: DamageNumberSnapshot[];
   killBanner: string;
   minimapActors: MinimapActor[];
+  minimapWalls?: { x: number; z: number; w: number; d: number; walkable: boolean }[];
+  minimapCrates?: { x: number; z: number; opened: boolean }[];
+  minimapGlooWalls?: { x: number; z: number; yaw: number; team: 'alpha' | 'bravo' }[];
   arenaHalfSize: number;
   arenaHalfX?: number;
   arenaHalfZ?: number;
@@ -214,6 +218,14 @@ interface ActorEntity {
   x: number;
   y: number;
   z: number;
+  prevX: number;
+  prevY: number;
+  prevZ: number;
+  renderX: number;
+  renderY: number;
+  renderZ: number;
+  vx: number;
+  vz: number;
   vy: number;
   yaw: number;
   visualYaw: number;
@@ -261,12 +273,18 @@ interface LootItem {
   mesh: THREE.Group;
   lidPivot: THREE.Object3D;
   beacon: THREE.Mesh;
+  collider: AabbCollider;
 }
 
 interface PlacedGlooWall {
   id: string;
   ownerId: string;
+  team: 'alpha' | 'bravo';
+  x: number;
+  z: number;
+  yaw: number;
   hp: number;
+  spawnAge: number;
   collider: AabbCollider;
   group: THREE.Group;
   hitMeshes: THREE.Mesh[];
@@ -284,17 +302,21 @@ interface FloatingDamageEntry {
   jitterX: number;
 }
 
-interface TracerBeam {
+interface TracerSlot {
   line: THREE.Line;
+  positions: Float32Array;
   ttl: number;
 }
 
+const TRACER_POOL_SIZE = 18;
 const _raycaster = new THREE.Raycaster();
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _proj = new THREE.Vector3();
 const _centerNdc = new THREE.Vector2(0, 0);
+const _upAxis = new THREE.Vector3(0, 1, 0);
+const _targetQuat = new THREE.Quaternion();
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -403,7 +425,10 @@ export class MatchEngine {
   private localActor: ActorEntity | null = null;
   private lootItems: LootItem[] = [];
   private glooWalls: PlacedGlooWall[] = [];
-  private tracers: TracerBeam[] = [];
+  private tracerPool: TracerSlot[] = [];
+  private tracerGoldMat: THREE.LineBasicMaterial;
+  private tracerWhiteMat: THREE.LineBasicMaterial;
+  private tracerCursor = 0;
   private damagePopups: FloatingDamageEntry[] = [];
   private damageCounter = 0;
   private glooCounter = 0;
@@ -423,6 +448,8 @@ export class MatchEngine {
     switchWeaponQueued: false,
   };
   private keysDown = new Set<string>();
+  private firePanX = 0;
+  private firePanY = 0;
 
   private roundNumber = 1;
   private roundTimeLeftSec = ROUND_DURATION_SEC;
@@ -447,6 +474,15 @@ export class MatchEngine {
   private minimapTimer = 0;
   private footstepTimer = 0;
   private lastMinimapActors: MinimapActor[] = [];
+  private lastMinimapCrates: { x: number; z: number; opened: boolean }[] = [];
+  private lastMinimapGloo: { x: number; z: number; yaw: number; team: 'alpha' | 'bravo' }[] = [];
+  private staticMinimapWalls: { x: number; z: number; w: number; d: number; walkable: boolean }[] = [];
+  private colliderScratch: AabbCollider[] = [];
+  private obstacleScratch: THREE.Object3D[] = [];
+  private cameraController = new ThirdPersonCameraController();
+  private perfFrames = 0;
+  private perfTimeAccum = 0;
+  private perfAvgFrameMs = 16.6;
 
   private glooSkinId: GlooWallSkinId;
   private glooPreviewActive = false;
@@ -484,7 +520,7 @@ export class MatchEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = cfg.mapId === 'white_room' ? 0.96 : 1.12;
     this.renderer.shadowMap.enabled =
       !this.isSoftwareGl && cfg.settings.graphicsTier !== 'low' && cfg.settings.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
@@ -508,6 +544,17 @@ export class MatchEngine {
     this.scene.background = this.builtMap.group.userData.skyTexture ?? new THREE.Color(mapDef.skyHorizonHex);
     this.scene.fog = new THREE.FogExp2(mapDef.fogHex, mapDef.fogDensity);
     this.scene.add(this.builtMap.group);
+
+    // Precompute static architectural minimap wall rects once on map load (zero per-frame GC!)
+    this.staticMinimapWalls = this.builtMap.colliders
+      .filter((c) => c.maxY - c.minY >= 0.4)
+      .map((c) => ({
+        x: (c.minX + c.maxX) * 0.5,
+        z: (c.minZ + c.maxZ) * 0.5,
+        w: Math.max(0.25, c.maxX - c.minX),
+        d: Math.max(0.25, c.maxZ - c.minZ),
+        walkable: Boolean(c.isWalkableTop),
+      }));
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
@@ -619,6 +666,20 @@ export class MatchEngine {
     this.glooPreviewGroup.visible = false;
     this.scene.add(this.glooPreviewGroup);
 
+    this.tracerGoldMat = new THREE.LineBasicMaterial({ color: '#f2cf66', transparent: true, opacity: 0.9 });
+    this.tracerWhiteMat = new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 });
+    for (let i = 0; i < TRACER_POOL_SIZE; i++) {
+      const positions = new Float32Array(6);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const line = new THREE.Line(geo, this.tracerWhiteMat);
+      line.frustumCulled = false;
+      line.visible = false;
+      this.scene.add(line);
+      this.disposables.push(geo);
+      this.tracerPool.push({ line, positions, ttl: 0 });
+    }
+
     this.spawnParticipants();
     this.spawnLootCrates();
     this.attachKeyboardListeners();
@@ -709,6 +770,14 @@ export class MatchEngine {
         x: spawn.x,
         y: spawn.y,
         z: spawn.z,
+        prevX: spawn.x,
+        prevY: spawn.y,
+        prevZ: spawn.z,
+        renderX: spawn.x,
+        renderY: spawn.y,
+        renderZ: spawn.z,
+        vx: 0,
+        vz: 0,
         vy: 0,
         yaw: team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5,
         visualYaw: team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5,
@@ -750,7 +819,7 @@ export class MatchEngine {
           }
           actor.rig = rig;
           rig.root.position.set(actor.x, actor.y, actor.z);
-          rig.root.rotation.y = actor.yaw;
+          rig.root.quaternion.setFromAxisAngle(_upAxis, actor.visualYaw);
           this.scene.add(rig.root);
         })
         .catch(() => {
@@ -870,10 +939,17 @@ export class MatchEngine {
       const beacon = new THREE.Mesh(beaconGeo, trimMat);
       beacon.position.y = 1.18;
 
+      const groundY = this.groundHeightAt(sp.x, sp.z, sp.y + 1.0);
       group.add(base, tray, ammoPack, gunSilhouette, rim, latchL, latchR, handleL, handleR, ...corners, lidPivot, beacon);
-      group.position.set(sp.x, sp.y, sp.z);
-      group.rotation.y = (idx % 2 === 0 ? 0 : Math.PI / 2) + (idx % 3 === 1 ? 0.3 : 0);
+      group.position.set(sp.x, groundY, sp.z);
+      const yaw = (idx % 2 === 0 ? 0 : Math.PI / 2) + (idx % 3 === 1 ? 0.3 : 0);
+      group.rotation.y = yaw;
       this.scene.add(group);
+
+      const cos = Math.abs(Math.cos(yaw));
+      const sin = Math.abs(Math.sin(yaw));
+      const cHalfX = 0.58 * cos + 0.36 * sin;
+      const cHalfZ = 0.58 * sin + 0.36 * cos;
 
       this.disposables.push(
         baseGeo,
@@ -895,7 +971,7 @@ export class MatchEngine {
         bonusKind,
         ammoBonus,
         x: sp.x,
-        y: sp.y,
+        y: groundY,
         z: sp.z,
         collected: false,
         weaponPicked: false,
@@ -905,6 +981,17 @@ export class MatchEngine {
         mesh: group,
         lidPivot,
         beacon,
+        collider: {
+          id: `crate-${this.roundNumber}-${idx}`,
+          minX: sp.x - cHalfX,
+          maxX: sp.x + cHalfX,
+          minY: groundY,
+          maxY: groundY + 0.72,
+          minZ: sp.z - cHalfZ,
+          maxZ: sp.z + cHalfZ,
+          isWalkableTop: true,
+          blocksBullets: false,
+        },
       });
     });
   }
@@ -942,30 +1029,70 @@ export class MatchEngine {
     return true;
   }
 
-  private getAllColliders(): AabbCollider[] {
-    return [...this.builtMap.colliders, ...this.glooWalls.map((g) => g.collider)];
+  private fillColliderScratch(): AabbCollider[] {
+    const out = this.colliderScratch;
+    out.length = 0;
+    const mapCols = this.builtMap.colliders;
+    for (let i = 0; i < mapCols.length; i++) out.push(mapCols[i]);
+    for (let i = 0; i < this.glooWalls.length; i++) out.push(this.glooWalls[i].collider);
+    for (let i = 0; i < this.lootItems.length; i++) out.push(this.lootItems[i].collider);
+    return out;
+  }
+
+  private fillObstacleMeshes(): THREE.Object3D[] {
+    const out = this.obstacleScratch;
+    out.length = 0;
+    const mapMeshes = this.builtMap.bulletMeshes;
+    for (let i = 0; i < mapMeshes.length; i++) out.push(mapMeshes[i]);
+    for (let i = 0; i < this.glooWalls.length; i++) {
+      const hm = this.glooWalls[i].hitMeshes;
+      for (let j = 0; j < hm.length; j++) out.push(hm[j]);
+    }
+    return out;
   }
 
   private resolveMovementWithCollisions(actor: ActorEntity, nx: number, nz: number): void {
-    const r = 0.45;
+    const r = 0.46;
     const halfX = this.builtMap.def.arenaHalfX ?? this.builtMap.def.arenaHalfSize - 1;
     const halfZ = this.builtMap.def.arenaHalfZ ?? this.builtMap.def.arenaHalfSize - 1;
     let fx = Math.max(-halfX, Math.min(halfX, nx));
     let fz = Math.max(-halfZ, Math.min(halfZ, nz));
 
-    const colliders = this.getAllColliders();
-    for (const c of colliders) {
-      if (actor.y >= c.maxY - 0.18) continue;
-      if (actor.y + 1.6 <= c.minY) continue;
+    const colliders = this.fillColliderScratch();
+    // Multi-pass circle-vs-AABB push-out eliminates tunneling & diagonal corner sticking
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (actor.y >= c.maxY - 0.18) continue;
+        if (actor.y + 1.6 <= c.minY) continue;
 
-      if (fx + r > c.minX && fx - r < c.maxX && actor.z + r > c.minZ && actor.z - r < c.maxZ) {
-        if (actor.x <= c.minX) fx = c.minX - r;
-        else if (actor.x >= c.maxX) fx = c.maxX + r;
+        const closestX = Math.max(c.minX, Math.min(fx, c.maxX));
+        const closestZ = Math.max(c.minZ, Math.min(fz, c.maxZ));
+        const dx = fx - closestX;
+        const dz = fz - closestZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < r * r) {
+          if (distSq > 0.00001) {
+            const dist = Math.sqrt(distSq);
+            const push = r - dist;
+            fx += (dx / dist) * push;
+            fz += (dz / dist) * push;
+          } else {
+            // Center is inside box; push out via shortest axis
+            const left = Math.abs(fx - c.minX);
+            const right = Math.abs(c.maxX - fx);
+            const back = Math.abs(fz - c.minZ);
+            const front = Math.abs(c.maxZ - fz);
+            const m = Math.min(left, right, back, front);
+            if (m === left) fx = c.minX - r;
+            else if (m === right) fx = c.maxX + r;
+            else if (m === back) fz = c.minZ - r;
+            else fz = c.maxZ + r;
+          }
+        }
       }
-      if (fx + r > c.minX && fx - r < c.maxX && fz + r > c.minZ && fz - r < c.maxZ) {
-        if (actor.z <= c.minZ) fz = c.minZ - r;
-        else if (actor.z >= c.maxZ) fz = c.maxZ + r;
-      }
+      fx = Math.max(-halfX, Math.min(halfX, fx));
+      fz = Math.max(-halfZ, Math.min(halfZ, fz));
     }
 
     actor.x = fx;
@@ -1068,6 +1195,7 @@ export class MatchEngine {
     group.add(bodyMesh, crestMesh, bandMesh);
     group.position.set(gx, gy, gz);
     group.rotation.y = yaw;
+    group.scale.set(1, 0.18, 1);
     this.scene.add(group);
 
     // Bounding AABB aligned to curved wall footprint
@@ -1078,10 +1206,17 @@ export class MatchEngine {
     const halfX = (wallWidth * cos + wallDepth * sin) / 2;
     const halfZ = (wallWidth * sin + wallDepth * cos) / 2;
 
+    const ownerTeam = this.actors.find((a) => a.id === ownerId)?.team ?? 'alpha';
+
     this.glooWalls.push({
       id: glooId,
       ownerId,
+      team: ownerTeam,
+      x: gx,
+      z: gz,
+      yaw,
       hp: GLOO_WALL_MAX_HP,
+      spawnAge: 0,
       group,
       hitMeshes: [bodyMesh, crestMesh, bandMesh],
       collider: {
@@ -1130,11 +1265,20 @@ export class MatchEngine {
   }
 
   private spawnTracer(start: THREE.Vector3, end: THREE.Vector3, isGold: boolean): void {
-    const geo = new THREE.BufferGeometry().setFromPoints([start.clone(), end.clone()]);
-    const mat = new THREE.LineBasicMaterial({ color: isGold ? '#f2cf66' : '#ffffff', transparent: true, opacity: 0.9 });
-    const line = new THREE.Line(geo, mat);
-    this.scene.add(line);
-    this.tracers.push({ line, ttl: 0.08 });
+    const slot = this.tracerPool[this.tracerCursor];
+    this.tracerCursor = (this.tracerCursor + 1) % this.tracerPool.length;
+    const p = slot.positions;
+    p[0] = start.x;
+    p[1] = start.y;
+    p[2] = start.z;
+    p[3] = end.x;
+    p[4] = end.y;
+    p[5] = end.z;
+    const posAttr = slot.line.geometry.getAttribute('position') as THREE.BufferAttribute;
+    posAttr.needsUpdate = true;
+    slot.line.material = isGold ? this.tracerGoldMat : this.tracerWhiteMat;
+    slot.line.visible = true;
+    slot.ttl = 0.08;
   }
 
   private pushDamageNumber(victim: ActorEntity, amount: number, isHeadshot: boolean): void {
@@ -1431,6 +1575,14 @@ export class MatchEngine {
       a.x = sp.x;
       a.y = sp.y;
       a.z = sp.z;
+      a.prevX = sp.x;
+      a.prevY = sp.y;
+      a.prevZ = sp.z;
+      a.renderX = sp.x;
+      a.renderY = sp.y;
+      a.renderZ = sp.z;
+      a.vx = 0;
+      a.vz = 0;
       a.vy = 0;
       a.yaw = a.team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5;
       a.visualYaw = a.yaw;
@@ -1452,6 +1604,7 @@ export class MatchEngine {
       }
       a.rig?.setAnimState('idle');
     }
+    this.cameraController.reset();
   }
 
   private finishMatch(winningTeam: 'alpha' | 'bravo'): void {
@@ -1586,14 +1739,18 @@ export class MatchEngine {
     bot.aiThinkTimer -= dt;
     if (bot.aiThinkTimer <= 0) {
       bot.aiThinkTimer = 0.95 + Math.random() * 1.15;
-      const angle = Math.atan2(nearest.x - bot.x, nearest.z - bot.z) + (Math.random() - 0.5) * 1.25;
-      const step = dist > 11 ? 7.5 : 3.5;
+      const flankBias = ((bot.id.charCodeAt(bot.id.length - 1) % 3) - 1) * 0.65;
+      const angle =
+        Math.atan2(nearest.x - bot.x, nearest.z - bot.z) +
+        flankBias +
+        (Math.random() - 0.5) * 1.05;
+      const step = dist > 11 ? 7.5 : 3.8;
       bot.aiTargetX = bot.x + Math.sin(angle) * step;
       bot.aiTargetZ = bot.z + Math.cos(angle) * step;
     }
 
     const toEnemyYaw = Math.atan2(nearest.x - bot.x, nearest.z - bot.z);
-    bot.yaw = THREE.MathUtils.damp(bot.yaw, toEnemyYaw, this.botDifficulty === 'pro' ? 9 : 6, dt);
+    bot.yaw = dampAngle(bot.yaw, toEnemyYaw, this.botDifficulty === 'pro' ? 8.5 : 6, dt);
 
     const mx = bot.aiTargetX - bot.x;
     const mz = bot.aiTargetZ - bot.z;
@@ -1602,10 +1759,11 @@ export class MatchEngine {
       let dirX = mx / mLen;
       let dirZ = mz / mLen;
 
-      // Bot obstacle avoidance: raycast 2.2m ahead and steer perpendicular around cover
+      // Bot obstacle avoidance: raycast 2.4m ahead against map walls + gloo shields
       _raycaster.set(_v1.set(bot.x, bot.y + 1.0, bot.z), _v2.set(dirX, 0, dirZ));
-      _raycaster.far = 2.2;
-      if (_raycaster.intersectObjects(this.builtMap.bulletMeshes, false).length > 0) {
+      _raycaster.far = 2.4;
+      const avoidObs = this.fillObstacleMeshes();
+      if (_raycaster.intersectObjects(avoidObs, false).length > 0) {
         const sign = bot.id.charCodeAt(bot.id.length - 1) % 2 === 0 ? 1 : -1;
         const steerX = -dirZ * sign;
         const steerZ = dirX * sign;
@@ -1620,8 +1778,10 @@ export class MatchEngine {
         bot.x + dirX * diffCfg.speed * dt,
         bot.z + dirZ * diffCfg.speed * dt,
       );
+      bot.rig?.setMoveSpeed?.(diffCfg.speed);
       bot.rig?.setAnimState('run');
     } else {
+      bot.rig?.setMoveSpeed?.(0);
       bot.rig?.setAnimState('idle');
     }
 
@@ -1650,9 +1810,7 @@ export class MatchEngine {
       const dir = target.sub(origin).normalize();
       _raycaster.set(origin, dir);
       _raycaster.far = dist;
-      const blockers = this.builtMap.bulletMeshes.concat(
-        this.glooWalls.flatMap((g) => g.hitMeshes),
-      );
+      const blockers = this.fillObstacleMeshes();
       const blocked = _raycaster.intersectObjects(blockers, false).length > 0;
       if (!blocked) {
         bot.pitch = 0;
@@ -1704,7 +1862,12 @@ export class MatchEngine {
       return;
     }
 
-    for (const a of this.actors) {
+    for (let ai = 0; ai < this.actors.length; ai++) {
+      const a = this.actors[ai];
+      a.prevX = a.x;
+      a.prevY = a.y;
+      a.prevZ = a.z;
+
       if (a.fireCooldown > 0) a.fireCooldown = Math.max(0, a.fireCooldown - dt);
       if (a.glooCooldown > 0) a.glooCooldown = Math.max(0, a.glooCooldown - dt);
       if (a.lastDamagedTimer > 0) a.lastDamagedTimer = Math.max(0, a.lastDamagedTimer - dt);
@@ -1735,10 +1898,32 @@ export class MatchEngine {
         }
       }
 
-      if (!a.alive) continue;
+      if (!a.alive) {
+        const deadGroundY = this.groundHeightAt(a.x, a.z, a.y);
+        if (a.y > deadGroundY || a.vy > 0) {
+          a.vy -= 19.5 * dt;
+          a.y += a.vy * dt;
+          if (a.y <= deadGroundY) {
+            a.y = deadGroundY;
+            a.vy = 0;
+            a.grounded = true;
+          }
+        }
+        continue;
+      }
 
       if (a.isLocal) {
-        // Combine touch joystick + keyboard WASD
+        // Apply frame-rate-independent fire-stick edge pan velocity inside fixed step
+        if (this.firePanX !== 0 || this.firePanY !== 0) {
+          const s = this.cfg.settings;
+          const sensScale = this.input.isAiming
+            ? Math.max(0.25, s.sensRedDot / 100) * 1.15
+            : Math.max(0.3, s.sensGeneral / 100) * 1.55;
+          a.yaw -= this.firePanX * 1.75 * sensScale * dt;
+          a.pitch = Math.max(-0.82, Math.min(0.72, a.pitch - this.firePanY * 1.15 * sensScale * dt));
+        }
+
+        // Combine touch joystick + keyboard WASD (8-way & 360° analog)
         let mx = this.input.moveX;
         let my = this.input.moveY;
         if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) my += 1;
@@ -1746,32 +1931,56 @@ export class MatchEngine {
         if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) mx -= 1;
         if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) mx += 1;
 
-        const len = Math.hypot(mx, my);
+        let len = Math.hypot(mx, my);
         if (len > 1) {
           mx /= len;
           my /= len;
+          len = 1;
         }
 
         a.crouching = this.input.isCrouching || this.keysDown.has('KeyC');
-        // Faster, snappier tactical movement speeds
-        const baseSpeed = a.crouching ? 5.6 : this.input.isAiming ? 6.4 : 10.2;
+        // Distinct Battle-Royale Walk / Run / Sprint speeds matched to stick tilt
+        const maxTierSpeed = a.crouching
+          ? 5.6
+          : this.input.isAiming
+            ? 6.4
+            : len >= 0.88
+              ? 10.6
+              : len >= 0.52
+                ? 8.5
+                : 5.4;
 
         const forwardX = Math.sin(a.yaw);
         const forwardZ = Math.cos(a.yaw);
         const rightX = -Math.cos(a.yaw);
         const rightZ = Math.sin(a.yaw);
 
-        const vx = (forwardX * my + rightX * mx) * baseSpeed;
-        const vz = (forwardZ * my + rightZ * mx) * baseSpeed;
+        const dirX = forwardX * my + rightX * mx;
+        const dirZ = forwardZ * my + rightZ * mx;
+        const targetVx = len > 0.02 ? (dirX / Math.max(len, 1e-4)) * (len * maxTierSpeed) : 0;
+        const targetVz = len > 0.02 ? (dirZ / Math.max(len, 1e-4)) * (len * maxTierSpeed) : 0;
 
-        this.resolveMovementWithCollisions(a, a.x + vx * dt, a.z + vz * dt);
+        // Snappy acceleration & fast braking deceleration (instant start, zero skating!)
+        const velLambda = len > 0.04 ? 22 : 28;
+        const alphaVel = 1 - Math.exp(-velLambda * dt);
+        a.vx += (targetVx - a.vx) * alphaVel;
+        a.vz += (targetVz - a.vz) * alphaVel;
+        if (len <= 0.02 && Math.hypot(a.vx, a.vz) < 0.08) {
+          a.vx = 0;
+          a.vz = 0;
+        }
 
-        // Rotate visual body toward movement direction when freely moving so walking/running backwards never moonwalks!
-        if (len > 0.14 && !this.input.isFiring && !this.input.isAiming) {
-          const moveYaw = Math.atan2(vx, vz);
-          a.visualYaw = dampAngle(a.visualYaw, moveYaw, 15, dt);
+        this.resolveMovementWithCollisions(a, a.x + a.vx * dt, a.z + a.vz * dt);
+
+        const actualSpeed = Math.hypot(a.vx, a.vz);
+        a.rig?.setMoveSpeed?.(actualSpeed);
+
+        // Smooth facing alignment toward movement direction when running free, or camera forward when shooting/ADS
+        if (actualSpeed > 0.45 && !this.input.isFiring && !this.input.isAiming) {
+          const moveYaw = Math.atan2(a.vx, a.vz);
+          a.visualYaw = dampAngle(a.visualYaw, moveYaw, 14, dt);
         } else {
-          a.visualYaw = dampAngle(a.visualYaw, a.yaw, 22, dt);
+          a.visualYaw = dampAngle(a.visualYaw, a.yaw, 18, dt);
         }
 
         if (this.input.jumpQueued && a.grounded) {
@@ -1838,7 +2047,6 @@ export class MatchEngine {
         }
 
         if (this.input.isFiring && this.glooPreviewActive) {
-          // Confirm placement right where the transparent preview sits!
           this.placeGlooWall(a, this.glooPreviewTransform);
           this.glooPreviewActive = false;
           this.input.isFiring = false;
@@ -1851,17 +2059,19 @@ export class MatchEngine {
           a.rig?.setAnimState('jump');
         } else if (a.crouching) {
           a.rig?.setAnimState('crouch');
-        } else if (len > 0.12) {
-          a.rig?.setAnimState(this.input.isAiming ? 'walk' : 'run');
+        } else if (actualSpeed >= 5.6 && !this.input.isAiming) {
+          a.rig?.setAnimState('run');
+        } else if (actualSpeed > 0.35) {
+          a.rig?.setAnimState('walk');
         } else {
           a.rig?.setAnimState(this.input.isAiming ? 'aim' : 'idle');
         }
 
         // Footstep SFX cadence when grounded and moving
-        if (a.grounded && len > 0.25) {
+        if (a.grounded && actualSpeed > 0.8) {
           this.footstepTimer -= dt;
           if (this.footstepTimer <= 0) {
-            this.footstepTimer = this.input.isAiming || a.crouching ? 0.44 : 0.31;
+            this.footstepTimer = this.input.isAiming || a.crouching || actualSpeed < 5.6 ? 0.43 : 0.30;
             playFootstepSfx(this.cfg.settings.sfxEnabled);
           }
         } else {
@@ -1869,9 +2079,9 @@ export class MatchEngine {
         }
       } else if (a.isBot) {
         this.updateBotAI(a, dt);
-        a.visualYaw = dampAngle(a.visualYaw, a.yaw, 14, dt);
+        a.visualYaw = dampAngle(a.visualYaw, a.yaw, 9.5, dt);
       } else {
-        a.visualYaw = dampAngle(a.visualYaw, a.yaw, 14, dt);
+        a.visualYaw = dampAngle(a.visualYaw, a.yaw, 10.5, dt);
       }
 
       // Gravity & grounded check
@@ -1885,13 +2095,27 @@ export class MatchEngine {
       }
 
       a.hitProxy.position.set(a.x, a.y + (a.crouching ? 0.74 : 0.96), a.z);
-      if (a.nameBar) {
-        a.nameBar.position.set(a.x, a.y + 2.15, a.z);
-        a.nameBar.lookAt(this.camera.position);
-      }
-      if (a.rig) {
-        a.rig.root.position.set(a.x, a.y, a.z);
-        a.rig.root.rotation.y = a.isLocal ? a.visualYaw : a.yaw;
+    }
+
+    // Actor-vs-actor separation so players/bots NEVER overlap or merge inside one another
+    const minSep = 0.95;
+    for (let i = 0; i < this.actors.length; i++) {
+      const a = this.actors[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < this.actors.length; j++) {
+        const b = this.actors[j];
+        if (!b.alive || Math.abs(a.y - b.y) > 1.4) continue;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > 0.0001 && dSq < minSep * minSep) {
+          const d = Math.sqrt(dSq);
+          const overlap = (minSep - d) * 0.5;
+          const nx = dx / d;
+          const nz = dz / d;
+          this.resolveMovementWithCollisions(a, a.x - nx * overlap, a.z - nz * overlap);
+          this.resolveMovementWithCollisions(b, b.x + nx * overlap, b.z + nz * overlap);
+        }
       }
     }
   }
@@ -2002,8 +2226,15 @@ export class MatchEngine {
     }
   }
 
+  public setFirePanVelocity(vx: number, vy: number): void {
+    this.firePanX = Math.max(-1, Math.min(1, vx));
+    this.firePanY = Math.max(-1, Math.min(1, vy));
+  }
+
   public addLookDelta(dx: number, dy: number): void {
     if (!this.localActor || !this.localActor.alive) return;
+    const clampedDx = Math.max(-135, Math.min(135, dx));
+    const clampedDy = Math.max(-135, Math.min(135, dy));
     const s = this.cfg.settings;
     let sens: number;
     if (this.input.isAiming) {
@@ -2013,12 +2244,12 @@ export class MatchEngine {
         : fov <= 30 ? s.sens4x
         : fov <= 40 ? s.sens2x
         : s.sensRedDot;
-      sens = Math.max(0.08, scopeVal / 100) * 0.0085;
+      sens = Math.max(0.08, scopeVal / 100) * 0.0046;
     } else {
-      sens = Math.max(0.1, s.sensGeneral / 100) * 0.0112;
+      sens = Math.max(0.12, s.sensGeneral / 100) * 0.0056;
     }
-    this.localActor.yaw -= dx * sens;
-    this.localActor.pitch = Math.max(-0.82, Math.min(0.72, this.localActor.pitch - dy * sens));
+    this.localActor.yaw -= clampedDx * sens;
+    this.localActor.pitch = Math.max(-0.82, Math.min(0.72, this.localActor.pitch - clampedDy * sens));
   }
 
   public cycleSpectatorTarget(): void {
@@ -2030,6 +2261,11 @@ export class MatchEngine {
 
   public setPaused(p: boolean): void {
     this.paused = p;
+    if (!p) {
+      // Drain clock delta on unpause so paused duration never spikes dt
+      this.clock.getDelta();
+      this.simAccum = 0;
+    }
   }
 
   public updateSize(width: number, height: number): void {
@@ -2210,20 +2446,57 @@ export class MatchEngine {
           : `Open Crate: ${WEAPON_CATALOG[nearby.weaponIndex].nameEn} + Ammo`
         : null;
 
-    // Check if center reticle currently hovers over an enemy hitbox
+    // Fast zero-allocation analytical reticle lock check against enemy capsules & map/gloo AABBs
     let isEnemyTargetLocked = false;
     if (this.localActor.alive && !isSpectating) {
-      const enemyProxies = this.actors
-        .filter((a) => a.alive && a.id !== this.localActor!.id && a.team !== this.localActor!.team)
-        .map((a) => a.hitProxy);
-      if (enemyProxies.length > 0) {
-        _raycaster.setFromCamera(_centerNdc, this.camera);
-        _raycaster.far = activeWeapon.range;
-        const lockObs = [...this.builtMap.bulletMeshes, ...this.glooWalls.flatMap((g) => g.hitMeshes)];
-        const lockHits = _raycaster.intersectObjects([...lockObs, ...enemyProxies], false);
-        if (lockHits.length > 0 && Boolean(lockHits[0].object.userData.actorId)) {
-          isEnemyTargetLocked = true;
+      _v1.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      const ox = this.camera.position.x;
+      const oy = this.camera.position.y;
+      const oz = this.camera.position.z;
+      const dx = _v1.x;
+      const dy = _v1.y;
+      const dz = _v1.z;
+      const invDx = Math.abs(dx) > 1e-6 ? 1 / dx : 1e9;
+      const invDy = Math.abs(dy) > 1e-6 ? 1 / dy : 1e9;
+      const invDz = Math.abs(dz) > 1e-6 ? 1 / dz : 1e9;
+      const maxRange = activeWeapon.range;
+
+      let bestEnemyDist = maxRange;
+      for (let i = 0; i < this.actors.length; i++) {
+        const enemy = this.actors[i];
+        if (!enemy.alive || enemy.id === this.localActor.id || enemy.team === this.localActor.team) continue;
+        // Quick cylinder/capsule mid-point distance-to-ray test
+        const cx = enemy.renderX;
+        const cz = enemy.renderZ;
+        const cyMin = enemy.renderY;
+        const cyMax = enemy.renderY + (enemy.crouching ? 1.48 : 1.88);
+        const t = (cx - ox) * dx + ((cyMin + cyMax) * 0.5 - oy) * dy + (cz - oz) * dz;
+        if (t <= 0.4 || t >= bestEnemyDist) continue;
+        const px = ox + dx * t;
+        const py = oy + dy * t;
+        const pz = oz + dz * t;
+        if (py >= cyMin - 0.12 && py <= cyMax + 0.12) {
+          const radSq = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+          if (radSq <= 0.48 * 0.48) {
+            bestEnemyDist = t;
+          }
         }
+      }
+
+      if (bestEnemyDist < maxRange) {
+        // Verify line-of-sight is not obstructed by walls or gloo shields
+        const cols = this.fillColliderScratch();
+        let blocked = false;
+        for (let i = 0; i < cols.length; i++) {
+          const c = cols[i];
+          if (c.blocksBullets === false) continue;
+          const hitD = intersectRayAabbDistance(ox, oy, oz, invDx, invDy, invDz, bestEnemyDist, c);
+          if (hitD < bestEnemyDist - 0.15) {
+            blocked = true;
+            break;
+          }
+        }
+        isEnemyTargetLocked = !blocked;
       }
     }
 
@@ -2303,6 +2576,9 @@ export class MatchEngine {
       damageNumbers: projectedDamages,
       killBanner: this.killBanner,
       minimapActors: this.lastMinimapActors,
+      minimapWalls: this.staticMinimapWalls,
+      minimapCrates: this.lastMinimapCrates,
+      minimapGlooWalls: this.lastMinimapGloo,
       arenaHalfSize: this.builtMap.def.arenaHalfSize,
       arenaHalfX: this.builtMap.def.arenaHalfX,
       arenaHalfZ: this.builtMap.def.arenaHalfZ,
@@ -2311,29 +2587,76 @@ export class MatchEngine {
   }
 
   private startLoop(): void {
+    const FIXED_DT = 1 / 60;
+
     const tick = () => {
       if (this.disposed) return;
-      const dt = Math.min(this.clock.getDelta(), 0.05);
+
+      const rawDt = this.clock.getDelta();
+      // Guard background/tab-resume spikes cleanly
+      const dt = Math.min(rawDt, 0.05);
       const elapsed = this.clock.getElapsedTime();
 
-      const FIXED_DT = 1 / 60;
-      this.simAccum += dt;
+      this.perfFrames += 1;
+      this.perfTimeAccum += rawDt;
+      if (this.perfTimeAccum >= 0.5) {
+        const fps = this.perfFrames / this.perfTimeAccum;
+        this.perfAvgFrameMs = (this.perfTimeAccum / this.perfFrames) * 1000;
+        (window as unknown as { __ROOM_GAMES_PERF__?: Record<string, number> }).__ROOM_GAMES_PERF__ = {
+          fps: Number(fps.toFixed(1)),
+          frameTimeMs: Number(this.perfAvgFrameMs.toFixed(2)),
+          drawCalls: this.renderer.info.render.calls,
+          triangles: this.renderer.info.render.triangles,
+        };
+        this.perfFrames = 0;
+        this.perfTimeAccum = 0;
+      }
+
+      this.simAccum = Math.min(this.simAccum + dt, FIXED_DT * 3);
       while (this.simAccum >= FIXED_DT) {
         this.stepSimulation(FIXED_DT);
         this.simAccum -= FIXED_DT;
       }
 
-      // Animate all rigs & grounded loot crates (lid hinges open when looted!)
-      for (const a of this.actors) {
-        a.rig?.update(dt, elapsed);
+      const alpha = this.paused ? 1 : Math.min(1, this.simAccum / FIXED_DT);
+
+      // Interpolate visual actor transforms + drive skeletal animations cleanly
+      for (let i = 0; i < this.actors.length; i++) {
+        const a = this.actors[i];
+        a.renderX = a.prevX + (a.x - a.prevX) * alpha;
+        a.renderY = a.prevY + (a.y - a.prevY) * alpha;
+        a.renderZ = a.prevZ + (a.z - a.prevZ) * alpha;
+        if (a.nameBar && a.alive && !a.isLocal) {
+          a.nameBar.position.set(a.renderX, a.renderY + 2.15, a.renderZ);
+          a.nameBar.lookAt(this.camera.position);
+        }
+        if (a.rig) {
+          a.rig.root.position.set(a.renderX, a.renderY, a.renderZ);
+          _targetQuat.setFromAxisAngle(_upAxis, a.visualYaw);
+          a.rig.root.quaternion.slerp(_targetQuat, 1 - Math.exp(-18 * Math.max(dt, 0.001)));
+          a.rig.update(dt, elapsed);
+        }
       }
-      for (const l of this.lootItems) {
+
+      for (let i = 0; i < this.lootItems.length; i++) {
+        const l = this.lootItems[i];
         if (!l.collected) {
           l.beacon.rotation.y = elapsed * 2.2;
           l.beacon.position.y = 1.18 + Math.sin(elapsed * 3.0) * 0.09;
         } else if (l.openProgress < 1) {
           l.openProgress = Math.min(1, l.openProgress + dt * 4.5);
           l.lidPivot.rotation.x = -l.openProgress * 1.65;
+        }
+      }
+
+      // Smooth Gloo shield pop-in animation (0.18 -> 1.0 over 0.22s)
+      for (let i = 0; i < this.glooWalls.length; i++) {
+        const gw = this.glooWalls[i];
+        if (gw.spawnAge < 0.22) {
+          gw.spawnAge = Math.min(0.22, gw.spawnAge + dt);
+          const t = gw.spawnAge / 0.22;
+          const easeOut = 1 - (1 - t) * (1 - t);
+          gw.group.scale.y = 0.18 + 0.82 * easeOut;
         }
       }
 
@@ -2345,15 +2668,14 @@ export class MatchEngine {
         }
       }
 
-      // Fade tracers
-      for (let i = this.tracers.length - 1; i >= 0; i--) {
-        const tr = this.tracers[i];
-        tr.ttl -= dt;
-        if (tr.ttl <= 0) {
-          this.scene.remove(tr.line);
-          tr.line.geometry.dispose();
-          (tr.line.material as THREE.Material).dispose();
-          this.tracers.splice(i, 1);
+      // Hide expired pooled bullet tracers without disposing geometry
+      for (let i = 0; i < this.tracerPool.length; i++) {
+        const tr = this.tracerPool[i];
+        if (tr.ttl > 0) {
+          tr.ttl -= dt;
+          if (tr.ttl <= 0) {
+            tr.line.visible = false;
+          }
         }
       }
 
@@ -2386,7 +2708,7 @@ export class MatchEngine {
         this.glooPreviewGroup.visible = false;
       }
 
-      // Third-person camera / Telescopic Scope camera / Spectator camera
+      // Independent Third-Person Follow Camera / Telescopic Scope / Spectator Camera
       let camTargetActor = this.localActor;
       let isSpectating = false;
       if (!camTargetActor || !camTargetActor.alive) {
@@ -2402,73 +2724,34 @@ export class MatchEngine {
       const activeWeapon = WEAPON_CATALOG[this.localActor?.weaponIndex ?? 0] ?? WEAPON_CATALOG[0];
       if (camTargetActor) {
         const aim = this.input.isAiming && !isSpectating;
-        const backDist = aim ? 0.12 : isSpectating ? 5.2 : 4.15;
-        const sideOffset = aim ? 0.0 : 0.68;
-        const camHeight = aim
-          ? camTargetActor.crouching
-            ? 1.18
-            : 1.54
-          : camTargetActor.crouching
-            ? 1.48
-            : 1.98;
-        const targetFov = aim ? activeWeapon.scopeFov : 62;
-        if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-          this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 24, dt);
-          this.camera.updateProjectionMatrix();
-        }
-
-        // Hide local rig whenever telescopic scope is active so helmet/shoulders never clip the lens
         if (this.localActor?.rig) {
           this.localActor.rig.root.visible = !aim;
         }
-
-        let cx =
-          camTargetActor.x -
-          Math.sin(camTargetActor.yaw) * backDist +
-          Math.cos(camTargetActor.yaw) * sideOffset;
-        let cz =
-          camTargetActor.z -
-          Math.cos(camTargetActor.yaw) * backDist -
-          Math.sin(camTargetActor.yaw) * sideOffset;
-        let cy = camTargetActor.y + camHeight - Math.sin(camTargetActor.pitch) * (aim ? 0.0 : 1.4);
-
-        // Spring-arm camera collision raycast so third-person camera NEVER clips behind walls or outside White Room perimeter
-        if (!aim) {
-          const pivotX = camTargetActor.x + Math.cos(camTargetActor.yaw) * 0.2;
-          const pivotY = camTargetActor.y + (camTargetActor.crouching ? 1.24 : 1.58);
-          const pivotZ = camTargetActor.z - Math.sin(camTargetActor.yaw) * 0.2;
-          const dirVec = _v2.set(cx - pivotX, cy - pivotY, cz - pivotZ);
-          const dist = dirVec.length();
-          if (dist > 0.2) {
-            dirVec.divideScalar(dist);
-            _raycaster.set(_v1.set(pivotX, pivotY, pivotZ), dirVec);
-            _raycaster.far = dist;
-            const camHits = _raycaster.intersectObjects(this.builtMap.bulletMeshes, false);
-            if (camHits.length > 0) {
-              const safeDist = Math.max(0.42, camHits[0].distance - 0.26);
-              cx = pivotX + dirVec.x * safeDist;
-              cy = pivotY + dirVec.y * safeDist;
-              cz = pivotZ + dirVec.z * safeDist;
-            }
-          }
-        }
-
-        const cHalfX = (this.builtMap.def.arenaHalfX ?? this.builtMap.def.arenaHalfSize - 1) - 0.25;
-        const cHalfZ = (this.builtMap.def.arenaHalfZ ?? this.builtMap.def.arenaHalfSize - 1) - 0.25;
-        cx = Math.max(-cHalfX, Math.min(cHalfX, cx));
-        cz = Math.max(-cHalfZ, Math.min(cHalfZ, cz));
-        cy = Math.max(camTargetActor.y + 0.55, cy);
-
-        this.camera.position.x = aim ? cx : THREE.MathUtils.damp(this.camera.position.x, cx, 22, dt);
-        this.camera.position.y = aim ? cy : THREE.MathUtils.damp(this.camera.position.y, cy, 22, dt);
-        this.camera.position.z = aim ? cz : THREE.MathUtils.damp(this.camera.position.z, cz, 22, dt);
-
-        _v1.set(
-          camTargetActor.x + Math.sin(camTargetActor.yaw) * 18,
-          camTargetActor.y + 1.44 + Math.sin(camTargetActor.pitch) * 14,
-          camTargetActor.z + Math.cos(camTargetActor.yaw) * 18,
+        const cols = this.fillColliderScratch();
+        const halfX = this.builtMap.def.arenaHalfX ?? this.builtMap.def.arenaHalfSize - 1;
+        const halfZ = this.builtMap.def.arenaHalfZ ?? this.builtMap.def.arenaHalfSize - 1;
+        this.cameraController.update(
+          this.camera,
+          {
+            id: camTargetActor.id,
+            x: camTargetActor.renderX,
+            y: camTargetActor.renderY,
+            z: camTargetActor.renderZ,
+            yaw: camTargetActor.yaw,
+            pitch: camTargetActor.pitch,
+            crouching: camTargetActor.crouching,
+          },
+          {
+            isAiming: aim,
+            isSpectating,
+            scopeFov: activeWeapon.scopeFov,
+            arenaHalfX: halfX,
+            arenaHalfZ: halfZ,
+            colliders: cols,
+            floorYAtCam: 0,
+          },
+          dt,
         );
-        this.camera.lookAt(_v1);
       }
 
       // 20Hz network transform sync
@@ -2498,6 +2781,8 @@ export class MatchEngine {
           isSelf: a.isLocal,
           alive: a.alive,
         }));
+        this.lastMinimapCrates = this.lootItems.map((l) => ({ x: l.x, z: l.z, opened: l.collected }));
+        this.lastMinimapGloo = this.glooWalls.map((g) => ({ x: g.x, z: g.z, yaw: g.yaw, team: g.team }));
       }
 
       // Smooth HUD snapshot updates (~20Hz; discrete actions flush immediately via flushImmediateActions!)
@@ -2508,21 +2793,22 @@ export class MatchEngine {
       }
 
       this.renderer.render(this.scene, this.camera);
-      if (this.isSoftwareGl) this.frameId = window.setTimeout(tick, 16);
-      else this.frameId = requestAnimationFrame(tick);
     };
 
-    if (this.isSoftwareGl) this.frameId = window.setTimeout(tick, 16);
-    else this.frameId = requestAnimationFrame(tick);
+    this.renderer.setAnimationLoop(tick);
   }
 
   public dispose(): void {
     this.disposed = true;
-    cancelAnimationFrame(this.frameId);
-    window.clearTimeout(this.frameId);
+    this.renderer.setAnimationLoop(null);
     for (const a of this.actors) {
       a.rig?.dispose();
     }
+    for (const tr of this.tracerPool) {
+      this.scene.remove(tr.line);
+    }
+    this.tracerGoldMat.dispose();
+    this.tracerWhiteMat.dispose();
     this.clearGlooWalls();
     this.scene.remove(this.glooPreviewGroup);
     this.scene.remove(this.muzzleFlashLight);

@@ -310,10 +310,19 @@ export interface RigInstance {
   weaponPivot: THREE.Group | null;
   muzzleOffset: THREE.Vector3;
   setAnimState: (next: AnimState) => void;
+  setMoveSpeed?: (speed: number) => void;
   setWeaponVisible: (visible: boolean) => void;
   update: (delta: number, elapsed: number) => void;
   applyCustomization: (custom: CharacterCustomization) => void;
   dispose: () => void;
+}
+
+export function preloadCoreAnimations(): Promise<unknown> {
+  return Promise.all(Object.keys(SHARED_MIXAMO_ANIMS).map((k) => loadMixamoClipCached(k)));
+}
+
+export function preloadWeaponGlb(url: string): Promise<unknown> {
+  return loadGltfCached(url).catch(() => null);
 }
 
 /**
@@ -475,6 +484,9 @@ export async function createCharacterRigInstance(
       weaponPivot.parent?.remove(weaponPivot);
       weaponPivot.traverse((o) => {
         if (o instanceof THREE.Mesh) {
+          if (o.userData.isExtraWeaponGeo) {
+            o.geometry.dispose();
+          }
           const ms = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of ms) m.dispose();
         }
@@ -531,10 +543,31 @@ export async function createCharacterRigInstance(
           o.castShadow = true;
           o.receiveShadow = false;
           if (o.material instanceof THREE.Material) {
-            o.material = o.material.clone();
+            const mat = o.material.clone();
+            if (weaponId === 'm249' && mat instanceof THREE.MeshStandardMaterial) {
+              mat.color.lerp(new THREE.Color('#2d5a3c'), 0.65);
+              mat.roughness = 0.44;
+              mat.metalness = 0.58;
+            }
+            o.material = mat;
           }
         }
       });
+
+      // Add distinctive tactical drum magazine & extended shroud for M249 LMG
+      if (weaponId === 'm249') {
+        const drumGeo = new THREE.CylinderGeometry(0.11 * invScale, 0.11 * invScale, 0.13 * invScale, 12);
+        const drumMat = new THREE.MeshStandardMaterial({
+          color: '#1e3a28',
+          roughness: 0.42,
+          metalness: 0.68,
+        });
+        const drumMesh = new THREE.Mesh(drumGeo, drumMat);
+        drumMesh.rotation.z = Math.PI / 2;
+        drumMesh.position.set(0.02 * invScale, -0.09 * invScale, 0);
+        drumMesh.userData.isExtraWeaponGeo = true;
+        weaponNormalize.add(drumMesh);
+      }
 
       const pivot = new THREE.Group();
       pivot.add(weaponNormalize);
@@ -602,6 +635,7 @@ export async function createCharacterRigInstance(
     clonedScene.position.y -= posedBox.min.y;
     clonedScene.updateMatrixWorld(true);
   }
+  const baseGroundedY = clonedScene.position.y;
 
   // Stream remaining mocap combat animations in parallel without blocking initial hero spawn
   void Promise.all([
@@ -629,12 +663,34 @@ export async function createCharacterRigInstance(
 
   let currentState: AnimState = 'idle';
   let fireKick = 0;
+  let currentMoveSpeed = 0;
+  let crouchBlend = 0;
+
+  const setMoveSpeed = (speed: number) => {
+    currentMoveSpeed = speed;
+    if (currentState === 'run' && actions.run) {
+      actions.run.timeScale = Math.max(0.75, Math.min(1.42, speed / 7.8));
+    } else if (currentState === 'walk' && actions.walk) {
+      actions.walk.timeScale = Math.max(0.72, Math.min(1.32, speed / 4.8));
+    } else if (currentState === 'crouch' && actions.walk) {
+      actions.walk.timeScale = Math.max(0.6, Math.min(1.1, speed / 4.5));
+    }
+  };
 
   const setAnimState = (next: AnimState) => {
-    if (next === 'fire') fireKick = 1.0;
+    if (next === 'fire') {
+      fireKick = 1.0;
+      // Do NOT freeze moving legs into static 'fire' pose while running/walking/crouching!
+      if (currentMoveSpeed > 0.25 && (currentState === 'run' || currentState === 'walk' || currentState === 'crouch')) {
+        return;
+      }
+    }
     if (next === currentState) return;
     const prevAction = actions[currentState];
-    const nextAction = actions[next] ?? actions.idle;
+    const nextAction =
+      next === 'crouch' && currentMoveSpeed > 0.35
+        ? (actions.walk ?? actions.idle)
+        : (actions[next] ?? actions.idle);
     if (nextAction && nextAction !== prevAction) {
       nextAction.reset();
       if (next === 'death') {
@@ -645,13 +701,17 @@ export async function createCharacterRigInstance(
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
         nextAction.timeScale = 1.25;
+      } else if (next === 'run') {
+        nextAction.timeScale = Math.max(0.75, Math.min(1.42, (currentMoveSpeed || 7.8) / 7.8));
+      } else if (next === 'walk' || next === 'crouch') {
+        nextAction.timeScale = Math.max(0.65, Math.min(1.32, (currentMoveSpeed || 4.8) / 4.8));
       } else {
         nextAction.timeScale = 1.0;
       }
       nextAction.play();
       if (prevAction) {
         const fadeDur =
-          next === 'death' ? 0.14 : currentState === 'jump' || next === 'jump' ? 0.055 : 0.16;
+          next === 'death' ? 0.14 : currentState === 'jump' || next === 'jump' ? 0.055 : 0.14;
         prevAction.crossFadeTo(nextAction, fadeDur, true);
       }
     }
@@ -728,14 +788,23 @@ export async function createCharacterRigInstance(
   const update = (delta: number, _elapsed: number) => {
     mixer.update(delta);
 
-    const targetScaleY = currentState === 'crouch' ? 0.78 : 1;
-    modelWrap.scale.y = THREE.MathUtils.damp(modelWrap.scale.y, targetScaleY, 12, delta);
+    const targetCrouch = currentState === 'crouch' ? 1 : 0;
+    crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, 14, delta);
+    // Natural crouch vertical drop & forward tactical stance without squashing skeletal proportions
+    modelWrap.scale.y = 1;
+    clonedScene.position.y = baseGroundedY - crouchBlend * 0.24;
 
-    const targetDeathTilt = currentState === 'death' && !actions.death ? Math.PI * 0.48 : 0;
-    modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetDeathTilt, 8, delta);
+    const targetTilt =
+      currentState === 'death' && !actions.death ? Math.PI * 0.48 : crouchBlend * 0.2;
+    modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 10, delta);
 
     if (fireKick > 0) {
-      fireKick = Math.max(0, fireKick - delta * 6.5);
+      fireKick = Math.max(0, fireKick - delta * 7.2);
+      if (weaponPivot) {
+        weaponPivot.rotation.z = fireKick * 0.085;
+      }
+    } else if (weaponPivot && Math.abs(weaponPivot.rotation.z) > 0.001) {
+      weaponPivot.rotation.z = THREE.MathUtils.damp(weaponPivot.rotation.z, 0, 18, delta);
     }
   };
 
@@ -754,6 +823,7 @@ export async function createCharacterRigInstance(
     },
     muzzleOffset: new THREE.Vector3(0.28, 1.32, 0.72),
     setAnimState,
+    setMoveSpeed,
     setWeaponVisible: (v: boolean) => {
       if (weaponPivot) weaponPivot.visible = v;
     },

@@ -14,6 +14,7 @@ import { StatsModal } from './components/StatsModal';
 import { StoreModal } from './components/StoreModal';
 import { CHARACTERS, CHARACTER_MAP } from './data/characters';
 import { TRANSLATIONS } from './data/i18n';
+import { startBackgroundAssetPreload } from './game/assetPreloader';
 import { MatchEngine, MatchHudSnapshot, MatchInputState } from './game/MatchEngine';
 import {
   buildWsUrl,
@@ -21,6 +22,7 @@ import {
   createLocalRoom,
   discoverRooms,
   fetchNetworkInfo,
+  resolveRoomEndpoint,
   RoomSocketClient,
 } from './network/roomClient';
 import {
@@ -130,6 +132,7 @@ export default function App() {
   const matchEngineRef = useRef<MatchEngine | null>(null);
   const [matchHud, setMatchHud] = useState<MatchHudSnapshot | null>(null);
   const [matchPaused, setMatchPaused] = useState(false);
+  const [inMatchHudEditor, setInMatchHudEditor] = useState(false);
   const [matchResult, setMatchResult] = useState<MatchResultSummary | null>(null);
   const [activeMatchRoom, setActiveMatchRoom] = useState<RoomFullState | null>(null);
 
@@ -177,11 +180,15 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [refreshNetwork]);
 
-  // Sync RTL/LTR & document language
+  // Sync RTL/LTR & document language + gently warm animations/weapons in background
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = isAr ? 'rtl' : 'ltr';
   }, [lang, isAr]);
+
+  useEffect(() => {
+    startBackgroundAssetPreload();
+  }, []);
 
   // Enforce Landscape-Only mode across Web, Mobile Browsers & Android WebView
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
@@ -227,6 +234,7 @@ export default function App() {
     }
     setMatchHud(null);
     setMatchPaused(false);
+    setInMatchHudEditor(false);
   }, []);
 
   // Mount real 3D MatchEngine when entering 'match' screen
@@ -343,7 +351,8 @@ export default function App() {
       const client = new RoomSocketClient();
       socketRef.current = client;
 
-      const wsUrl = buildWsUrl(room.wsPath, options?.manualHost, options?.manualPort);
+      const ep = resolveRoomEndpoint(room, options?.manualHost, options?.manualPort);
+      const wsUrl = buildWsUrl(room.wsPath, ep.host, ep.port);
       await client.connect({
         wsUrl,
         roomId: room.id,
@@ -547,6 +556,10 @@ export default function App() {
     matchEngineRef.current?.addLookDelta(dx, dy);
   }, []);
 
+  const handleFirePanVelocity = useCallback((vx: number, vy: number) => {
+    matchEngineRef.current?.setFirePanVelocity(vx, vy);
+  }, []);
+
   const handleOpenCustomize = () => {
     playUiTone('open', settings.sfxEnabled);
     setCameraPreset('front');
@@ -635,6 +648,7 @@ export default function App() {
               voiceMode={settings.voiceMode}
               onInput={handleMatchInput}
               onLookDelta={handleLookDelta}
+              onFirePanVelocity={handleFirePanVelocity}
               onPause={() => {
                 setMatchPaused(true);
                 matchEngineRef.current?.setPaused(true);
@@ -644,7 +658,7 @@ export default function App() {
           )}
 
           {/* Pause Menu Overlay */}
-          {matchPaused && (
+          {matchPaused && !inMatchHudEditor && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
               <div className="rg-panel w-full max-w-xs rounded-2xl p-5 space-y-3 text-center">
                 <div className="w-11 h-11 rounded-xl bg-[#141418] border border-[#d4af37] mx-auto flex items-center justify-center">
@@ -665,7 +679,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleOpenHudEditor('match')}
+                  onClick={() => setInMatchHudEditor(true)}
                   className="rg-btn-dark w-full h-10 rounded-xl text-xs font-bold cursor-pointer"
                 >
                   {isAr ? 'تعديل أماكن الأزرار (HUD)' : 'Edit HUD Layout'}
@@ -690,6 +704,16 @@ export default function App() {
                 </button>
               </div>
             </div>
+          )}
+
+          {/* In-Match HUD Editor Overlay: saves live and returns straight back to the paused match */}
+          {matchPaused && inMatchHudEditor && (
+            <HudEditorModal
+              layoutState={hudLayoutState}
+              lang={lang}
+              onChangeState={handleUpdateHudLayout}
+              onClose={() => setInMatchHudEditor(false)}
+            />
           )}
         </div>
       )}
@@ -982,7 +1006,7 @@ export default function App() {
           }}
           onEquipGlooSkin={(glooSkinId: GlooWallSkinId) => {
             store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId });
-            showToast('info', isAr ? 'تم تجهيز درع Gloo' : 'Gloo Wall equipped');
+            showToast('info', isAr ? 'تم تجهيز جدار الحماية' : 'Gloo Wall equipped');
           }}
           onPurchaseVaultItem={(itemId) => {
             const res = store.purchaseVaultItem(itemId);

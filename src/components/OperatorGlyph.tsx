@@ -44,7 +44,7 @@ export function OperatorGlyph({
         <img
           src={photoUrl}
           alt={def ? def.nameEn : characterId}
-          className="w-full h-full object-cover object-top block select-none"
+          className="w-full h-full object-cover object-[50%_20%] block select-none"
           draggable={false}
         />
       </div>

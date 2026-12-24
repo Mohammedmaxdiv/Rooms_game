@@ -146,13 +146,13 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
   };
 
   if (mapId === 'white_room') {
-    // Pure white minimalist room tiles so 3D depth/distance read crisply while keeping the entire arena pure white
+    // Soft matte off-white architectural tiles so depth/HUD/enemies read crisply without glare or eye fatigue
     const whiteFloorTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
-          ctx.fillStyle = '#f2f2f4';
+          ctx.fillStyle = '#e5e7eb';
           ctx.fillRect(0, 0, s, s);
-          ctx.strokeStyle = 'rgba(180,182,188,0.42)';
+          ctx.strokeStyle = 'rgba(130,138,152,0.34)';
           ctx.lineWidth = 3;
           ctx.strokeRect(2, 2, s - 4, s - 4);
         },
@@ -164,9 +164,9 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     const whiteWallTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
-          ctx.fillStyle = '#f7f7f8';
+          ctx.fillStyle = '#eceef2';
           ctx.fillRect(0, 0, s, s);
-          ctx.strokeStyle = 'rgba(195,197,204,0.38)';
+          ctx.strokeStyle = 'rgba(148,156,170,0.32)';
           ctx.lineWidth = 3;
           ctx.strokeRect(3, 3, s - 6, s - 6);
           ctx.beginPath();
@@ -181,16 +181,16 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     );
 
     const whiteFloorMat = trackMat(
-      new THREE.MeshStandardMaterial({ map: whiteFloorTex, roughness: 0.62, metalness: 0.04 }),
+      new THREE.MeshStandardMaterial({ map: whiteFloorTex, roughness: 0.9, metalness: 0.02 }),
     );
     const whiteWallMat = trackMat(
-      new THREE.MeshStandardMaterial({ map: whiteWallTex, roughness: 0.55, metalness: 0.05 }),
+      new THREE.MeshStandardMaterial({ map: whiteWallTex, roughness: 0.88, metalness: 0.02 }),
     );
     const whitePlatformMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#ebebef', roughness: 0.5, metalness: 0.06 }),
+      new THREE.MeshStandardMaterial({ color: '#dcdfe5', roughness: 0.84, metalness: 0.03 }),
     );
     const edgeLineMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#d4d4dc', roughness: 0.45, metalness: 0.1 }),
+      new THREE.MeshStandardMaterial({ color: '#b4bac6', roughness: 0.78, metalness: 0.06 }),
     );
 
     // Flat pure white arena floor inside the open-sky sealed rectangular room (88m x 32m, NO ROOF!)

@@ -29,6 +29,7 @@ interface MatchHudProps {
   voiceMode: VoiceMode;
   onInput: (patch: Partial<MatchInputState>) => void;
   onLookDelta: (dx: number, dy: number) => void;
+  onFirePanVelocity?: (vx: number, vy: number) => void;
   onPause: () => void;
   onCycleSpectator: () => void;
 }
@@ -116,10 +117,10 @@ function DegreeCompass({ yawDeg }: { yawDeg: number }) {
   }
 
   return (
-    <div className="relative w-[min(46vw,430px)] h-7 overflow-hidden select-none bg-[#070916]/70 border-x border-b border-[#3b82f6]/25">
+    <div className="relative w-[min(34vw,260px)] h-6 overflow-hidden select-none bg-[#070916]/75 border-x border-b border-[#3b82f6]/25">
       {/* Subtle fading hairline track */}
       <div
-        className="absolute inset-x-0 top-1.5 h-[1px]"
+        className="absolute inset-x-0 top-1 h-[1px]"
         style={{
           background:
             'linear-gradient(90deg, transparent 0%, rgba(147,197,253,0.5) 18%, rgba(251,191,36,0.95) 50%, rgba(147,197,253,0.5) 82%, transparent 100%)',
@@ -162,6 +163,7 @@ export function MatchHud({
   voiceMode,
   onInput,
   onLookDelta,
+  onFirePanVelocity,
   onPause,
   onCycleSpectator,
 }: MatchHudProps) {
@@ -169,9 +171,10 @@ export function MatchHud({
   const joystickRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
   const lookRef = useRef<{ id: number; lastX: number; lastY: number } | null>(null);
   const knobRef = useRef<HTMLDivElement | null>(null);
+  const joyRingRef = useRef<HTMLDivElement | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Joystick-style drag-to-aim Fire buttons (zero React re-render during drag!)
+  // Joystick-style drag-to-aim Fire buttons (zero React re-render during drag, dt-driven pan via MatchEngine)
   const fireKnobRef = useRef<HTMLDivElement | null>(null);
   const fireLeftKnobRef = useRef<HTMLDivElement | null>(null);
   const fireStickRef = useRef<{
@@ -181,38 +184,34 @@ export function MatchHud({
     cy: number;
     lastX: number;
     lastY: number;
-    tiltX: number;
-    tiltY: number;
     maxR: number;
   } | null>(null);
-  const fireRafRef = useRef<number>(0);
 
-  const onLookDeltaRef = useRef(onLookDelta);
-  onLookDeltaRef.current = onLookDelta;
+  const onFirePanVelocityRef = useRef(onFirePanVelocity);
+  onFirePanVelocityRef.current = onFirePanVelocity;
 
   useEffect(() => {
-    return () => {
-      cancelAnimationFrame(fireRafRef.current);
-    };
-  }, []);
-
-  const stopFireStickLoop = () => {
-    cancelAnimationFrame(fireRafRef.current);
-    fireRafRef.current = 0;
-  };
-
-  const startFireStickLoop = () => {
-    stopFireStickLoop();
-    const step = () => {
-      const st = fireStickRef.current;
-      if (!st) return;
-      if (Math.abs(st.tiltX) > 14 || Math.abs(st.tiltY) > 14) {
-        onLookDeltaRef.current(st.tiltX * 0.2, st.tiltY * 0.14);
+    const clearStalePointers = () => {
+      lookRef.current = null;
+      joystickRef.current = null;
+      if (knobRef.current) knobRef.current.style.transform = 'translate(0px, 0px)';
+      if (joyRingRef.current) joyRingRef.current.style.borderColor = '';
+      if (fireStickRef.current) {
+        fireStickRef.current = null;
+        if (fireKnobRef.current) fireKnobRef.current.style.transform = 'translate(0px, 0px)';
+        if (fireLeftKnobRef.current) fireLeftKnobRef.current.style.transform = 'translate(0px, 0px)';
+        onFirePanVelocityRef.current?.(0, 0);
+        onInput({ isFiring: false, moveX: 0, moveY: 0 });
       }
-      fireRafRef.current = requestAnimationFrame(step);
     };
-    fireRafRef.current = requestAnimationFrame(step);
-  };
+    window.addEventListener('blur', clearStalePointers);
+    window.addEventListener('pointercancel', clearStalePointers);
+    return () => {
+      window.removeEventListener('blur', clearStalePointers);
+      window.removeEventListener('pointercancel', clearStalePointers);
+      onFirePanVelocityRef.current?.(0, 0);
+    };
+  }, [onInput]);
 
   const handleFireStickDown = (
     e: React.PointerEvent<HTMLDivElement>,
@@ -229,21 +228,23 @@ export function MatchHud({
       cy: rect.top + rect.height / 2,
       lastX: e.clientX,
       lastY: e.clientY,
-      tiltX: 0,
-      tiltY: 0,
       maxR,
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore pointer capture failure
+    }
+    onFirePanVelocityRef.current?.(0, 0);
     onInput({ isFiring: true });
-    startFireStickLoop();
   };
 
   const handleFireStickMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const st = fireStickRef.current;
     if (!st || st.id !== e.pointerId) return;
     e.stopPropagation();
-    const stepDx = e.clientX - st.lastX;
-    const stepDy = e.clientY - st.lastY;
+    const stepDx = Math.max(-72, Math.min(72, e.clientX - st.lastX));
+    const stepDy = Math.max(-72, Math.min(72, e.clientY - st.lastY));
     st.lastX = e.clientX;
     st.lastY = e.clientY;
 
@@ -254,16 +255,21 @@ export function MatchHud({
       ox = (ox / dist) * st.maxR;
       oy = (oy / dist) * st.maxR;
     }
-    st.tiltX = ox;
-    st.tiltY = oy;
 
     const knobEl = st.side === 'right' ? fireKnobRef.current : fireLeftKnobRef.current;
     if (knobEl) {
       knobEl.style.transform = `translate(${ox}px, ${oy}px)`;
     }
-    // Only rotate when user intentionally tilts the Fire-Stick beyond lock deadzone
-    if (dist > 14) {
-      onLookDelta(stepDx * 1.1, stepDy * 1.1);
+    // Immediate drag-to-aim tracking beyond small center deadzone
+    if (dist > 8) {
+      onLookDelta(stepDx * 0.9, stepDy * 0.9);
+    }
+    // Continuous edge-pan velocity driven at fixed dt inside MatchEngine when held near rim
+    const normDist = dist / st.maxR;
+    if (normDist > 0.78) {
+      onFirePanVelocityRef.current?.(ox / st.maxR, oy / st.maxR);
+    } else {
+      onFirePanVelocityRef.current?.(0, 0);
     }
   };
 
@@ -275,7 +281,7 @@ export function MatchHud({
       knobEl.style.transform = 'translate(0px, 0px)';
     }
     fireStickRef.current = null;
-    stopFireStickLoop();
+    onFirePanVelocityRef.current?.(0, 0);
     onInput({ isFiring: false });
   };
 
@@ -288,7 +294,7 @@ export function MatchHud({
     { index: hud.weaponIndex, ammoInMag: hud.ammoInMag, magSize: weapon.magSize, reserveAmmo: hud.reserveAmmo },
   ];
 
-  // Draw crisp 10Hz minimap on canvas (Black, Gold, White only!)
+  // Real Architectural Top-Down Tactical Minimap (walls, bases, crates, shields, FOV cone, directional self)
   useEffect(() => {
     const canvas = minimapCanvasRef.current;
     if (!canvas) return;
@@ -300,22 +306,27 @@ export function MatchHud({
     ctx.fillStyle = '#070916';
     ctx.fillRect(0, 0, size, size);
 
-    ctx.strokeStyle = 'rgba(59,130,246,0.28)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(half, 0);
-    ctx.lineTo(half, size);
-    ctx.moveTo(0, half);
-    ctx.lineTo(size, half);
-    ctx.stroke();
-
     const halfX = hud.arenaHalfX ?? hud.arenaHalfSize;
     const halfZ = hud.arenaHalfZ ?? hud.arenaHalfSize;
     const maxSpan = Math.max(10, hud.arenaHalfSize, halfX, halfZ);
-    const scale = (half - 8) / maxSpan;
+    const scale = (half - 7) / maxSpan;
 
-    ctx.strokeStyle = 'rgba(251,191,36,0.75)';
-    ctx.lineWidth = 1.25;
+    // Subtle radar grid lines
+    ctx.strokeStyle = 'rgba(59,130,246,0.18)';
+    ctx.lineWidth = 1;
+    for (let g = 1; g < 4; g++) {
+      const p = (size * g) / 4;
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, size);
+      ctx.moveTo(0, p);
+      ctx.lineTo(size, p);
+      ctx.stroke();
+    }
+
+    // Arena boundary outline
+    ctx.strokeStyle = 'rgba(251,191,36,0.65)';
+    ctx.lineWidth = 1.2;
     ctx.strokeRect(
       half - halfX * scale,
       half - halfZ * scale,
@@ -323,16 +334,93 @@ export function MatchHud({
       halfZ * 2 * scale,
     );
 
+    // Architectural walls & walkable platforms
+    if (hud.minimapWalls) {
+      for (const w of hud.minimapWalls) {
+        const px = half + (w.x - w.w / 2) * scale;
+        const pz = half + (w.z - w.d / 2) * scale;
+        ctx.fillStyle = w.walkable ? 'rgba(96,165,250,0.34)' : 'rgba(203,213,225,0.48)';
+        ctx.fillRect(px, pz, Math.max(1.5, w.w * scale), Math.max(1.5, w.d * scale));
+      }
+    }
+
+    // Active Loot Crates (gold diamonds for unopened)
+    if (hud.minimapCrates) {
+      for (const cr of hud.minimapCrates) {
+        if (cr.opened) continue;
+        const cx = half + cr.x * scale;
+        const cz = half + cr.z * scale;
+        ctx.fillStyle = '#fbbf24';
+        ctx.save();
+        ctx.translate(cx, cz);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillRect(-2, -2, 4, 4);
+        ctx.restore();
+      }
+    }
+
+    // Active Gloo / Shield Walls
+    if (hud.minimapGlooWalls) {
+      for (const gl of hud.minimapGlooWalls) {
+        const gx = half + gl.x * scale;
+        const gz = half + gl.z * scale;
+        ctx.save();
+        ctx.translate(gx, gz);
+        ctx.rotate(-gl.yaw);
+        ctx.fillStyle = gl.team === 'alpha' ? '#38bdf8' : '#f87171';
+        ctx.fillRect(-3.5, -1, 7, 2);
+        ctx.restore();
+      }
+    }
+
+    // Actors + Self Directional FOV Cone & Chevron
     for (const a of hud.minimapActors) {
       if (!a.alive) continue;
       const mx = half + a.x * scale;
       const mz = half + a.z * scale;
-      ctx.beginPath();
-      ctx.arc(mx, mz, a.isSelf ? 4.5 : 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = a.isSelf ? '#fbbf24' : a.team === 'alpha' ? '#3b82f6' : '#ef4444';
-      ctx.fill();
+      if (a.isSelf) {
+        ctx.save();
+        ctx.translate(mx, mz);
+        ctx.rotate(-a.yaw);
+        // Vision cone
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 14, -Math.PI * 0.72, -Math.PI * 0.28);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(251,191,36,0.22)';
+        ctx.fill();
+        // Sharp directional player triangle
+        ctx.beginPath();
+        ctx.moveTo(0, -5.5);
+        ctx.lineTo(4, 4);
+        ctx.lineTo(0, 2);
+        ctx.lineTo(-4, 4);
+        ctx.closePath();
+        ctx.fillStyle = '#fbbf24';
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        ctx.arc(mx, mz, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = a.team === 'alpha' ? '#3b82f6' : '#ef4444';
+        ctx.fill();
+        ctx.strokeStyle = '#070916';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
     }
-  }, [hud.minimapActors, hud.arenaHalfSize, hud.arenaHalfX, hud.arenaHalfZ]);
+  }, [
+    hud.minimapActors,
+    hud.minimapWalls,
+    hud.minimapCrates,
+    hud.minimapGlooWalls,
+    hud.arenaHalfSize,
+    hud.arenaHalfX,
+    hud.arenaHalfZ,
+  ]);
 
   const placeStyle = (id: HudControlId): React.CSSProperties => {
     const c = layout[id];
@@ -345,19 +433,48 @@ export function MatchHud({
     };
   };
 
-  // Drag look handler on open viewport
+  // Drag look handler on open viewport (uses getCoalescedEvents for 90-120Hz touch precision)
   const onLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && lookRef.current !== null && e.buttons === 1) {
+      lookRef.current = null;
+    }
     if (lookRef.current !== null) return;
     lookRef.current = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore pointer capture failure
+    }
   };
   const onLookMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!lookRef.current || lookRef.current.id !== e.pointerId) return;
-    const dx = e.clientX - lookRef.current.lastX;
-    const dy = e.clientY - lookRef.current.lastY;
-    lookRef.current.lastX = e.clientX;
-    lookRef.current.lastY = e.clientY;
-    onLookDelta(dx, dy);
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      lookRef.current = null;
+      return;
+    }
+    const nativeEvt = e.nativeEvent as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
+    const samples = typeof nativeEvt.getCoalescedEvents === 'function' ? nativeEvt.getCoalescedEvents() : null;
+    let totalDx = 0;
+    let totalDy = 0;
+    if (samples && samples.length > 0) {
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i];
+        totalDx += s.clientX - lookRef.current.lastX;
+        totalDy += s.clientY - lookRef.current.lastY;
+        lookRef.current.lastX = s.clientX;
+        lookRef.current.lastY = s.clientY;
+      }
+    } else {
+      totalDx = e.clientX - lookRef.current.lastX;
+      totalDy = e.clientY - lookRef.current.lastY;
+      lookRef.current.lastX = e.clientX;
+      lookRef.current.lastY = e.clientY;
+    }
+    const dx = Math.max(-135, Math.min(135, totalDx));
+    const dy = Math.max(-135, Math.min(135, totalDy));
+    if (dx !== 0 || dy !== 0) {
+      onLookDelta(dx, dy);
+    }
   };
   const onLookUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (lookRef.current?.id === e.pointerId) {
@@ -365,22 +482,12 @@ export function MatchHud({
     }
   };
 
-  // Virtual Joystick Handlers
-  const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
-    joystickRef.current = {
-      id: e.pointerId,
-      cx: rect.left + rect.width / 2,
-      cy: rect.top + rect.height / 2,
-    };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-  const onJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!joystickRef.current || joystickRef.current.id !== e.pointerId) return;
-    const maxR = 42;
-    let dx = e.clientX - joystickRef.current.cx;
-    let dy = e.clientY - joystickRef.current.cy;
+  // Virtual Joystick Helper & Handlers (6% deadzone, immediate 0ms touch response, Walk/Run/Sprint curve)
+  const applyJoySample = (clientX: number, clientY: number) => {
+    if (!joystickRef.current) return;
+    const maxR = 44;
+    let dx = clientX - joystickRef.current.cx;
+    let dy = clientY - joystickRef.current.cy;
     const dist = Math.hypot(dx, dy);
     if (dist > maxR) {
       dx = (dx / dist) * maxR;
@@ -389,7 +496,41 @@ export function MatchHud({
     if (knobRef.current) {
       knobRef.current.style.transform = `translate(${dx}px, ${dy}px)`;
     }
-    onInput({ moveX: dx / maxR, moveY: -dy / maxR });
+    const rawNorm = dist / maxR;
+    const deadzone = 0.06;
+    if (rawNorm <= deadzone) {
+      if (joyRingRef.current) joyRingRef.current.style.borderColor = '';
+      onInput({ moveX: 0, moveY: 0 });
+      return;
+    }
+    const clampedNorm = Math.min(1, (rawNorm - deadzone) / (1 - deadzone));
+    const ux = dist > 0 ? dx / dist : 0;
+    const uy = dist > 0 ? dy / dist : 0;
+    if (joyRingRef.current) {
+      joyRingRef.current.style.borderColor = clampedNorm >= 0.88 ? 'rgba(251,191,36,0.95)' : '';
+    }
+    onInput({ moveX: ux * clampedNorm, moveY: -uy * clampedNorm });
+  };
+
+  const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    joystickRef.current = {
+      id: e.pointerId,
+      cx: rect.left + rect.width / 2,
+      cy: rect.top + rect.height / 2,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore pointer capture failure
+    }
+    applyJoySample(e.clientX, e.clientY);
+  };
+  const onJoyMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!joystickRef.current || joystickRef.current.id !== e.pointerId) return;
+    applyJoySample(e.clientX, e.clientY);
   };
   const onJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (joystickRef.current?.id !== e.pointerId) return;
@@ -397,6 +538,7 @@ export function MatchHud({
     if (knobRef.current) {
       knobRef.current.style.transform = 'translate(0px, 0px)';
     }
+    if (joyRingRef.current) joyRingRef.current.style.borderColor = '';
     onInput({ moveX: 0, moveY: 0 });
   };
 
@@ -461,11 +603,11 @@ export function MatchHud({
               }}
               className="font-mono font-black tracking-tight leading-none select-none flex items-center gap-0.5"
             >
-              <span className={d.isHeadshot ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'}>
+              <span className={d.isHeadshot ? 'text-sm sm:text-base' : 'text-xs sm:text-sm'}>
                 {d.amount}
               </span>
               {d.isHeadshot && (
-                <span className="text-[10px] font-extrabold align-top">HS</span>
+                <span className="text-[8px] font-extrabold align-top">HS</span>
               )}
             </div>
           ))}
@@ -527,41 +669,41 @@ export function MatchHud({
       {/* Top-Center Wide Degree Compass + Compact Score Bar */}
       <div className="fixed top-1 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 pointer-events-none z-[20]">
         <DegreeCompass yawDeg={hud.yawDeg} />
-        <div className="bg-[#0b1024]/88 border border-[#3b82f6]/45 rounded px-2.5 py-0.5 flex items-center gap-2.5 text-[10px] font-extrabold tracking-wide">
+        <div className="bg-[#0b1024]/90 border border-[#3b82f6]/45 rounded px-2 py-0.5 flex items-center gap-2 text-[9px] sm:text-[10px] font-extrabold tracking-wide">
           <div className="flex items-center gap-1 text-[#60a5fa]">
             <span>A</span>
-            <span className="font-mono text-xs text-white">{hud.alphaScore}</span>
+            <span className="font-mono text-[11px] text-white">{hud.alphaScore}</span>
           </div>
-          <div className="flex items-center gap-1.5 font-mono">
+          <div className="flex items-center gap-1 font-mono">
             <span className="text-[#fbbf24]">R{hud.roundNumber}</span>
             <span className={hud.roundTimeLeftSec <= 15 ? 'text-[#ef4444] animate-pulse' : 'text-white'}>
               {formatTimer(hud.roundTimeLeftSec)}
             </span>
           </div>
           <div className="flex items-center gap-1 text-[#f87171]">
-            <span className="font-mono text-xs text-white">{hud.bravoScore}</span>
+            <span className="font-mono text-[11px] text-white">{hud.bravoScore}</span>
             <span>B</span>
           </div>
         </div>
       </div>
 
-      {/* Top-Right ALIVE (Teal) / KILL (Crimson) Split Counter + Audio + Pause */}
-      <div className="fixed top-1.5 right-2.5 flex items-center gap-1.5 pointer-events-auto z-[25]">
-        <div className="flex items-stretch rounded overflow-hidden border border-white/25 bg-[#0b1024]/92 text-[10px] font-mono font-extrabold leading-none shadow-md">
-          <div className="px-2 py-1.5 flex items-center gap-1 bg-[#128987] text-white border-r border-white/20">
-            <span className="tracking-wider opacity-90">ALIVE</span>
-            <span className="text-xs font-black">{totalAlive}</span>
+      {/* Top-Right ALIVE / KILL Counter + Audio + Pause (Localized & compact) */}
+      <div className="fixed top-1 right-2 flex items-center gap-1 pointer-events-auto z-[25]">
+        <div className="flex items-stretch rounded overflow-hidden border border-white/25 bg-[#0b1024]/92 text-[9px] sm:text-[10px] font-bold leading-none shadow-md">
+          <div className="px-1.5 py-1 flex items-center gap-1 bg-[#128987] text-white border-r border-white/20">
+            <span className="opacity-95">{isAr ? 'أحياء' : 'ALIVE'}</span>
+            <span className="font-mono text-[11px] font-black">{totalAlive}</span>
           </div>
-          <div className="px-2 py-1.5 flex items-center gap-1 bg-[#d1362a] text-white">
-            <span className="tracking-wider opacity-90">KILL</span>
-            <span className="text-xs font-black">{hud.eliminations}</span>
+          <div className="px-1.5 py-1 flex items-center gap-1 bg-[#d1362a] text-white">
+            <span className="opacity-95">{isAr ? 'إقصاء' : 'KILL'}</span>
+            <span className="font-mono text-[11px] font-black">{hud.eliminations}</span>
           </div>
         </div>
         <div
-          className="hidden sm:flex items-center gap-1 rounded bg-[#0b1024]/90 border border-[#3b82f6]/35 px-1.5 py-1 text-[9px] font-mono font-bold text-[#dbeafe]"
+          className="hidden md:flex items-center gap-1 rounded bg-[#0b1024]/90 border border-[#3b82f6]/35 px-1.5 py-1 text-[9px] font-mono font-bold text-[#dbeafe]"
           title={voiceMode}
         >
-          <Volume2 className="w-3.5 h-3.5 text-[#60a5fa]" />
+          <Volume2 className="w-3 h-3 text-[#60a5fa]" />
           <span>{voiceMode === 'off' ? 'OFF' : voiceMode.toUpperCase()}</span>
         </div>
         <button
@@ -570,7 +712,7 @@ export function MatchHud({
             e.stopPropagation();
             onPause();
           }}
-          className="w-7 h-7 rounded bg-[#0b1024]/92 border border-[#f59e0b]/70 flex items-center justify-center cursor-pointer hover:bg-[#1e293b]"
+          className="w-6.5 h-6.5 rounded bg-[#0b1024]/92 border border-[#f59e0b]/70 flex items-center justify-center cursor-pointer hover:bg-[#1e293b]"
           aria-label="Pause"
         >
           <Pause className="w-3.5 h-3.5 text-[#fbbf24]" />
@@ -675,17 +817,17 @@ export function MatchHud({
       {/* Interactive Controls when Alive */}
       {!hud.isSpectating && (
         <div className="z-[30] relative">
-          {/* Top-Right Weapon Selector & Ammo Box + Horizontal Interactive Crate Loot Strip */}
+          {/* Top-Right Weapon Selector & Ammo Box + Fixed Horizontal Crate Loot Strip */}
           <div
             style={{
               position: 'fixed',
               left: `${layout.weapon_switch.xPct}%`,
-              top: `max(38px, ${layout.weapon_switch.yPct}%)`,
+              top: `max(40px, ${layout.weapon_switch.yPct}%)`,
               transform: `translate(-50%, 0) scale(${layout.weapon_switch.scale})`,
               transformOrigin: 'top center',
               opacity: layout.weapon_switch.opacity,
             }}
-            className="w-[178px] sm:w-[210px] z-[30] select-none flex flex-col gap-1"
+            className="w-[154px] sm:w-[178px] z-[30] select-none flex flex-col gap-1"
           >
             <div className="bg-[#0b1024]/92 border border-[#3b82f6]/50 text-white rounded overflow-hidden shadow-lg">
               {/* Upper Main Active Weapon Area */}
@@ -859,39 +1001,40 @@ export function MatchHud({
             )}
           </div>
 
-          {/* Virtual Joystick */}
+          {/* Virtual Joystick (comfortable palm zone + large responsive grab knob) */}
           <div
+            ref={joyRingRef}
             style={placeStyle('joystick')}
             onPointerDown={onJoyDown}
             onPointerMove={onJoyMove}
             onPointerUp={onJoyUp}
             onPointerCancel={onJoyUp}
-            className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-[#0b1024]/60 border-2 border-[#3b82f6]/55 flex items-center justify-center touch-none cursor-pointer z-[30]"
+            className="w-26 h-26 sm:w-28 sm:h-28 rounded-full bg-[#0b1024]/65 border-2 border-[#3b82f6]/65 flex items-center justify-center touch-none cursor-pointer z-[30] transition-colors duration-75"
           >
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-white/20 flex items-center justify-center pointer-events-none">
+            <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-full border border-white/25 flex items-center justify-center pointer-events-none">
               <div
                 ref={knobRef}
-                className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#fbbf24] border-2 border-white shadow-lg pointer-events-none"
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#fbbf24] border-2 border-white shadow-lg pointer-events-none"
               />
             </div>
           </div>
 
-          {/* Primary Right Fire-Stick (joystick-style drag-to-aim + fire!) */}
+          {/* Primary Right Fire-Stick (compact Free-Fire proportion + smooth drag-to-aim) */}
           <div
             style={placeStyle('fire')}
-            onPointerDown={(e) => handleFireStickDown(e, 'right', 36)}
+            onPointerDown={(e) => handleFireStickDown(e, 'right', 28)}
             onPointerMove={handleFireStickMove}
             onPointerUp={handleFireStickUp}
             onPointerCancel={handleFireStickUp}
-            className="w-28 h-28 rounded-full bg-[#0b0b0d]/30 border-2 border-[#d4af37]/50 flex items-center justify-center touch-none cursor-pointer z-[30]"
+            className="w-21 h-21 rounded-full bg-[#0b0b0d]/35 border-2 border-[#d4af37]/60 flex items-center justify-center touch-none cursor-pointer z-[30]"
             aria-label={isAr ? 'إطلاق وتصويب' : 'Fire and Aim'}
           >
             <div
               ref={fireKnobRef}
-              className="rg-btn-gold w-20 h-20 rounded-full flex flex-col items-center justify-center gap-0.5 pointer-events-none border-2 border-white/90 shadow-lg"
+              className="rg-btn-gold w-15 h-15 rounded-full flex flex-col items-center justify-center gap-0.5 pointer-events-none border-2 border-white/95 shadow-lg"
             >
-              <BulletFireIcon className="w-9 h-9 text-[#050506]" />
-              <span className="text-[10px] font-extrabold text-[#050506] leading-none">
+              <BulletFireIcon className="w-6.5 h-6.5 text-[#050506]" />
+              <span className="text-[9px] font-black text-[#050506] leading-none">
                 {hud.isGlooPreviewing ? (isAr ? 'وضع' : 'PLACE') : isAr ? 'إطلاق' : 'FIRE'}
               </span>
             </div>
@@ -900,18 +1043,18 @@ export function MatchHud({
           {/* Secondary Left Fire-Stick (aim & fire while scoped) */}
           <div
             style={placeStyle('fire_left')}
-            onPointerDown={(e) => handleFireStickDown(e, 'left', 26)}
+            onPointerDown={(e) => handleFireStickDown(e, 'left', 24)}
             onPointerMove={handleFireStickMove}
             onPointerUp={handleFireStickUp}
             onPointerCancel={handleFireStickUp}
-            className="w-[74px] h-[74px] rounded-full bg-[#0b0b0d]/35 border border-white/45 flex items-center justify-center touch-none cursor-pointer z-[30]"
+            className="w-16 h-16 rounded-full bg-[#0b0b0d]/40 border border-white/50 flex items-center justify-center touch-none cursor-pointer z-[30]"
             aria-label={isAr ? 'إطلاق يسار' : 'Left Fire'}
           >
             <div
               ref={fireLeftKnobRef}
-              className="w-12 h-12 rounded-full bg-[#0b0b0d]/90 border-2 border-[#f2cf66] flex items-center justify-center pointer-events-none shadow-lg"
+              className="w-11 h-11 rounded-full bg-[#0b1024]/92 border-2 border-[#f2cf66] flex items-center justify-center pointer-events-none shadow-lg"
             >
-              <BulletFireIcon className="w-6 h-6 text-white -rotate-45" />
+              <BulletFireIcon className="w-5 h-5 text-white -rotate-45" />
             </div>
           </div>
 
@@ -924,14 +1067,14 @@ export function MatchHud({
               e.preventDefault();
               onInput({ isAiming: !hud.isAiming });
             }}
-            className={`w-12 h-12 sm:w-13 sm:h-13 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer touch-none z-[30] ${
+            className={`w-12 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer touch-none z-[30] shadow-md ${
               hud.isAiming
                 ? 'bg-[#f59e0b] text-[#070916] border-white'
-                : 'bg-[#0b1024]/88 text-white border-[#3b82f6]/65'
+                : 'bg-[#0b1024]/92 text-white border-[#60a5fa]/85'
             }`}
             aria-label={isAr ? 'سكوب' : 'Scope'}
           >
-            <ScopeLensIcon className="w-5.5 h-5.5" />
+            <ScopeLensIcon className="w-5 h-5" />
             {hud.isAiming && (
               <span className="text-[8px] font-mono font-extrabold leading-none">
                 {getZoomLabel(hud.scopeFov)}
@@ -939,7 +1082,7 @@ export function MatchHud({
             )}
           </button>
 
-          {/* Jump */}
+          {/* Jump (High-contrast navy + blue rim so always crisp over White Room floor/walls) */}
           <button
             type="button"
             style={placeStyle('jump')}
@@ -948,13 +1091,13 @@ export function MatchHud({
               e.preventDefault();
               onInput({ jumpQueued: true });
             }}
-            className="w-11 h-11 rounded-full bg-[#0b1024]/85 border border-[#3b82f6]/55 flex items-center justify-center cursor-pointer touch-none z-[30]"
+            className="w-11.5 h-11.5 rounded-full bg-[#0b1024]/94 border-2 border-[#60a5fa]/90 shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center justify-center cursor-pointer touch-none z-[30]"
             aria-label="Jump"
           >
-            <JumpPersonIcon className="w-5.5 h-5.5 text-white" />
+            <JumpPersonIcon className="w-6 h-6 text-white" />
           </button>
 
-          {/* Crouch */}
+          {/* Crouch (High-contrast navy + blue rim) */}
           <button
             type="button"
             style={placeStyle('crouch')}
@@ -963,14 +1106,14 @@ export function MatchHud({
               e.preventDefault();
               onInput({ isCrouching: !hud.isCrouching });
             }}
-            className={`w-11 h-11 rounded-full flex items-center justify-center border cursor-pointer touch-none z-[30] ${
+            className={`w-11.5 h-11.5 rounded-full flex items-center justify-center border-2 shadow-[0_2px_10px_rgba(0,0,0,0.65)] cursor-pointer touch-none z-[30] ${
               hud.isCrouching
                 ? 'bg-[#f59e0b] text-[#070916] border-white'
-                : 'bg-[#0b1024]/85 text-white border-[#3b82f6]/55'
+                : 'bg-[#0b1024]/94 text-white border-[#60a5fa]/90'
             }`}
             aria-label="Crouch"
           >
-            <CrouchPersonIcon className="w-5.5 h-5.5" />
+            <CrouchPersonIcon className="w-6 h-6" />
           </button>
 
           {/* Reload */}

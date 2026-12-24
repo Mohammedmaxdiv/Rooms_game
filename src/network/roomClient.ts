@@ -36,19 +36,95 @@ export interface CreateRoomResult {
   autoHosted?: boolean;
 }
 
+interface CapacitorLanHostPlugin {
+  getNetworkInfo(): Promise<NetworkInfoResponse>;
+  createRoom(payload: CreateRoomPayload): Promise<{ room: RoomSummary; hostToken: string }>;
+  closeRoom(payload: { roomId: string; hostToken: string }): Promise<void>;
+  discoverRooms(): Promise<{ rooms: RoomSummary[] }>;
+}
+
+interface CapacitorGlobal {
+  isNativePlatform?: () => boolean;
+  Plugins?: {
+    LanHost?: CapacitorLanHostPlugin;
+  };
+}
+
+function getNativeLanHost(): CapacitorLanHostPlugin | null {
+  if (typeof window === 'undefined') return null;
+  const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
+  if (cap?.isNativePlatform?.() && cap.Plugins?.LanHost) {
+    return cap.Plugins.LanHost;
+  }
+  return null;
+}
+
 function isStaticNativeOrigin(): boolean {
   const proto = window.location.protocol;
   return proto === 'capacitor:' || proto === 'file:' || proto === 'ionic:';
+}
+
+export function isPrivateLanHost(host: string): boolean {
+  const h = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return false;
+  if (h === 'localhost' || h === '::1' || h.endsWith('.local')) return true;
+  if (h.startsWith('127.') || h.startsWith('10.') || h.startsWith('192.168.')) return true;
+  if (h.startsWith('172.')) {
+    const second = Number(h.split('.')[1]);
+    if (Number.isFinite(second) && second >= 16 && second <= 31) return true;
+  }
+  return false;
 }
 
 function buildApiBase(manualHost?: string, manualPort?: number): string {
   if (manualHost && manualHost.trim()) {
     const cleaned = manualHost.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
     const port = manualPort && Number.isFinite(manualPort) ? manualPort : Number(window.location.port || 80);
-    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    // Private LAN HTTP/WebSocket servers serve plain HTTP/WS (fixes Mixed Content from Capacitor https://localhost)
+    const protocol = isPrivateLanHost(cleaned)
+      ? 'http:'
+      : window.location.protocol === 'https:'
+        ? 'https:'
+        : 'http:';
     return `${protocol}//${cleaned}:${port}`;
   }
   return '';
+}
+
+export function resolveRoomEndpoint(
+  room: Pick<RoomSummary, 'hostIp' | 'port' | 'wsPath' | 'isLanPeer'>,
+  manualHost?: string,
+  manualPort?: number,
+): { host?: string; port?: number } {
+  if (manualHost && manualHost.trim()) {
+    return {
+      host: manualHost.trim(),
+      port: manualPort && Number.isFinite(manualPort) ? manualPort : room.port || 3000,
+    };
+  }
+  if (room.wsPath.startsWith('local://')) {
+    return {};
+  }
+  const nativeLan = getNativeLanHost();
+  if (nativeLan) {
+    if (room.isLanPeer && room.hostIp && room.hostIp !== '127.0.0.1') {
+      return { host: room.hostIp, port: room.port || 8787 };
+    }
+    return { host: '127.0.0.1', port: room.port || 8787 };
+  }
+  if (room.isLanPeer && room.hostIp && room.hostIp !== '127.0.0.1') {
+    return { host: room.hostIp, port: room.port || 3000 };
+  }
+  const currentHost = window.location.hostname;
+  if (
+    isPrivateLanHost(currentHost) &&
+    room.hostIp &&
+    room.hostIp !== '127.0.0.1' &&
+    (room.hostIp !== currentHost || (room.port && room.port !== Number(window.location.port || 80)))
+  ) {
+    return { host: room.hostIp, port: room.port || 3000 };
+  }
+  return {};
 }
 
 export function buildWsUrl(wsPath = '/ws/rooms', manualHost?: string, manualPort?: number): string {
@@ -56,14 +132,18 @@ export function buildWsUrl(wsPath = '/ws/rooms', manualHost?: string, manualPort
   if (manualHost && manualHost.trim()) {
     const cleaned = manualHost.trim().replace(/^wss?:\/\//i, '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
     const port = manualPort && Number.isFinite(manualPort) ? manualPort : Number(window.location.port || 3000);
-    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsProto = isPrivateLanHost(cleaned)
+      ? 'ws:'
+      : window.location.protocol === 'https:'
+        ? 'wss:'
+        : 'ws:';
     return `${wsProto}//${cleaned}:${port}${wsPath}`;
   }
   const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${wsProto}//${window.location.host}${wsPath}`;
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 2400): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 4200): Promise<Response> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -86,10 +166,14 @@ async function tryParseJson<T>(res: Response): Promise<T | null> {
 }
 
 export async function fetchNetworkInfo(): Promise<NetworkInfoResponse> {
+  const nativeLan = getNativeLanHost();
+  if (nativeLan) {
+    return nativeLan.getNetworkInfo();
+  }
   if (isStaticNativeOrigin()) {
     return getEmbeddedNetworkInfo();
   }
-  const res = await fetchWithTimeout('/api/network-info', { cache: 'no-store' }, 2200);
+  const res = await fetchWithTimeout('/api/network-info', { cache: 'no-store' }, 3000);
   if (!res.ok) {
     throw new Error('تعذر الاتصال بخدمة الشبكة المحلية.');
   }
@@ -103,20 +187,39 @@ export async function fetchNetworkInfo(): Promise<NetworkInfoResponse> {
 export async function discoverRooms(manualHost?: string, manualPort?: number): Promise<RoomSummary[]> {
   if (manualHost && manualHost.trim()) {
     const base = buildApiBase(manualHost, manualPort);
-    const res = await fetchWithTimeout(`${base}/api/rooms`, { cache: 'no-store' }, 3000);
+    const res = await fetchWithTimeout(`${base}/api/rooms`, { cache: 'no-store' }, 4200);
     if (!res.ok) throw new Error('تعذر جلب قائمة الغرف من العنوان المحدد.');
     const data = await tryParseJson<{ rooms?: RoomSummary[] }>(res);
     if (!data) throw new Error('استجابة غير صالحة من العنوان المحدد.');
-    return Array.isArray(data.rooms) ? data.rooms : [];
+    const cleaned = manualHost.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    const portNum = manualPort && Number.isFinite(manualPort) ? manualPort : Number(window.location.port || 3000);
+    return (Array.isArray(data.rooms) ? data.rooms : []).map((r) => ({
+      ...r,
+      hostIp: r.hostIp && r.hostIp !== '127.0.0.1' ? r.hostIp : cleaned,
+      port: r.port || portNum,
+      isLanPeer: true,
+    }));
   }
 
   const embedded = listEmbeddedRooms();
+  const nativeLan = getNativeLanHost();
+  if (nativeLan) {
+    try {
+      const res = await nativeLan.discoverRooms();
+      const nativeRooms = Array.isArray(res?.rooms) ? res.rooms : [];
+      const seen = new Set(nativeRooms.map((r) => r.id));
+      return [...nativeRooms, ...embedded.filter((r) => !seen.has(r.id))];
+    } catch {
+      return embedded;
+    }
+  }
+
   if (isStaticNativeOrigin()) {
     return embedded;
   }
 
   try {
-    const res = await fetchWithTimeout('/api/rooms', { cache: 'no-store' }, 2400);
+    const res = await fetchWithTimeout('/api/rooms', { cache: 'no-store' }, 4200);
     if (!res.ok) return embedded;
     const data = await tryParseJson<{ rooms?: RoomSummary[] }>(res);
     if (!data) return embedded;
@@ -129,11 +232,16 @@ export async function discoverRooms(manualHost?: string, manualPort?: number): P
 }
 
 /**
- * Attempts to create the room on the local Node/Express LAN server.
- * If no server is reachable (e.g. offline mode, static preview, or Android APK),
- * automatically spins up an embedded local host room server so room creation ALWAYS succeeds.
+ * Attempts to create the room on the local Node/Express LAN server or Android LanHost socket server.
+ * Only falls back to browser localStorage embedded rooms when no network host backend exists.
  */
 export async function createLocalRoom(payload: CreateRoomPayload): Promise<CreateRoomResult> {
+  const nativeLan = getNativeLanHost();
+  if (nativeLan) {
+    const res = await nativeLan.createRoom(payload);
+    return { room: res.room, hostToken: res.hostToken, autoHosted: false };
+  }
+
   if (isStaticNativeOrigin()) {
     const local = createEmbeddedRoom(payload);
     return { ...local, autoHosted: true };
@@ -147,22 +255,19 @@ export async function createLocalRoom(payload: CreateRoomPayload): Promise<Creat
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       },
-      2600,
+      4500,
     );
     const data = await tryParseJson<Partial<CreateRoomResult> & { error?: string }>(res);
 
-    // If the server responded with a real structured error (e.g., invalid password/input), surface it
     if (res.ok && data?.room && data?.hostToken) {
       return { room: data.room, hostToken: data.hostToken, autoHosted: false };
     }
     if (res.status >= 400 && res.status < 500 && data?.error) {
-      // Only fall back on 404 (no backend mounted); keep validation errors readable
       if (res.status !== 404) {
         throw new Error(data.error);
       }
     }
   } catch (err) {
-    // Re-throw real 4xx validation errors returned by an active server
     if (
       err instanceof Error &&
       err.name !== 'AbortError' &&
@@ -170,12 +275,10 @@ export async function createLocalRoom(payload: CreateRoomPayload): Promise<Creat
       !err.message.toLowerCase().includes('network') &&
       !err.message.includes('تعذر')
     ) {
-      // Validation error from active server — still allow seamless auto-host? No, bubble clear message.
       throw err;
     }
   }
 
-  // Automatic local host server spin-up when no backend server is available
   const local = createEmbeddedRoom(payload);
   return { ...local, autoHosted: true };
 }
@@ -189,7 +292,10 @@ export async function verifyRoomPassword(
   if (isEmbeddedRoomId(roomId)) {
     return verifyEmbeddedPassword(roomId, password);
   }
-  const base = buildApiBase(manualHost, manualPort);
+  const nativeLan = getNativeLanHost();
+  const effectiveHost = manualHost || (nativeLan ? '127.0.0.1' : undefined);
+  const effectivePort = manualPort || (nativeLan ? 8787 : undefined);
+  const base = buildApiBase(effectiveHost, effectivePort);
   const res = await fetchWithTimeout(
     `${base}/api/rooms/${encodeURIComponent(roomId)}/verify-password`,
     {
@@ -197,7 +303,7 @@ export async function verifyRoomPassword(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),
     },
-    2500,
+    3500,
   );
   return res.ok;
 }
@@ -205,6 +311,11 @@ export async function verifyRoomPassword(
 export async function closeLocalRoom(roomId: string, hostToken: string): Promise<void> {
   if (isEmbeddedRoomId(roomId)) {
     closeEmbeddedRoom(roomId, hostToken);
+    return;
+  }
+  const nativeLan = getNativeLanHost();
+  if (nativeLan) {
+    await nativeLan.closeRoom({ roomId, hostToken }).catch(() => {});
     return;
   }
   try {
@@ -218,7 +329,7 @@ export async function closeLocalRoom(roomId: string, hostToken: string): Promise
         },
         body: JSON.stringify({ hostToken }),
       },
-      2500,
+      3000,
     );
   } catch {
     // Safe cleanup ignore when closing offline

@@ -79,20 +79,41 @@ interface RoomRecord {
 const rooms = new Map<string, RoomRecord>();
 const hostCreationCooldown = new Map<string, number>();
 
-function getLanIpv4Addresses(): string[] {
-  const result: string[] = [];
+interface LanInterfaceInfo {
+  address: string;
+  broadcast: string;
+}
+
+function computeIpv4Broadcast(ip: string, netmask: string): string {
+  const ipParts = ip.split('.').map(Number);
+  const maskParts = netmask.split('.').map(Number);
+  if (ipParts.length !== 4 || maskParts.length !== 4) return '255.255.255.255';
+  return ipParts.map((oct, idx) => ((oct & maskParts[idx]) | (~maskParts[idx] & 255)) & 255).join('.');
+}
+
+function getLanInterfaceInfos(): LanInterfaceInfo[] {
+  const result: LanInterfaceInfo[] = [];
   const nets = os.networkInterfaces();
   for (const name of Object.keys(nets)) {
     const entries = nets[name];
     if (!entries) continue;
     for (const net of entries) {
       if (net.family === 'IPv4' && !net.internal) {
-        result.push(net.address);
+        result.push({
+          address: net.address,
+          broadcast: net.netmask ? computeIpv4Broadcast(net.address, net.netmask) : '255.255.255.255',
+        });
       }
     }
   }
-  return result.length > 0 ? result : ['127.0.0.1'];
+  return result.length > 0 ? result : [{ address: '127.0.0.1', broadcast: '255.255.255.255' }];
 }
+
+function getLanIpv4Addresses(): string[] {
+  return getLanInterfaceInfos().map((i) => i.address);
+}
+
+const discoveredPeerRooms = new Map<string, { summary: ReturnType<typeof serializeRoomSummary>; expiresAt: number }>();
 
 function hashSecret(value: string, saltHex?: string): { salt: string; hash: string } {
   const salt = saltHex ?? crypto.randomBytes(16).toString('hex');
@@ -240,7 +261,7 @@ function verifyHostToken(room: RoomRecord, token: unknown): boolean {
   return safeEqualHex(candidateHash, room.hostTokenHash);
 }
 
-// Best-effort real UDP Discovery Broadcast Beacon
+// Real bidirectional UDP Discovery Broadcast + Listener Beacon on LAN
 let udpSocket: dgram.Socket | null = null;
 let udpDiscoveryActive = false;
 let udpMessage = 'UDP beacon initializing';
@@ -253,26 +274,65 @@ function initUdpDiscovery(): void {
       udpDiscoveryActive = false;
       udpMessage = `UDP restricted in current environment (${err.code ?? 'error'}); HTTP/WebSocket discovery active`;
     });
-    sock.bind(() => {
+
+    sock.on('message', (msgBuf, rinfo) => {
+      try {
+        const parsed = JSON.parse(msgBuf.toString('utf8')) as {
+          protocol?: string;
+          room?: ReturnType<typeof serializeRoomSummary>;
+        };
+        if (parsed?.protocol !== 'ROOM_GAMES_LAN_V1' || !parsed.room || !parsed.room.id) return;
+        // Ignore our own locally hosted rooms
+        if (rooms.has(parsed.room.id)) return;
+        const summary = {
+          ...parsed.room,
+          hostIp:
+            !parsed.room.hostIp || parsed.room.hostIp === '127.0.0.1'
+              ? rinfo.address
+              : parsed.room.hostIp,
+        };
+        discoveredPeerRooms.set(summary.id, {
+          summary,
+          expiresAt: Date.now() + 7000,
+        });
+      } catch {
+        // Ignore malformed UDP datagrams
+      }
+    });
+
+    sock.bind(UDP_DISCOVERY_PORT, () => {
       try {
         sock.setBroadcast(true);
         udpSocket = sock;
         udpDiscoveryActive = true;
-        udpMessage = `UDP Broadcast active on port ${UDP_DISCOVERY_PORT}`;
+        udpMessage = `UDP Broadcast + Listener active on port ${UDP_DISCOVERY_PORT}`;
 
         udpTimer = setInterval(() => {
+          const now = Date.now();
+          for (const [id, entry] of discoveredPeerRooms.entries()) {
+            if (entry.expiresAt < now || rooms.has(id)) {
+              discoveredPeerRooms.delete(id);
+            }
+          }
           if (!udpSocket || rooms.size === 0) return;
+
+          const broadcastTargets = Array.from(
+            new Set(['255.255.255.255', ...getLanInterfaceInfos().map((i) => i.broadcast)]),
+          );
+
           for (const room of rooms.values()) {
             const beacon = JSON.stringify({
               protocol: 'ROOM_GAMES_LAN_V1',
               room: serializeRoomSummary(room),
             });
             const buffer = Buffer.from(beacon, 'utf8');
-            udpSocket.send(buffer, 0, buffer.length, UDP_DISCOVERY_PORT, '255.255.255.255', () => {
-              // Ignore per-packet broadcast failures in restricted networks
-            });
+            for (const targetIp of broadcastTargets) {
+              udpSocket.send(buffer, 0, buffer.length, UDP_DISCOVERY_PORT, targetIp, () => {
+                // Ignore per-packet broadcast failures in restricted networks
+              });
+            }
           }
-        }, 2000);
+        }, 1800);
       } catch (err) {
         udpDiscoveryActive = false;
         udpMessage = `UDP broadcast unavailable (${err instanceof Error ? err.message : 'restricted'})`;
@@ -286,6 +346,16 @@ function initUdpDiscovery(): void {
 
 async function startServer(): Promise<void> {
   const app = express();
+  app.use((req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
   app.use(express.json({ limit: '64kb' }));
 
   initUdpDiscovery();
@@ -305,10 +375,16 @@ async function startServer(): Promise<void> {
   });
 
   app.get('/api/rooms', (_req, res) => {
-    const list = Array.from(rooms.values())
-      .map(serializeRoomSummary)
-      .sort((a, b) => b.createdAt - a.createdAt);
-    res.json({ rooms: list, serverTime: Date.now() });
+    const now = Date.now();
+    const localList = Array.from(rooms.values()).map(serializeRoomSummary);
+    const localIds = new Set(localList.map((r) => r.id));
+    const peerList: (ReturnType<typeof serializeRoomSummary> & { isLanPeer?: boolean })[] = [];
+    for (const [id, entry] of discoveredPeerRooms.entries()) {
+      if (entry.expiresAt < now || localIds.has(id)) continue;
+      peerList.push({ ...entry.summary, isLanPeer: true });
+    }
+    const list = [...localList, ...peerList].sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ rooms: list, serverTime: now });
   });
 
   app.post('/api/rooms', (req, res) => {

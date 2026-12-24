@@ -1,15 +1,12 @@
 import { useState } from 'react';
 import {
-  Backpack,
   Check,
+  Coins,
+  Diamond,
+  Info,
   Lock,
   Shield,
-  Shirt,
-  Smile,
-  Sparkles,
-  Swords,
   Users,
-  Wind,
 } from 'lucide-react';
 import { PageHeader } from './PageHeader';
 import {
@@ -31,8 +28,13 @@ import {
   VaultItemDef,
   WeaponSlotId,
 } from '../types/lobby';
-import { WeaponGlyph } from '../ui/WeaponGlyph';
-import { GLOO_WALL_SKINS, WeaponDef } from '../weapons/weaponCatalog';
+import {
+  HairArtwork,
+  OutfitArtwork,
+  VaultItemArtwork,
+  WeaponThumb3D,
+} from '../ui/VaultArtwork';
+import { GLOO_WALL_SKINS, WEAPON_CATALOG, WeaponDef } from '../weapons/weaponCatalog';
 import { OperatorGlyph } from './OperatorGlyph';
 
 interface InventoryModalProps {
@@ -61,13 +63,39 @@ type InvTab =
   | 'gloo';
 
 const RARITY_COLOR: Record<ItemRarity, string> = {
-  common: '#64748b',
+  common: '#94a3b8',
   rare: '#3b82f6',
   epic: '#a855f7',
   legendary: '#f59e0b',
 };
 
-const SLOT_TO_GLYPH_ID: Record<Exclude<WeaponSlotId, 'none'>, WeaponDef['id']> = {
+const RARITY_LABEL_AR: Record<ItemRarity, string> = {
+  common: 'عادي',
+  rare: 'نادر',
+  epic: 'ملحمي',
+  legendary: 'أسطوري',
+};
+
+const RARITY_LABEL_EN: Record<ItemRarity, string> = {
+  common: 'Common',
+  rare: 'Rare',
+  epic: 'Epic',
+  legendary: 'Legendary',
+};
+
+const CATEGORY_LABEL_AR: Record<string, string> = {
+  ar: 'هجوم',
+  lmg: 'رشاش ثقيل',
+  smg: 'خفيف',
+  shotgun: 'شوتغن',
+  sniper: 'قنص',
+  pistol: 'مسدس',
+  tactical: 'تكتيكي',
+  hoodie: 'هودي',
+  tshirt: 'قميص',
+};
+
+const SLOT_TO_WEAPON_ID: Record<Exclude<WeaponSlotId, 'none'>, WeaponDef['id']> = {
   ak: 'assault_rifle',
   ar_heavy: 'ar_heavy',
   m4a1: 'm4a1',
@@ -82,14 +110,6 @@ const SLOT_TO_GLYPH_ID: Record<Exclude<WeaponSlotId, 'none'>, WeaponDef['id']> =
   pistol: 'pistol',
   m1911: 'm1911',
 };
-
-function renderVaultBadge(cat: VaultCategory, hex: string) {
-  const cls = 'w-7 h-7';
-  if (cat === 'backpacks') return <Backpack className={cls} style={{ color: hex }} />;
-  if (cat === 'melee') return <Swords className={cls} style={{ color: hex }} />;
-  if (cat === 'surfboards') return <Wind className={cls} style={{ color: hex }} />;
-  return <Smile className={cls} style={{ color: hex }} />;
-}
 
 export function InventoryModal({
   profile,
@@ -118,9 +138,9 @@ export function InventoryModal({
     { id: 'hair', label: isAr ? `الشعر (${HAIRSTYLE_CATALOG.length})` : `Hair (${HAIRSTYLE_CATALOG.length})` },
     { id: 'backpacks', label: isAr ? `الحقائب (${BACKPACK_CATALOG.length})` : `Backpacks (${BACKPACK_CATALOG.length})` },
     { id: 'melee', label: isAr ? `أسلحة قريبة (${MELEE_CATALOG.length})` : `Melee (${MELEE_CATALOG.length})` },
-    { id: 'surfboards', label: isAr ? `ألواح (${SURFBOARD_CATALOG.length})` : `Surfboards (${SURFBOARD_CATALOG.length})` },
+    { id: 'surfboards', label: isAr ? `ألواح الهبوط (${SURFBOARD_CATALOG.length})` : `Surfboards (${SURFBOARD_CATALOG.length})` },
     { id: 'emotes', label: isAr ? `الحركات (${EMOTE_CATALOG.length})` : `Emotes (${EMOTE_CATALOG.length})` },
-    { id: 'gloo', label: isAr ? `Gloo (${GLOO_WALL_SKINS.length})` : `Gloo (${GLOO_WALL_SKINS.length})` },
+    { id: 'gloo', label: isAr ? `جدران الحماية (${GLOO_WALL_SKINS.length})` : `Shields (${GLOO_WALL_SKINS.length})` },
   ];
 
   const vaultCatalog: VaultItemDef[] =
@@ -148,29 +168,57 @@ export function InventoryModal({
             : 'Characters, weapons, packs, melee, and outfits ready to equip'
         }
         onBack={onClose}
+        rightSlot={
+          <div className="flex items-center gap-2.5 px-2.5 py-1 rounded-lg bg-[#121938] border border-[#3b82f6]/35 text-[11px] font-mono font-bold tabular-nums">
+            <span className="flex items-center gap-1 text-[#fbbf24]">
+              <Coins className="w-3.5 h-3.5" />
+              {profile.coins}G
+            </span>
+            <span className="flex items-center gap-1 text-[#60a5fa]">
+              <Diamond className="w-3.5 h-3.5 fill-[#3b82f6]/85" />
+              {profile.gems}
+            </span>
+          </div>
+        }
       />
 
-      <div className="flex items-center gap-1.5 px-3 sm:px-5 py-2 border-b border-[#3b82f6]/30 bg-[#0b1024] overflow-x-auto shrink-0">
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`h-8 px-3 rounded-lg text-[11px] font-extrabold whitespace-nowrap cursor-pointer transition ${
-              tab === item.id
-                ? 'bg-[#fbbf24] text-[#070916]'
-                : 'bg-[#121938] text-white border border-white/10 hover:border-[#3b82f6]'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+      {/* Unified Tab Bar + Compact Currency Info */}
+      <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-1.5 border-b border-[#3b82f6]/30 bg-[#0b1024] shrink-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              data-testid={`inv-tab-${item.id}`}
+              onClick={() => setTab(item.id)}
+              className={`h-7 px-2.5 rounded-lg text-[10px] sm:text-[11px] font-extrabold whitespace-nowrap cursor-pointer transition ${
+                tab === item.id
+                  ? 'bg-[#fbbf24] text-[#070916]'
+                  : 'bg-[#121938] text-white border border-white/10 hover:border-[#3b82f6]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div
+          className="hidden md:flex items-center gap-1.5 text-[10px] font-bold text-[#93c5fd] shrink-0"
+          title={isAr ? 'مكافآت العملة الذهبية' : 'Gold Rewards'}
+        >
+          <Info className="w-3 h-3 text-[#fbbf24]" />
+          <span>
+            {isAr
+              ? 'عملات G تُكتسب تلقائياً (+180G فوز · +35G إقصاء)'
+              : 'Earn G automatically per match (+180G Win · +35G Elim)'}
+          </span>
+        </div>
       </div>
 
-      <main className="flex-1 overflow-y-auto p-3 sm:p-4">
+      <main className="flex-1 overflow-y-auto p-2.5 sm:p-3.5">
         <div className="max-w-5xl mx-auto">
+          {/* Characters — 4-Column Grid */}
           {tab === 'characters' && (
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-4 gap-2">
               {CHARACTERS.map((ch) => {
                 const isSelected = ch.id === profile.selectedCharacterId;
                 return (
@@ -184,7 +232,7 @@ export function InventoryModal({
                         : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
                     }`}
                   >
-                    <div className="relative aspect-[4/3] rounded-lg overflow-hidden border border-white/10">
+                    <div className="relative aspect-[4/3] rounded-lg overflow-hidden border border-white/10 bg-[#121938]">
                       <OperatorGlyph characterId={ch.id} />
                       {isSelected && (
                         <span className="absolute bottom-1 end-1 w-4 h-4 rounded-full bg-[#fbbf24] text-[#070916] flex items-center justify-center">
@@ -192,13 +240,16 @@ export function InventoryModal({
                         </span>
                       )}
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 space-y-0.5">
                       <div className="text-[11px] font-extrabold text-white truncate flex items-center gap-1">
                         <Users className="w-3 h-3 text-[#60a5fa] shrink-0" />
                         <span className="truncate">{isAr ? ch.nameAr : ch.nameEn}</span>
                       </div>
-                      <div className="text-[10px] text-[#fbbf24] font-semibold truncate">
-                        {isAr ? ch.roleAr : ch.roleEn}
+                      <div className="text-[9px] text-[#93c5fd] font-bold truncate">
+                        {isAr ? ch.roleAr : ch.roleEn} · 200 HP
+                      </div>
+                      <div className="text-[9px] font-black text-[#fbbf24]">
+                        {isSelected ? (isAr ? 'مُجهّز' : 'Equipped') : (isAr ? 'تجهيز' : 'Equip')}
                       </div>
                     </div>
                   </button>
@@ -207,12 +258,15 @@ export function InventoryModal({
             </div>
           )}
 
+          {/* Weapons — 4-Column 3D Arsenal Grid with Real Stats */}
           {tab === 'weapons' && (
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-4 gap-2">
               {SELECTABLE_WEAPONS.filter((w) => w.id !== 'none').map((w) => {
                 const isEquipped = activeWeapon === w.id;
                 const isOwned = !w.priceCoins && !w.priceGems ? true : ownedWeapons.includes(w.id);
-                const glyphId = SLOT_TO_GLYPH_ID[w.id as Exclude<WeaponSlotId, 'none'>];
+                const weaponId = SLOT_TO_WEAPON_ID[w.id as Exclude<WeaponSlotId, 'none'>];
+                const stats = WEAPON_CATALOG.find((item) => item.id === weaponId);
+                const catText = isAr ? (CATEGORY_LABEL_AR[w.category] ?? w.category) : w.category.toUpperCase();
                 return (
                   <button
                     key={w.id}
@@ -224,27 +278,59 @@ export function InventoryModal({
                         onEquipWeapon?.(w.id);
                       }
                     }}
-                    className={`text-start rounded-xl border p-2.5 transition cursor-pointer space-y-1.5 ${
+                    className={`text-start rounded-xl border p-2 transition cursor-pointer flex flex-col gap-1.5 relative overflow-hidden ${
                       isEquipped
                         ? 'bg-[#1b2450] border-[#fbbf24]'
-                        : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
+                        : !isOwned
+                          ? 'bg-[#090c1b] border-white/10 opacity-90 hover:border-[#fbbf24]/60'
+                          : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
                     }`}
                   >
-                    <div className="h-11 rounded-lg bg-[#121938] border border-[#3b82f6]/30 flex items-center justify-center px-2">
-                      <WeaponGlyph weaponId={glyphId} className="w-full h-7 text-white" />
+                    <div className="relative h-14 rounded-lg bg-[#090d1e] border border-[#3b82f6]/30 overflow-hidden">
+                      <WeaponThumb3D weaponId={weaponId} className="w-full h-full" />
+                      <span className="absolute top-1 start-1 px-1 py-0.2 rounded bg-black/75 text-[8px] font-bold text-[#93c5fd]">
+                        {catText}
+                      </span>
+                      {!isOwned ? (
+                        <span className="absolute top-1 end-1 w-4 h-4 rounded bg-black/80 flex items-center justify-center">
+                          <Lock className="w-2.5 h-2.5 text-[#fbbf24]" />
+                        </span>
+                      ) : isEquipped ? (
+                        <span className="absolute top-1 end-1 w-4 h-4 rounded-full bg-[#fbbf24] text-[#070916] flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="text-[11px] font-extrabold text-white truncate">
+
+                    <div className="text-[10px] sm:text-[11px] font-extrabold text-white truncate">
                       {isAr ? w.nameAr : w.nameEn}
                     </div>
-                    <div className="flex items-center justify-between text-[10px] font-bold">
+
+                    {stats && (
+                      <div className="grid grid-cols-3 gap-1 text-[8px] font-mono tabular-nums bg-[#070916]/80 rounded px-1.5 py-1 border border-white/5">
+                        <div>
+                          <div className="text-[#94a3b8]">{isAr ? 'ضرر' : 'DMG'}</div>
+                          <div className="text-[#fbbf24] font-bold">{stats.damage}</div>
+                        </div>
+                        <div>
+                          <div className="text-[#94a3b8]">{isAr ? 'مخزن' : 'MAG'}</div>
+                          <div className="text-white font-bold">{stats.magSize}</div>
+                        </div>
+                        <div>
+                          <div className="text-[#94a3b8]">{isAr ? 'مدى' : 'RNG'}</div>
+                          <div className="text-[#60a5fa] font-bold">{stats.range}m</div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between text-[9px] font-black">
                       <span className={isEquipped ? 'text-[#fbbf24]' : 'text-[#60a5fa]'}>
                         {!isOwned
-                          ? isAr ? `شراء (${w.priceCoins}G)` : `Unlock (${w.priceCoins}G)`
+                          ? isAr ? `فتح · ${w.priceCoins}G` : `Unlock · ${w.priceCoins}G`
                           : isEquipped
-                            ? isAr ? 'مُجهّز الآن' : 'Equipped'
+                            ? isAr ? 'مُجهّز' : 'Equipped'
                             : isAr ? 'تجهيز' : 'Equip'}
                       </span>
-                      {!isOwned && <Lock className="w-3 h-3 text-[#fbbf24]" />}
                     </div>
                   </button>
                 );
@@ -252,8 +338,9 @@ export function InventoryModal({
             </div>
           )}
 
+          {/* Outfits — Unified 4-Column Tactical Armor Artwork Grid */}
           {tab === 'outfits' && (
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-4 gap-2">
               {OUTFIT_CATALOG.map((item) => {
                 const isEquipped = activeCustom.outfitId === item.id;
                 return (
@@ -261,33 +348,28 @@ export function InventoryModal({
                     key={item.id}
                     type="button"
                     onClick={() => onEquipOutfit(item.id, item.tintHex)}
-                    className={`text-start rounded-xl border p-2 transition cursor-pointer ${
+                    className={`text-start rounded-xl border p-2 transition cursor-pointer flex flex-col gap-1.5 ${
                       isEquipped
                         ? 'bg-[#1b2450] border-[#fbbf24]'
                         : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
                     }`}
                   >
-                    <div
-                      className="h-14 rounded-lg mb-1.5 flex items-center justify-center border border-[#3b82f6]/40"
-                      style={{ backgroundColor: item.tintHex }}
-                    >
-                      <Shirt
-                        className="w-6 h-6"
-                        style={{
-                          color:
-                            item.tintHex.toLowerCase() === '#ffffff' ||
-                            item.tintHex.toLowerCase() === '#f4f4f5' ||
-                            item.tintHex.toLowerCase() === '#d4af37'
-                              ? '#050506'
-                              : '#ffffff',
-                        }}
-                      />
+                    <div className="h-14 rounded-lg bg-[#121938] border border-[#3b82f6]/35 flex items-center justify-center relative">
+                      <OutfitArtwork tintHex={item.tintHex} className="w-11 h-11" />
+                      {isEquipped && (
+                        <span className="absolute top-1 end-1 w-4 h-4 rounded-full bg-[#fbbf24] text-[#070916] flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      )}
                     </div>
-                    <div className="text-[11px] font-extrabold text-white truncate">
+                    <div className="text-[10px] sm:text-[11px] font-extrabold text-white truncate">
                       {isAr ? item.nameAr : item.nameEn}
                     </div>
-                    <div className="text-[10px] text-[#fbbf24] font-bold">
-                      {isEquipped ? (isAr ? 'مُجهّز' : 'Equipped') : isAr ? 'ارتداء' : 'Equip'}
+                    <div className="text-[9px] text-[#94a3b8] font-bold truncate">
+                      {isAr ? (CATEGORY_LABEL_AR[item.category] ?? item.category) : item.sourceLabel}
+                    </div>
+                    <div className="text-[9px] text-[#fbbf24] font-black">
+                      {isEquipped ? (isAr ? 'مُجهّز' : 'Equipped') : isAr ? 'تجهيز' : 'Equip'}
                     </div>
                   </button>
                 );
@@ -295,8 +377,9 @@ export function InventoryModal({
             </div>
           )}
 
+          {/* Hair — Unified 4-Column Sculpted Head + Hair + Visor Preview Grid */}
           {tab === 'hair' && (
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-4 gap-2">
               {HAIRSTYLE_CATALOG.map((hs) => {
                 const isEquipped = activeCustom.hairStyleId === hs.id;
                 return (
@@ -304,25 +387,25 @@ export function InventoryModal({
                     key={hs.id}
                     type="button"
                     onClick={() => onEquipHairstyle(hs.id, hs.colorHex, hs.visorHex)}
-                    className={`flex items-center gap-2 rounded-xl border p-2.5 transition cursor-pointer ${
+                    className={`text-start rounded-xl border p-2 transition cursor-pointer flex flex-col gap-1.5 ${
                       isEquipped
                         ? 'bg-[#1b2450] border-[#fbbf24]'
                         : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
                     }`}
                   >
-                    <span
-                      className="w-8 h-8 rounded-full border-2 border-[#fbbf24] shrink-0 flex items-center justify-center"
-                      style={{ backgroundColor: hs.colorHex }}
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-[#070916]" />
-                    </span>
-                    <div className="text-start min-w-0">
-                      <div className="text-[11px] font-extrabold text-white truncate">
-                        {isAr ? hs.nameAr : hs.nameEn}
-                      </div>
-                      <div className="text-[10px] text-[#fbbf24] font-bold">
-                        {isEquipped ? (isAr ? 'مُجهّز' : 'Equipped') : isAr ? 'تجهيز' : 'Equip'}
-                      </div>
+                    <div className="h-14 rounded-lg bg-[#121938] border border-white/10 flex items-center justify-center relative">
+                      <HairArtwork hairHex={hs.colorHex} visorHex={hs.visorHex} className="w-12 h-12" />
+                      {isEquipped && (
+                        <span className="absolute top-1 end-1 w-4 h-4 rounded-full bg-[#fbbf24] text-[#070916] flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] sm:text-[11px] font-extrabold text-white truncate">
+                      {isAr ? hs.nameAr : hs.nameEn}
+                    </div>
+                    <div className="text-[9px] text-[#fbbf24] font-black">
+                      {isEquipped ? (isAr ? 'مُجهّز' : 'Equipped') : isAr ? 'تجهيز' : 'Equip'}
                     </div>
                   </button>
                 );
@@ -330,8 +413,9 @@ export function InventoryModal({
             </div>
           )}
 
+          {/* Vault Categories (Backpacks, Melee, Surfboards, Emotes) — Unified 4-Column Grid */}
           {vaultCatalog.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-4 gap-2">
               {vaultCatalog.map((item) => {
                 const isOwned =
                   item.isStarter ||
@@ -351,6 +435,7 @@ export function InventoryModal({
                         ? profile.equippedSurfboardId === item.id
                         : profile.equippedEmoteId === item.id;
                 const rarityHex = RARITY_COLOR[item.rarity];
+                const rarityText = isAr ? RARITY_LABEL_AR[item.rarity] : RARITY_LABEL_EN[item.rarity];
                 return (
                   <button
                     key={item.id}
@@ -362,26 +447,39 @@ export function InventoryModal({
                         onEquipVaultItem?.(item.category, item.id);
                       }
                     }}
-                    className={`relative text-start rounded-xl border p-2.5 transition cursor-pointer space-y-1.5 overflow-hidden ${
+                    className={`relative text-start rounded-xl border p-2 transition cursor-pointer flex flex-col gap-1.5 overflow-hidden ${
                       isEquipped
                         ? 'bg-[#1b2450] border-[#fbbf24]'
-                        : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
+                        : !isOwned
+                          ? 'bg-[#090c1b] border-white/10 opacity-90 hover:border-[#fbbf24]/60'
+                          : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
                     }`}
                   >
                     <div className="h-14 rounded-lg bg-[#121938] border border-white/10 flex items-center justify-center relative">
-                      {renderVaultBadge(item.category, item.accentHex)}
+                      <VaultItemArtwork id={item.id} accentHex={item.accentHex} className="w-11 h-11" />
                       <span
-                        className="absolute top-1 start-1.5 text-[8px] font-mono font-black uppercase"
+                        className="absolute top-1 start-1.5 text-[8px] font-black"
                         style={{ color: rarityHex }}
                       >
-                        {item.rarity}
+                        {rarityText}
                       </span>
-                      {!isOwned && <Lock className="w-3 h-3 text-[#fbbf24] absolute top-1 end-1.5" />}
+                      {!isOwned ? (
+                        <span className="absolute top-1 end-1 w-4 h-4 rounded bg-black/75 flex items-center justify-center">
+                          <Lock className="w-2.5 h-2.5 text-[#fbbf24]" />
+                        </span>
+                      ) : isEquipped ? (
+                        <span className="absolute top-1 end-1 w-4 h-4 rounded-full bg-[#fbbf24] text-[#070916] flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="text-[11px] font-extrabold text-white truncate">
+                    <div className="text-[10px] sm:text-[11px] font-extrabold text-white truncate">
                       {isAr ? item.nameAr : item.nameEn}
                     </div>
-                    <div className="text-[10px] font-bold text-[#fbbf24]">
+                    <div className="text-[8px] text-[#94a3b8] font-bold truncate">
+                      {isAr ? item.descAr : item.descEn}
+                    </div>
+                    <div className="text-[9px] font-black text-[#fbbf24]">
                       {!isOwned
                         ? `${isAr ? 'فتح' : 'Unlock'} · ${item.priceCoins}G`
                         : isEquipped
@@ -395,8 +493,9 @@ export function InventoryModal({
             </div>
           )}
 
+          {/* Protective Gloo Shields — Unified 4-Column Grid */}
           {tab === 'gloo' && (
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-4 gap-2">
               {GLOO_WALL_SKINS.map((skin) => {
                 const isEquipped = activeGloo === skin.id;
                 return (
@@ -404,22 +503,30 @@ export function InventoryModal({
                     key={skin.id}
                     type="button"
                     onClick={() => onEquipGlooSkin(skin.id)}
-                    className={`text-start rounded-xl border p-2.5 transition cursor-pointer space-y-2 ${
+                    className={`text-start rounded-xl border p-2 transition cursor-pointer flex flex-col gap-1.5 ${
                       isEquipped
                         ? 'bg-[#1b2450] border-[#fbbf24]'
                         : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
                     }`}
                   >
                     <div
-                      className="h-14 rounded-lg border-2 flex items-center justify-center"
+                      className="h-14 rounded-lg border-2 flex items-center justify-center relative"
                       style={{ backgroundColor: skin.primaryHex, borderColor: skin.trimHex }}
                     >
                       <Shield className="w-6 h-6" style={{ color: skin.trimHex }} />
+                      {isEquipped && (
+                        <span className="absolute top-1 end-1 w-4 h-4 rounded-full bg-[#fbbf24] text-[#070916] flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      )}
                     </div>
-                    <div className="text-[11px] font-extrabold text-white truncate">
+                    <div className="text-[10px] sm:text-[11px] font-extrabold text-white truncate">
                       {isAr ? skin.nameAr : skin.nameEn}
                     </div>
-                    <div className="text-[10px] text-[#fbbf24] font-bold">
+                    <div className="text-[8px] text-[#94a3b8] font-bold">
+                      {isAr ? 'تحمّل 190 · درع قوسي' : '190 HP · Curved Shield'}
+                    </div>
+                    <div className="text-[9px] text-[#fbbf24] font-black">
                       {isEquipped ? (isAr ? 'مُجهّز' : 'Equipped') : isAr ? 'تجهيز' : 'Equip'}
                     </div>
                   </button>

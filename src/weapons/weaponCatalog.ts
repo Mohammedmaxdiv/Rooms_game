@@ -289,11 +289,11 @@ export interface GlooSkinDef {
 export const GLOO_WALL_SKINS: GlooSkinDef[] = [
   {
     id: 'gloo_obsidian',
-    nameAr: 'درع أوبسيديان',
-    nameEn: 'Obsidian Shield',
-    primaryHex: '#18181d',
-    trimHex: '#d4af37',
-    emissiveHex: '#8c6d1f',
+    nameAr: 'الدرع النيلي التكتيكي',
+    nameEn: 'Cobalt Tactical Shield',
+    primaryHex: '#1e293b',
+    trimHex: '#fbbf24',
+    emissiveHex: '#3b82f6',
   },
   {
     id: 'gloo_gold',

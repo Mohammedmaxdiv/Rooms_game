@@ -109,7 +109,7 @@ export function CustomizeCharacterModal({
     { id: 'weapons', label: isAr ? 'الأسلحة' : 'Weapons', icon: <Crosshair className="w-3 h-3" /> },
     { id: 'hair', label: isAr ? 'الشعر' : 'Hair', icon: <Sparkles className="w-3 h-3" /> },
     { id: 'vault', label: isAr ? 'التجهيزات' : 'Gear', icon: <Backpack className="w-3 h-3" /> },
-    { id: 'gloo', label: isAr ? 'جدار Gloo' : 'Gloo', icon: <Shield className="w-3 h-3" /> },
+    { id: 'gloo', label: isAr ? 'جدران الحماية' : 'Shields', icon: <Shield className="w-3 h-3" /> },
     { id: 'identity', label: isAr ? 'الهوية' : 'ID', icon: <User className="w-3 h-3" /> },
   ];
 
