@@ -274,6 +274,21 @@ interface ActorEntity {
   aiThinkTimer: number;
   aiTargetX: number;
   aiTargetZ: number;
+  slotIndex?: number;
+  corpseTimer: number;
+  hasRemoteState: boolean;
+  remoteTargetX: number;
+  remoteTargetY: number;
+  remoteTargetZ: number;
+  remoteTargetYaw: number;
+  remoteTargetVisualYaw: number;
+  remoteTargetPitch: number;
+  remoteVx: number;
+  remoteVy: number;
+  remoteVz: number;
+  remoteGrounded: boolean;
+  remoteIsFiring: boolean;
+  remoteLastPacketAtMs: number;
   rig: RigInstance | null;
   hitProxy: THREE.Mesh;
   nameBar?: THREE.Mesh;
@@ -349,7 +364,7 @@ interface ImpactSparkSlot {
 
 const BULLET_POOL_SIZE = 28;
 const IMPACT_POOL_SIZE = 16;
-const HEAL_CHANNEL_SEC = 2.4;
+const HEAL_CHANNEL_SEC = 1.5;
 const HEAL_COOLDOWN_SEC = 5.0;
 const _raycaster = new THREE.Raycaster();
 const _v1 = new THREE.Vector3();
@@ -446,7 +461,26 @@ export interface MatchEngineConfig {
   isLocalPractice: boolean;
   onHudUpdate: (snap: MatchHudSnapshot) => void;
   onMatchEnd: (summary: MatchResultSummary) => void;
-  onSendTransform?: (state: { x: number; y: number; z: number; yaw: number; hp: number; alive: boolean }) => void;
+  onSendTransform?: (state: {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    hp: number;
+    alive: boolean;
+    vx?: number;
+    vy?: number;
+    vz?: number;
+    visualYaw?: number;
+    pitch?: number;
+    grounded?: boolean;
+    crouching?: boolean;
+    weaponIndex?: number;
+    isFiring?: boolean;
+    healActive?: boolean;
+    emoteId?: string | null;
+    ts?: number;
+  }) => void;
   onSendMatchEvent?: (event: Record<string, unknown>) => void;
 }
 
@@ -832,6 +866,9 @@ export class MatchEngine {
       weaponId: slotId,
     };
     actor.rig.applyCustomization(actor.customization);
+    if (actor.isLocal) {
+      this.sendLocalTransformSnapshot();
+    }
   }
 
   private spawnParticipants(): void {
@@ -841,13 +878,35 @@ export class MatchEngine {
     let bravoIdx = 0;
 
     const startWeaponIdx = this.getPreferredStartingWeaponIndex();
-    const activeList = this.cfg.participants.filter((p) => p.team !== 'spectator');
+    const activeList = this.cfg.participants
+      .filter((p) => p.team !== 'spectator')
+      .slice()
+      .sort((a, b) => {
+        if (a.team !== b.team) return a.team === 'alpha' ? -1 : 1;
+        const sa = Number.isFinite(a.slotIndex) ? a.slotIndex : 99;
+        const sb = Number.isFinite(b.slotIndex) ? b.slotIndex : 99;
+        if (sa !== sb) return sa - sb;
+        return a.playerId.localeCompare(b.playerId);
+      });
+    const placedSpawns: { x: number; y: number; z: number }[] = [];
 
     for (const p of activeList) {
       const team: 'alpha' | 'bravo' = p.team === 'bravo' ? 'bravo' : 'alpha';
       const spawnArr = team === 'alpha' ? def.alphaSpawns : def.bravoSpawns;
       const idx = team === 'alpha' ? alphaIdx++ : bravoIdx++;
-      const spawn = spawnArr[idx % spawnArr.length];
+      const baseSpawn = spawnArr[idx % spawnArr.length];
+      let sx = baseSpawn.x;
+      let sz = baseSpawn.z;
+      const sy = baseSpawn.y;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const collides = placedSpawns.some(
+          (ps) => Math.abs(ps.y - sy) < 1.5 && Math.hypot(ps.x - sx, ps.z - sz) < 1.8,
+        );
+        if (!collides) break;
+        sz += (attempt % 2 === 0 ? 1 : -1) * (2.1 + attempt * 0.4);
+      }
+      const spawn = { x: sx, y: sy, z: sz };
+      placedSpawns.push(spawn);
       const isLocal = p.playerId === this.cfg.localPlayerId;
       const isBot = Boolean(p.isBot);
 
@@ -940,6 +999,21 @@ export class MatchEngine {
         aiThinkTimer: Math.random() * 1.1,
         aiTargetX: 0,
         aiTargetZ: 0,
+        slotIndex: p.slotIndex,
+        corpseTimer: 0,
+        hasRemoteState: false,
+        remoteTargetX: spawn.x,
+        remoteTargetY: spawn.y,
+        remoteTargetZ: spawn.z,
+        remoteTargetYaw: team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5,
+        remoteTargetVisualYaw: team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5,
+        remoteTargetPitch: 0,
+        remoteVx: 0,
+        remoteVy: 0,
+        remoteVz: 0,
+        remoteGrounded: true,
+        remoteIsFiring: false,
+        remoteLastPacketAtMs: 0,
         rig: null,
         hitProxy,
         nameBar: marker,
@@ -1734,9 +1808,22 @@ export class MatchEngine {
 
     if (victim.hp <= 0 && victim.alive) {
       victim.alive = false;
+      victim.corpseTimer = 0;
+      victim.vx = 0;
+      victim.vz = 0;
+      victim.vy = Math.min(victim.vy, -4.0);
+      victim.healActive = false;
+      victim.healChannelTimer = 0;
+      victim.activeEmoteId = null;
       victim.hitProxy.visible = false;
       if (victim.nameBar) victim.nameBar.visible = false;
-      victim.rig?.setAnimState('death');
+      if (victim.rig) {
+        victim.rig.root.visible = true;
+        victim.rig.setAnimState('death');
+      }
+      if (victim.isLocal) {
+        this.sendLocalTransformSnapshot();
+      }
 
       if (attacker.isLocal) {
         this.eliminations += 1;
@@ -1809,11 +1896,31 @@ export class MatchEngine {
 
     const def = MAP_DEFS[this.cfg.mapId];
     const diffCfg = BOT_DIFFICULTY_CONFIG[this.botDifficulty];
+    const sortedActors = this.actors.slice().sort((a, b) => {
+      if (a.team !== b.team) return a.team === 'alpha' ? -1 : 1;
+      const sa = Number.isFinite(a.slotIndex) ? (a.slotIndex as number) : 99;
+      const sb = Number.isFinite(b.slotIndex) ? (b.slotIndex as number) : 99;
+      if (sa !== sb) return sa - sb;
+      return a.id.localeCompare(b.id);
+    });
+    const placedSpawns: { x: number; y: number; z: number }[] = [];
     let alphaIdx = 0;
     let bravoIdx = 0;
-    for (const a of this.actors) {
+    for (const a of sortedActors) {
       const arr = a.team === 'alpha' ? def.alphaSpawns : def.bravoSpawns;
-      const sp = arr[(a.team === 'alpha' ? alphaIdx++ : bravoIdx++) % arr.length];
+      const baseSp = arr[(a.team === 'alpha' ? alphaIdx++ : bravoIdx++) % arr.length];
+      let sx = baseSp.x;
+      let sz = baseSp.z;
+      const sy = baseSp.y;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const collides = placedSpawns.some(
+          (ps) => Math.abs(ps.y - sy) < 1.5 && Math.hypot(ps.x - sx, ps.z - sz) < 1.8,
+        );
+        if (!collides) break;
+        sz += (attempt % 2 === 0 ? 1 : -1) * (2.1 + attempt * 0.4);
+      }
+      const sp = { x: sx, y: sy, z: sz };
+      placedSpawns.push(sp);
       a.x = sp.x;
       a.y = sp.y;
       a.z = sp.z;
@@ -1823,11 +1930,23 @@ export class MatchEngine {
       a.renderX = sp.x;
       a.renderY = sp.y;
       a.renderZ = sp.z;
+      a.hasRemoteState = false;
+      a.remoteTargetX = sp.x;
+      a.remoteTargetY = sp.y;
+      a.remoteTargetZ = sp.z;
+      a.remoteVx = 0;
+      a.remoteVy = 0;
+      a.remoteVz = 0;
+      a.remoteIsFiring = false;
       a.vx = 0;
       a.vz = 0;
       a.vy = 0;
       a.yaw = a.team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5;
       a.visualYaw = a.yaw;
+      a.remoteTargetYaw = a.yaw;
+      a.remoteTargetVisualYaw = a.yaw;
+      a.remoteTargetPitch = 0;
+      a.pitch = 0;
       a.hp = 100;
       a.pendingHeal = 0;
       a.healTickTimer = 0;
@@ -1838,6 +1957,7 @@ export class MatchEngine {
       a.emoteTimer = 0;
       a.armor = 50;
       a.alive = true;
+      a.corpseTimer = 0;
       a.glooCharges = a.isBot ? diffCfg.glooCharges : 99;
       a.glooCooldown = 0;
       a.lastDamagedTimer = 0;
@@ -1851,10 +1971,15 @@ export class MatchEngine {
       if (a.nameBar && !a.isLocal) {
         a.nameBar.visible = true;
       }
-      a.rig?.stopEmote();
-      a.rig?.setAnimState('idle');
+      if (a.rig) {
+        a.rig.root.visible = true;
+        a.rig.root.position.set(a.x, a.y, a.z);
+        a.rig.stopEmote();
+        a.rig.setAnimState('idle');
+      }
     }
     this.cameraController.reset();
+    this.sendLocalTransformSnapshot();
   }
 
   private finishMatch(winningTeam: 'alpha' | 'bravo'): void {
@@ -2155,13 +2280,25 @@ export class MatchEngine {
 
       if (!a.alive) {
         const deadGroundY = this.groundHeightAt(a.x, a.z, a.y);
-        if (a.y > deadGroundY || a.vy > 0) {
-          a.vy -= 38.0 * dt;
+        if (a.y > deadGroundY || a.vy !== 0) {
+          a.vy -= 46.0 * dt;
           a.y += a.vy * dt;
           if (a.y <= deadGroundY) {
             a.y = deadGroundY;
             a.vy = 0;
             a.grounded = true;
+          }
+        }
+        a.corpseTimer += dt;
+        if (a.rig) {
+          if (a.corpseTimer >= 1.0) {
+            a.rig.root.visible = false;
+          } else {
+            a.rig.root.visible = true;
+            if (a.corpseTimer > 0.65) {
+              const sinkT = (a.corpseTimer - 0.65) / 0.35;
+              a.renderY = a.y - sinkT * 0.35;
+            }
           }
         }
         continue;
@@ -2336,9 +2473,10 @@ export class MatchEngine {
         }
 
         if (this.input.jumpQueued && a.grounded) {
-          a.vy = 10.8;
+          a.vy = 10.2;
           a.grounded = false;
           this.input.jumpQueued = false;
+          this.sendLocalTransformSnapshot();
         } else if (this.input.jumpQueued) {
           this.input.jumpQueued = false;
         }
@@ -2432,41 +2570,50 @@ export class MatchEngine {
       } else if (a.isBot) {
         this.updateBotAI(a, dt);
         a.visualYaw = dampAngle(a.visualYaw, a.yaw, 9.5, dt);
-      } else {
-        a.visualYaw = dampAngle(a.visualYaw, a.yaw, 10.5, dt);
       }
 
       // Crisp Battle-Royale Gravity & grounded check (zero floaty hang)
-      const groundY = this.groundHeightAt(a.x, a.z, a.y);
-      a.vy -= 38.0 * dt;
-      a.y += a.vy * dt;
-      if (a.y <= groundY) {
-        a.y = groundY;
-        a.vy = 0;
-        a.grounded = true;
+      if (a.isLocal || a.isBot) {
+        const groundY = this.groundHeightAt(a.x, a.z, a.y);
+        a.vy -= 46.0 * dt;
+        a.y += a.vy * dt;
+        if (a.y <= groundY) {
+          a.y = groundY;
+          a.vy = 0;
+          a.grounded = true;
+        }
       }
 
       a.hitProxy.position.set(a.x, a.y + (a.crouching ? 0.74 : 0.96), a.z);
     }
 
-    // Actor-vs-actor separation so players/bots NEVER overlap or merge inside one another
-    const minSep = 0.95;
+    // Solid actor-vs-actor separation so players/bots NEVER overlap or ghost through each other
+    const minSep = 1.05;
     for (let i = 0; i < this.actors.length; i++) {
       const a = this.actors[i];
       if (!a.alive) continue;
       for (let j = i + 1; j < this.actors.length; j++) {
         const b = this.actors[j];
-        if (!b.alive || Math.abs(a.y - b.y) > 1.4) continue;
-        const dx = b.x - a.x;
-        const dz = b.z - a.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq > 0.0001 && dSq < minSep * minSep) {
+        if (!b.alive || Math.abs(a.y - b.y) > 1.45) continue;
+        let dx = b.x - a.x;
+        let dz = b.z - a.z;
+        let dSq = dx * dx + dz * dz;
+        if (dSq < minSep * minSep) {
+          if (dSq <= 0.0001) {
+            dx = a.id < b.id ? 0.01 : -0.01;
+            dz = 0;
+            dSq = 0.0001;
+          }
           const d = Math.sqrt(dSq);
-          const overlap = (minSep - d) * 0.5;
+          const totalOverlap = minSep - d;
           const nx = dx / d;
           const nz = dz / d;
-          this.resolveMovementWithCollisions(a, a.x - nx * overlap, a.z - nz * overlap);
-          this.resolveMovementWithCollisions(b, b.x + nx * overlap, b.z + nz * overlap);
+          const aIsRemote = !a.isLocal && !a.isBot;
+          const bIsRemote = !b.isLocal && !b.isBot;
+          const pushA = aIsRemote && !bIsRemote ? 0.25 : !aIsRemote && bIsRemote ? 0.85 : 0.5;
+          const pushB = 1 - pushA;
+          this.resolveMovementWithCollisions(a, a.x - nx * totalOverlap * pushA, a.z - nz * totalOverlap * pushA);
+          this.resolveMovementWithCollisions(b, b.x + nx * totalOverlap * pushB, b.z + nz * totalOverlap * pushB);
         }
       }
     }
@@ -2801,18 +2948,137 @@ export class MatchEngine {
     this.renderer.setSize(width, height, false);
   }
 
-  public applyRemotePlayerState(playerId: string, state: { x: number; y: number; z: number; yaw: number; hp: number; alive: boolean }): void {
+  private sendLocalTransformSnapshot(): void {
+    const la = this.localActor;
+    if (!la || !this.cfg.onSendTransform) return;
+    this.cfg.onSendTransform({
+      x: la.x,
+      y: la.y,
+      z: la.z,
+      yaw: la.yaw,
+      hp: la.hp,
+      alive: la.alive,
+      vx: la.vx,
+      vy: la.vy,
+      vz: la.vz,
+      visualYaw: la.visualYaw,
+      pitch: la.pitch,
+      grounded: la.grounded,
+      crouching: la.crouching,
+      weaponIndex: la.weaponIndex,
+      isFiring: this.input.isFiring || this.input.isAiming,
+      healActive: la.healActive,
+      emoteId: la.activeEmoteId,
+      ts: Date.now(),
+    });
+  }
+
+  public applyRemotePlayerState(
+    playerId: string,
+    state: {
+      x: number;
+      y: number;
+      z: number;
+      yaw: number;
+      hp: number;
+      alive: boolean;
+      vx?: number;
+      vy?: number;
+      vz?: number;
+      visualYaw?: number;
+      pitch?: number;
+      grounded?: boolean;
+      crouching?: boolean;
+      weaponIndex?: number;
+      isFiring?: boolean;
+      healActive?: boolean;
+      emoteId?: string | null;
+      ts?: number;
+    },
+  ): void {
     const actor = this.actors.find((a) => a.id === playerId && !a.isLocal);
     if (!actor) return;
-    actor.x = state.x;
-    actor.y = state.y;
-    actor.z = state.z;
-    actor.yaw = state.yaw;
+
+    const wasAlive = actor.alive;
+    const snapDist = Math.hypot(state.x - actor.x, state.z - actor.z);
+    const shouldSnap = !actor.hasRemoteState || snapDist > 6.5 || (state.alive && !wasAlive);
+
+    actor.hasRemoteState = true;
+    actor.remoteTargetX = state.x;
+    actor.remoteTargetY = state.y;
+    actor.remoteTargetZ = state.z;
+    actor.remoteTargetYaw = state.yaw;
+    actor.remoteTargetVisualYaw = Number.isFinite(state.visualYaw) ? (state.visualYaw as number) : state.yaw;
+    actor.remoteTargetPitch = Number.isFinite(state.pitch) ? (state.pitch as number) : 0;
+    actor.remoteVx = Number.isFinite(state.vx) ? (state.vx as number) : 0;
+    actor.remoteVy = Number.isFinite(state.vy) ? (state.vy as number) : 0;
+    actor.remoteVz = Number.isFinite(state.vz) ? (state.vz as number) : 0;
+    actor.remoteGrounded = typeof state.grounded === 'boolean' ? state.grounded : true;
+    actor.remoteIsFiring = Boolean(state.isFiring);
+    actor.remoteLastPacketAtMs = performance.now();
     actor.hp = state.hp;
-    if (!state.alive && actor.alive) {
+
+    if (typeof state.crouching === 'boolean') actor.crouching = state.crouching;
+    if (typeof state.healActive === 'boolean') actor.healActive = state.healActive;
+
+    if (
+      Number.isFinite(state.weaponIndex) &&
+      (state.weaponIndex as number) >= 0 &&
+      (state.weaponIndex as number) < WEAPON_CATALOG.length &&
+      actor.weaponIndex !== state.weaponIndex
+    ) {
+      actor.weaponIndex = state.weaponIndex as number;
+      this.syncActorWeaponModel(actor);
+    }
+
+    if (state.emoteId && state.emoteId !== actor.activeEmoteId) {
+      actor.activeEmoteId = state.emoteId as EmoteId;
+      actor.rig?.playEmote(actor.activeEmoteId, false);
+    } else if (!state.emoteId && actor.activeEmoteId) {
+      actor.activeEmoteId = null;
+      actor.rig?.stopEmote();
+    }
+
+    if (shouldSnap) {
+      actor.x = state.x;
+      actor.y = state.y;
+      actor.z = state.z;
+      actor.prevX = state.x;
+      actor.prevY = state.y;
+      actor.prevZ = state.z;
+      actor.renderX = state.x;
+      actor.renderY = state.y;
+      actor.renderZ = state.z;
+      actor.yaw = state.yaw;
+      actor.visualYaw = actor.remoteTargetVisualYaw;
+      actor.pitch = actor.remoteTargetPitch;
+      actor.hitProxy.position.set(actor.x, actor.y + (actor.crouching ? 0.74 : 0.96), actor.z);
+    }
+
+    if (state.alive && !wasAlive) {
+      actor.alive = true;
+      actor.corpseTimer = 0;
+      actor.hitProxy.visible = true;
+      if (actor.nameBar) actor.nameBar.visible = true;
+      if (actor.rig) {
+        actor.rig.root.visible = true;
+        actor.rig.stopEmote();
+        actor.rig.setAnimState('idle');
+      }
+    } else if (!state.alive && wasAlive) {
       actor.alive = false;
+      actor.corpseTimer = 0;
+      actor.vx = 0;
+      actor.vz = 0;
+      actor.vy = Math.min(actor.vy, -4.0);
+      actor.healActive = false;
+      actor.activeEmoteId = null;
       actor.hitProxy.visible = false;
-      actor.rig?.setAnimState('death');
+      if (actor.nameBar) actor.nameBar.visible = false;
+      if (actor.rig) {
+        actor.rig.root.visible = true;
+        actor.rig.setAnimState('death');
+      }
     }
   }
 
@@ -3167,22 +3433,79 @@ export class MatchEngine {
 
       const alpha = this.paused ? 1 : Math.min(1, this.simAccum / FIXED_DT);
 
-      // Interpolate visual actor transforms + drive skeletal animations cleanly
+      // Interpolate visual actor transforms + smooth per-frame remote dead-reckoning + skeletal animations
+      const nowMs = performance.now();
       for (let i = 0; i < this.actors.length; i++) {
         const a = this.actors[i];
-        a.renderX = a.prevX + (a.x - a.prevX) * alpha;
-        a.renderY = a.prevY + (a.y - a.prevY) * alpha;
-        a.renderZ = a.prevZ + (a.z - a.prevZ) * alpha;
+        const isRemotePlayer = !a.isLocal && !a.isBot;
+
+        if (isRemotePlayer && a.hasRemoteState && a.alive) {
+          const ageSec = Math.min(0.11, Math.max(0, (nowMs - a.remoteLastPacketAtMs) * 0.001));
+          const predX = a.remoteTargetX + a.remoteVx * ageSec;
+          const predZ = a.remoteTargetZ + a.remoteVz * ageSec;
+          const groundAtPred = this.groundHeightAt(predX, predZ, a.remoteTargetY);
+          const predY = Math.max(groundAtPred, a.remoteTargetY + a.remoteVy * ageSec * 0.35);
+
+          const posBlend = 1 - Math.exp(-18 * Math.max(dt, 0.001));
+          a.x += (predX - a.x) * posBlend;
+          a.y += (predY - a.y) * posBlend;
+          a.z += (predZ - a.z) * posBlend;
+          a.vx = a.remoteVx;
+          a.vy = a.remoteVy;
+          a.vz = a.remoteVz;
+          a.grounded = a.remoteGrounded;
+          a.yaw = dampAngle(a.yaw, a.remoteTargetYaw, 18, dt);
+          a.visualYaw = dampAngle(a.visualYaw, a.remoteTargetVisualYaw, 18, dt);
+          a.pitch = THREE.MathUtils.damp(a.pitch, a.remoteTargetPitch, 18, dt);
+          a.renderX = a.x;
+          a.renderY = a.y;
+          a.renderZ = a.z;
+          a.hitProxy.position.set(a.x, a.y + (a.crouching ? 0.74 : 0.96), a.z);
+
+          const rSpeed = Math.hypot(a.remoteVx, a.remoteVz);
+          a.rig?.setMoveSpeed?.(rSpeed);
+          a.rig?.setAiming?.(a.remoteIsFiring);
+          if (a.healActive) {
+            a.rig?.setAnimState('heal');
+          } else if (a.activeEmoteId) {
+            // preserve emote pose
+          } else if (!a.grounded) {
+            a.rig?.setAnimState('jump');
+          } else if (a.crouching) {
+            a.rig?.setAnimState('crouch');
+          } else if (rSpeed > 0.4) {
+            a.rig?.setAnimState('run');
+          } else {
+            a.rig?.setAnimState(a.remoteIsFiring ? 'aim' : 'idle');
+          }
+        } else {
+          a.renderX = a.prevX + (a.x - a.prevX) * alpha;
+          a.renderY =
+            !a.alive && a.corpseTimer > 0.65
+              ? a.y - ((Math.min(1.0, a.corpseTimer) - 0.65) / 0.35) * 0.35
+              : a.prevY + (a.y - a.prevY) * alpha;
+          a.renderZ = a.prevZ + (a.z - a.prevZ) * alpha;
+          if (a.isLocal) {
+            a.rig?.setAiming?.(this.input.isFiring || this.input.isAiming);
+          } else if (a.isBot) {
+            a.rig?.setAiming?.(false);
+          }
+        }
+
         if (a.nameBar && a.alive && !a.isLocal) {
           a.nameBar.position.set(a.renderX, a.renderY + 2.15, a.renderZ);
           a.nameBar.lookAt(this.camera.position);
         }
         if (a.rig) {
-          a.rig.root.position.set(a.renderX, a.renderY, a.renderZ);
-          _targetQuat.setFromAxisAngle(_upAxis, a.visualYaw);
-          a.rig.root.quaternion.slerp(_targetQuat, 1 - Math.exp(-18 * Math.max(dt, 0.001)));
-          a.rig.setAimPitch(a.pitch);
-          a.rig.update(dt, elapsed);
+          if (!a.alive && a.corpseTimer >= 1.0) {
+            a.rig.root.visible = false;
+          } else {
+            a.rig.root.position.set(a.renderX, a.renderY, a.renderZ);
+            _targetQuat.setFromAxisAngle(_upAxis, a.visualYaw);
+            a.rig.root.quaternion.slerp(_targetQuat, 1 - Math.exp(-20 * Math.max(dt, 0.001)));
+            a.rig.setAimPitch(a.pitch);
+            a.rig.update(dt, elapsed);
+          }
         }
       }
 
@@ -3304,7 +3627,9 @@ export class MatchEngine {
       if (camTargetActor) {
         const aim = this.input.isAiming && !isSpectating;
         if (this.localActor?.rig) {
-          this.localActor.rig.root.visible = !aim;
+          this.localActor.rig.root.visible = this.localActor.alive
+            ? !aim
+            : this.localActor.corpseTimer < 1.0;
         }
         const cols = this.fillColliderScratch();
         const halfX = this.builtMap.def.arenaHalfX ?? this.builtMap.def.arenaHalfSize - 1;
@@ -3333,18 +3658,11 @@ export class MatchEngine {
         );
       }
 
-      // 20Hz network transform sync
+      // 30Hz network transform sync for responsive smooth multiplayer
       this.netTimer += dt;
-      if (this.netTimer >= 0.05 && this.localActor && this.cfg.onSendTransform) {
+      if (this.netTimer >= 0.033 && this.localActor && this.cfg.onSendTransform) {
         this.netTimer = 0;
-        this.cfg.onSendTransform({
-          x: this.localActor.x,
-          y: this.localActor.y,
-          z: this.localActor.z,
-          yaw: this.localActor.yaw,
-          hp: this.localActor.hp,
-          alive: this.localActor.alive,
-        });
+        this.sendLocalTransformSnapshot();
       }
 
       // 10Hz minimap data snapshot

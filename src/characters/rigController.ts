@@ -619,6 +619,7 @@ export interface RigInstance {
   muzzleOffset: THREE.Vector3;
   getMuzzleWorldPosition: (out: THREE.Vector3) => THREE.Vector3;
   setAimPitch: (pitchRad: number) => void;
+  setAiming?: (aiming: boolean) => void;
   playEmote: (emoteId: EmoteId, loop?: boolean) => void;
   stopEmote: () => void;
   setAnimState: (next: AnimState) => void;
@@ -782,7 +783,20 @@ export async function createCharacterRigInstance(
   const rightForeArmBone = findBoneByKey(clonedScene, 'rightforearm');
   const leftArmBone = findBoneByKey(clonedScene, 'leftarm');
   const leftForeArmBone = findBoneByKey(clonedScene, 'leftforearm');
+  const leftFootBone = findBoneByKey(clonedScene, 'leftfoot');
+  const rightFootBone = findBoneByKey(clonedScene, 'rightfoot');
   const hasHandSocket = Boolean(handBone);
+
+  // Capture upright forward-facing head orientation relative to root BEFORE mixer overrides it
+  root.updateMatrixWorld(true);
+  const headRestRelQ = new THREE.Quaternion();
+  if (headBone) {
+    const _qRootInit = new THREE.Quaternion();
+    const _qHeadInit = new THREE.Quaternion();
+    root.getWorldQuaternion(_qRootInit);
+    headBone.getWorldQuaternion(_qHeadInit);
+    headRestRelQ.copy(_qRootInit).invert().multiply(_qHeadInit);
+  }
 
   let weaponPivot: THREE.Group | null = null;
   let weaponBaseX = 0;
@@ -904,6 +918,23 @@ export async function createCharacterRigInstance(
     clonedScene.updateMatrixWorld(true);
   }
   const baseGroundedY = clonedScene.position.y;
+  // Measure foot bone resting Y above ground (ankle-to-sole offset) for dynamic stride grounding
+  let footSoleOffsetY = 0.085;
+  if (leftFootBone || rightFootBone) {
+    const _fp = new THREE.Vector3();
+    let minFootY = Infinity;
+    if (leftFootBone) {
+      leftFootBone.getWorldPosition(_fp);
+      minFootY = Math.min(minFootY, _fp.y);
+    }
+    if (rightFootBone) {
+      rightFootBone.getWorldPosition(_fp);
+      minFootY = Math.min(minFootY, _fp.y);
+    }
+    if (Number.isFinite(minFootY)) {
+      footSoleOffsetY = Math.max(0.03, Math.min(0.18, minFootY));
+    }
+  }
 
   // Build world-aligned Headgear socket on Head bone & Back gear socket on Spine2 bone
   const posedHeadBox = new THREE.Box3().setFromObject(clonedScene);
@@ -1011,7 +1042,7 @@ export async function createCharacterRigInstance(
     const rDeath = getRetargetedClip(characterId, 'death', deathRaw, targetRestMap);
 
     registerClip('walk', rWalk ?? gltf.animations?.find((c) => /walk/i.test(c.name)) ?? null);
-    registerClip('run', rRifleRun ?? rRun ?? gltf.animations?.find((c) => /run/i.test(c.name)) ?? null);
+    registerClip('run', rRifleRun ?? rWalk ?? gltf.animations?.find((c) => /run/i.test(c.name)) ?? null);
     registerClip('fire', rFire);
     registerClip('jump', rJump, true);
     registerClip('death', rDeath, true);
@@ -1022,6 +1053,8 @@ export async function createCharacterRigInstance(
   let currentMoveSpeed = 0;
   let crouchBlend = 0;
   let aimPitchRad = 0;
+  let isAimingFlag = false;
+  let footGroundOffsetSmoothed = 0;
   let activeEmoteId: EmoteId | null = null;
   let emoteLoop = false;
   let emoteElapsed = 0;
@@ -1047,6 +1080,9 @@ export async function createCharacterRigInstance(
   const _recoilQ = new THREE.Quaternion();
   const _tmpV1 = new THREE.Vector3();
   const _tmpV2 = new THREE.Vector3();
+  const _parentWQ = new THREE.Quaternion();
+  const _desiredHeadWQ = new THREE.Quaternion();
+  const _desiredHeadLQ = new THREE.Quaternion();
 
   const applyLocalOffset = (bone: THREE.Object3D | null, rx: number, ry: number, rz: number) => {
     if (!bone) return;
@@ -1086,11 +1122,11 @@ export async function createCharacterRigInstance(
   const setMoveSpeed = (speed: number) => {
     currentMoveSpeed = speed;
     if (currentState === 'run' && actions.run) {
-      actions.run.timeScale = Math.max(0.9, Math.min(1.65, speed / 7.8));
+      actions.run.timeScale = Math.max(0.85, Math.min(1.45, speed / 9.8));
     } else if (currentState === 'walk' && actions.walk) {
-      actions.walk.timeScale = Math.max(0.85, Math.min(1.5, speed / 5.0));
+      actions.walk.timeScale = Math.max(0.85, Math.min(1.42, speed / 5.4));
     } else if (currentState === 'crouch' && actions.walk) {
-      actions.walk.timeScale = Math.max(0.7, Math.min(1.25, speed / 4.5));
+      actions.walk.timeScale = Math.max(0.7, Math.min(1.25, speed / 4.8));
     }
   };
 
@@ -1119,22 +1155,25 @@ export async function createCharacterRigInstance(
       if (next === 'death') {
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
-        nextAction.timeScale = 1.0;
+        nextAction.timeScale = 1.35;
       } else if (next === 'jump') {
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
-        nextAction.timeScale = 1.9;
+        // Skip Mixamo jump.fbx 0.54s crouch anticipation so airborne jump feels instant & snappy
+        const dur = nextAction.getClip()?.duration ?? 0;
+        if (dur > 1.2) nextAction.time = 0.62;
+        nextAction.timeScale = 1.85;
       } else if (next === 'run') {
-        nextAction.timeScale = Math.max(0.9, Math.min(1.65, (currentMoveSpeed || 12.2) / 7.8));
+        nextAction.timeScale = Math.max(0.85, Math.min(1.45, (currentMoveSpeed || 12.6) / 9.8));
       } else if (next === 'walk' || next === 'crouch') {
-        nextAction.timeScale = Math.max(0.82, Math.min(1.48, (currentMoveSpeed || 6.0) / 4.8));
+        nextAction.timeScale = Math.max(0.82, Math.min(1.4, (currentMoveSpeed || 6.4) / 5.2));
       } else {
         nextAction.timeScale = 1.0;
       }
       nextAction.play();
       if (prevAction) {
         const fadeDur =
-          next === 'death' ? 0.14 : currentState === 'jump' || next === 'jump' ? 0.045 : 0.1;
+          next === 'death' ? 0.1 : currentState === 'jump' || next === 'jump' ? 0.04 : 0.1;
         prevAction.crossFadeTo(nextAction, fadeDur, true);
       }
     }
@@ -1255,11 +1294,45 @@ export async function createCharacterRigInstance(
     const targetCrouch = currentState === 'crouch' ? 1 : 0;
     crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, 14, delta);
     modelWrap.scale.y = 1;
-    clonedScene.position.y = baseGroundedY - crouchBlend * 0.24;
 
+    // Grounded stride anchor: keep lowest foot planted on the floor during run/walk so legs never float in mid-air
+    let desiredFootOffset = 0;
+    if ((currentState === 'run' || currentState === 'walk') && (leftFootBone || rightFootBone)) {
+      root.updateMatrixWorld(true);
+      let minLocalFootY = Infinity;
+      if (leftFootBone) {
+        leftFootBone.getWorldPosition(_tmpV1);
+        minLocalFootY = Math.min(minLocalFootY, _tmpV1.y - root.position.y);
+      }
+      if (rightFootBone) {
+        rightFootBone.getWorldPosition(_tmpV1);
+        minLocalFootY = Math.min(minLocalFootY, _tmpV1.y - root.position.y);
+      }
+      if (Number.isFinite(minLocalFootY)) {
+        // Subtract previous frame's offset & crouch shift to read raw animated foot height above floor
+        const rawMinLocalFootY = minLocalFootY - footGroundOffsetSmoothed + crouchBlend * 0.24;
+        const liftAboveGround = rawMinLocalFootY - footSoleOffsetY;
+        desiredFootOffset = THREE.MathUtils.clamp(-liftAboveGround, -0.18, 0.04);
+      }
+    } else if (currentState === 'death') {
+      desiredFootOffset = -0.02;
+    }
+    footGroundOffsetSmoothed = THREE.MathUtils.damp(
+      footGroundOffsetSmoothed,
+      desiredFootOffset,
+      currentState === 'run' ? 20 : 14,
+      delta,
+    );
+    clonedScene.position.y = baseGroundedY - crouchBlend * 0.24 + footGroundOffsetSmoothed;
+
+    const isCombatAimState = isAimingFlag || currentState === 'aim' || currentState === 'fire' || fireKick > 0.02;
     const targetTilt =
-      currentState === 'death' && !actions.death ? Math.PI * 0.48 : crouchBlend * 0.2;
-    modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 10, delta);
+      currentState === 'death' && !actions.death
+        ? Math.PI * 0.48
+        : currentState === 'run' && !isCombatAimState
+          ? -0.16
+          : crouchBlend * 0.2;
+    modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 12, delta);
 
     // 1. Heal procedural bandage-wrapping animation + spinning cloth bands
     if (currentState === 'heal') {
@@ -1320,26 +1393,62 @@ export async function createCharacterRigInstance(
           rotateBoneSegmentToward(leftForeArmBone, leftHandBone, -0.86, 0.22, 0.46, blend);
         }
       }
-    } else if (currentState === 'aim' || currentState === 'fire' || fireKick > 0.02) {
-      // Combat Aim & Fire posture: bring right forearm forward along pitch so gun sights point straight downrange
-      const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.55, 0.55);
-      applyLocalOffset(spine2Bone, pitchClamp * 0.36, -0.14, 0);
+    } else if (isCombatAimState) {
+      // Combat Aim & Fire posture: keep torso nearly upright & bring both arms cleanly forward to grip/support rifle
+      const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.48, 0.48);
+      applyLocalOffset(spine2Bone, pitchClamp * 0.2, 0, 0);
       rotateBoneSegmentToward(
         rightArmBone,
         rightForeArmBone,
         -0.34,
-        -0.32 + Math.sin(pitchClamp) * 0.5,
-        0.88,
-        0.65,
+        -0.28 + Math.sin(pitchClamp) * 0.45,
+        0.9,
+        0.72,
       );
       rotateBoneSegmentToward(
         rightForeArmBone,
         handBone,
         -0.06,
-        0.16 + Math.sin(pitchClamp) * 0.85,
+        0.12 + Math.sin(pitchClamp) * 0.72,
         0.98,
-        0.8,
+        0.86,
       );
+      rotateBoneSegmentToward(
+        leftArmBone,
+        leftForeArmBone,
+        0.38,
+        -0.36 + Math.sin(pitchClamp) * 0.35,
+        0.86,
+        0.62,
+      );
+      rotateBoneSegmentToward(
+        leftForeArmBone,
+        leftHandBone,
+        -0.54,
+        0.12 + Math.sin(pitchClamp) * 0.65,
+        0.83,
+        0.74,
+      );
+    } else if (currentState === 'run' && wantsWeaponVisible && handBone) {
+      // Hold rifle firmly across chest/forward while running instead of swinging arms empty-handed
+      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.32, -0.52, 0.79, 0.78);
+      rotateBoneSegmentToward(rightForeArmBone, handBone, 0.16, 0.12, 0.98, 0.85);
+      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.32, -0.46, 0.82, 0.72);
+      rotateBoneSegmentToward(leftForeArmBone, leftHandBone, -0.56, 0.08, 0.82, 0.8);
+    }
+
+    // 2.5. Stabilize head straight forward & level across idle/run/aim/fire (never flips with camera pitch!)
+    if (headBone && currentState !== 'death' && currentState !== 'emote') {
+      root.updateMatrixWorld(true);
+      root.getWorldQuaternion(_rootQuat);
+      _desiredHeadWQ.copy(_rootQuat).multiply(headRestRelQ);
+      if (headBone.parent) {
+        headBone.parent.getWorldQuaternion(_parentWQ);
+        _desiredHeadLQ.copy(_parentWQ).invert().multiply(_desiredHeadWQ);
+        const headLockBlend = currentState === 'idle' ? 0.92 : 0.85;
+        headBone.quaternion.slerp(_desiredHeadLQ, headLockBlend);
+        headBone.updateMatrixWorld(true);
+      }
     }
 
     // 3. Orient rifle barrel cleanly (+X = forward aim or grip->forend, +Y = upright sights) & apply -X recoil
@@ -1351,28 +1460,29 @@ export async function createCharacterRigInstance(
       if (weaponPivot.visible) {
         root.updateMatrixWorld(true);
         root.getWorldQuaternion(_rootQuat);
-        const isCombatAim = currentState === 'aim' || currentState === 'fire' || fireKick > 0.02;
-        if (isCombatAim) {
-          const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.62, 0.62);
+        if (isCombatAimState) {
+          const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.58, 0.58);
           _aimDirW
             .set(0, Math.sin(pitchClamp), Math.cos(pitchClamp))
             .normalize()
             .applyQuaternion(_rootQuat);
+        } else if (currentState === 'run') {
+          // Steady forward-low-ready rifle alignment while running
+          _aimDirW.set(0.22, -0.02, 0.975).normalize().applyQuaternion(_rootQuat);
         } else if (leftHandBone) {
           handBone.getWorldPosition(_tmpV1);
           leftHandBone.getWorldPosition(_tmpV2);
-          // Blend hand-to-forend line with character forward so rifle sweeps diagonally forward-left across chest (never straight vertical)
           _aimDirW.subVectors(_tmpV2, _tmpV1);
-          _aimDirW.y = Math.min(_aimDirW.y, 0.18 * Math.max(0.25, _aimDirW.length()));
-          _tmpV1.set(0.32, 0.08, 0.94).applyQuaternion(_rootQuat).multiplyScalar(0.35);
+          _aimDirW.y = Math.min(_aimDirW.y, 0.14 * Math.max(0.25, _aimDirW.length()));
+          _tmpV1.set(0.28, 0.04, 0.96).applyQuaternion(_rootQuat).multiplyScalar(0.45);
           _aimDirW.add(_tmpV1);
           if (_aimDirW.lengthSq() < 1e-5) {
-            _aimDirW.set(0.55, 0.05, 0.83).applyQuaternion(_rootQuat);
+            _aimDirW.set(0.35, 0.02, 0.93).applyQuaternion(_rootQuat);
           } else {
             _aimDirW.normalize();
           }
         } else {
-          _aimDirW.set(0.45, 0.06, 0.89).applyQuaternion(_rootQuat);
+          _aimDirW.set(0.28, 0.02, 0.96).applyQuaternion(_rootQuat);
         }
 
         // Right-handed orthonormal basis where +X = barrel forward, +Y = upright top sights, +Z = right side
@@ -1425,6 +1535,9 @@ export async function createCharacterRigInstance(
     },
     setAimPitch: (pitchRad: number) => {
       aimPitchRad = pitchRad;
+    },
+    setAiming: (aiming: boolean) => {
+      isAimingFlag = aiming;
     },
     playEmote,
     stopEmote,

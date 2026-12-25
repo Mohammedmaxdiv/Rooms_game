@@ -763,7 +763,24 @@ public class LanHostPlugin extends Plugin {
             } else if ("switch_team".equals(type)) {
                 String targetTeam = msg.optString("team", "");
                 if ("alpha".equals(targetTeam) || "bravo".equals(targetTeam) || "spectator".equals(targetTeam)) {
-                    member.team = targetTeam;
+                    if (!targetTeam.equals(member.team)) {
+                        if ("spectator".equals(targetTeam)) {
+                            member.team = "spectator";
+                            member.slotIndex = 0;
+                            member.isReady = false;
+                        } else {
+                            java.util.Set<Integer> used = new java.util.HashSet<>();
+                            for (Participant other : room.participants.values()) {
+                                if (!other.playerId.equals(member.playerId) && targetTeam.equals(other.team)) {
+                                    used.add(other.slotIndex);
+                                }
+                            }
+                            int nextSlot = 0;
+                            while (used.contains(nextSlot)) nextSlot++;
+                            member.team = targetTeam;
+                            member.slotIndex = nextSlot;
+                        }
+                    }
                     broadcastRoomState(room);
                 }
             } else if ("leave_room".equals(type)) {

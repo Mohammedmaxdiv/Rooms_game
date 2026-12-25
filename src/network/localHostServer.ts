@@ -38,6 +38,18 @@ type BroadcastPacket =
       yaw: number;
       hp: number;
       alive: boolean;
+      vx?: number;
+      vy?: number;
+      vz?: number;
+      visualYaw?: number;
+      pitch?: number;
+      grounded?: boolean;
+      crouching?: boolean;
+      weaponIndex?: number;
+      isFiring?: boolean;
+      healActive?: boolean;
+      emoteId?: string | null;
+      ts?: number;
     }
   | {
       kind: 'match_event';
@@ -266,6 +278,18 @@ export class EmbeddedRoomSession {
       yaw: number;
       hp: number;
       alive: boolean;
+      vx?: number;
+      vy?: number;
+      vz?: number;
+      visualYaw?: number;
+      pitch?: number;
+      grounded?: boolean;
+      crouching?: boolean;
+      weaponIndex?: number;
+      isFiring?: boolean;
+      healActive?: boolean;
+      emoteId?: string | null;
+      ts?: number;
     }) => void;
     onMatchEvent?: (event: Record<string, unknown>) => void;
   }): Promise<void> {
@@ -297,12 +321,16 @@ export class EmbeddedRoomSession {
           ? 'alpha'
           : 'bravo';
 
+    const slotForTeam =
+      team === 'spectator'
+        ? 0
+        : room.participants.filter((p) => p.team === team).length;
     const participant: RoomParticipant = {
       playerId: params.playerId,
       playerName: params.playerName,
       characterId: params.characterId,
       team: existingIdx >= 0 ? room.participants[existingIdx].team : team,
-      slotIndex: existingIdx >= 0 ? room.participants[existingIdx].slotIndex : room.participants.length,
+      slotIndex: existingIdx >= 0 ? room.participants[existingIdx].slotIndex : slotForTeam,
       isHost,
       isReady: isHost ? true : existingIdx >= 0 ? room.participants[existingIdx].isReady : false,
       joinedAt: existingIdx >= 0 ? room.participants[existingIdx].joinedAt : Date.now(),
@@ -337,6 +365,18 @@ export class EmbeddedRoomSession {
           yaw: pkt.yaw,
           hp: pkt.hp,
           alive: pkt.alive,
+          vx: pkt.vx,
+          vy: pkt.vy,
+          vz: pkt.vz,
+          visualYaw: pkt.visualYaw,
+          pitch: pkt.pitch,
+          grounded: pkt.grounded,
+          crouching: pkt.crouching,
+          weaponIndex: pkt.weaponIndex,
+          isFiring: pkt.isFiring,
+          healActive: pkt.healActive,
+          emoteId: pkt.emoteId,
+          ts: pkt.ts,
         });
       } else if (pkt.kind === 'match_event' && pkt.senderId !== this.playerId) {
         params.onMatchEvent?.(pkt.event);
@@ -379,16 +419,34 @@ export class EmbeddedRoomSession {
     const channel = getChannel();
 
     if (type === 'player_transform') {
+      const x = Number(payload.x);
+      const y = Number(payload.y);
+      const z = Number(payload.z);
+      const yaw = Number(payload.yaw);
+      const hp = Number(payload.hp);
+      if (![x, y, z, yaw, hp].every(Number.isFinite)) return;
       channel?.postMessage({
         kind: 'player_transform',
         roomId: this.roomId,
         playerId: this.playerId,
-        x: Number(payload.x) || 0,
-        y: Number(payload.y) || 0,
-        z: Number(payload.z) || 0,
-        yaw: Number(payload.yaw) || 0,
-        hp: Number(payload.hp) || 0,
+        x,
+        y,
+        z,
+        yaw,
+        hp,
         alive: Boolean(payload.alive),
+        vx: Number.isFinite(Number(payload.vx)) ? Number(payload.vx) : undefined,
+        vy: Number.isFinite(Number(payload.vy)) ? Number(payload.vy) : undefined,
+        vz: Number.isFinite(Number(payload.vz)) ? Number(payload.vz) : undefined,
+        visualYaw: Number.isFinite(Number(payload.visualYaw)) ? Number(payload.visualYaw) : undefined,
+        pitch: Number.isFinite(Number(payload.pitch)) ? Number(payload.pitch) : undefined,
+        grounded: typeof payload.grounded === 'boolean' ? payload.grounded : undefined,
+        crouching: typeof payload.crouching === 'boolean' ? payload.crouching : undefined,
+        weaponIndex: Number.isFinite(Number(payload.weaponIndex)) ? Number(payload.weaponIndex) : undefined,
+        isFiring: typeof payload.isFiring === 'boolean' ? payload.isFiring : undefined,
+        healActive: typeof payload.healActive === 'boolean' ? payload.healActive : undefined,
+        emoteId: typeof payload.emoteId === 'string' || payload.emoteId === null ? payload.emoteId : undefined,
+        ts: Number.isFinite(Number(payload.ts)) ? Number(payload.ts) : undefined,
       } satisfies BroadcastPacket);
       return;
     }
@@ -414,7 +472,23 @@ export class EmbeddedRoomSession {
       const targetTeam = payload.team as RoomParticipant['team'];
       const p = room.participants.find((x) => x.playerId === this.playerId);
       if (p && (targetTeam === 'alpha' || targetTeam === 'bravo' || targetTeam === 'spectator')) {
-        p.team = targetTeam;
+        if (p.team !== targetTeam) {
+          if (targetTeam === 'spectator') {
+            p.team = 'spectator';
+            p.slotIndex = 0;
+            p.isReady = false;
+          } else {
+            const used = new Set(
+              room.participants
+                .filter((x) => x.team === targetTeam && x.playerId !== p.playerId)
+                .map((x) => x.slotIndex),
+            );
+            let nextSlot = 0;
+            while (used.has(nextSlot)) nextSlot += 1;
+            p.team = targetTeam;
+            p.slotIndex = nextSlot;
+          }
+        }
       }
     } else if (type === 'kick_player' && payload.hostToken === room.hostToken) {
       const targetId = String(payload.targetPlayerId || '');

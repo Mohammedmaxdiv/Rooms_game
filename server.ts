@@ -739,16 +739,46 @@ async function startServer(): Promise<void> {
         const hp = Number(msg.hp);
         const alive = Boolean(msg.alive);
         if (![x, y, z, yaw, hp].every(Number.isFinite)) return;
-        const relayPayload = {
+        const clampOpt = (val: unknown, min: number, max: number): number | undefined => {
+          if (val === undefined || val === null) return undefined;
+          const n = Number(val);
+          if (!Number.isFinite(n)) return undefined;
+          return Math.max(min, Math.min(max, n));
+        };
+        const relayPayload: Record<string, unknown> = {
           type: 'player_transform',
           playerId: member.playerId,
-          x,
-          y,
-          z,
+          x: Math.max(-200, Math.min(200, x)),
+          y: Math.max(-40, Math.min(80, y)),
+          z: Math.max(-200, Math.min(200, z)),
           yaw,
           hp: Math.max(0, Math.min(200, hp)),
           alive,
         };
+        const vx = clampOpt(msg.vx, -40, 40);
+        const vy = clampOpt(msg.vy, -60, 40);
+        const vz = clampOpt(msg.vz, -40, 40);
+        const visualYaw = clampOpt(msg.visualYaw, -Math.PI * 8, Math.PI * 8);
+        const pitch = clampOpt(msg.pitch, -1.5, 1.5);
+        const weaponIndex = clampOpt(msg.weaponIndex, 0, 32);
+        const ts = clampOpt(msg.ts, 0, Number.MAX_SAFE_INTEGER);
+        if (vx !== undefined) relayPayload.vx = vx;
+        if (vy !== undefined) relayPayload.vy = vy;
+        if (vz !== undefined) relayPayload.vz = vz;
+        if (visualYaw !== undefined) relayPayload.visualYaw = visualYaw;
+        if (pitch !== undefined) relayPayload.pitch = pitch;
+        if (typeof msg.grounded === 'boolean') relayPayload.grounded = msg.grounded;
+        if (typeof msg.crouching === 'boolean') relayPayload.crouching = msg.crouching;
+        if (weaponIndex !== undefined) relayPayload.weaponIndex = Math.round(weaponIndex);
+        if (typeof msg.isFiring === 'boolean') relayPayload.isFiring = msg.isFiring;
+        if (typeof msg.healActive === 'boolean') relayPayload.healActive = msg.healActive;
+        if (typeof msg.emoteId === 'string' && msg.emoteId.length <= 32) {
+          relayPayload.emoteId = msg.emoteId;
+        } else if (msg.emoteId === null) {
+          relayPayload.emoteId = null;
+        }
+        if (ts !== undefined) relayPayload.ts = ts;
+
         for (const p of room.participants.values()) {
           if (p.playerId !== member.playerId) {
             sendJson(p.socket, relayPayload);
@@ -769,7 +799,10 @@ async function startServer(): Promise<void> {
           kind !== 'gloo_place' &&
           kind !== 'gloo_break' &&
           kind !== 'loot_open' &&
-          kind !== 'round_end'
+          kind !== 'round_end' &&
+          kind !== 'emote' &&
+          kind !== 'death' &&
+          kind !== 'weapon_switch'
         ) {
           return;
         }

@@ -340,6 +340,18 @@ export interface RemoteTransformPacket {
   yaw: number;
   hp: number;
   alive: boolean;
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  visualYaw?: number;
+  pitch?: number;
+  grounded?: boolean;
+  crouching?: boolean;
+  weaponIndex?: number;
+  isFiring?: boolean;
+  healActive?: boolean;
+  emoteId?: string | null;
+  ts?: number;
 }
 
 export interface RoomSocketCallbacks {
@@ -467,16 +479,34 @@ export class RoomSocketClient {
           }
           if (msg.type === 'player_transform' && params.callbacks.onRemoteTransform) {
             const playerId = typeof msg.playerId === 'string' ? msg.playerId : '';
-            if (playerId) {
-              params.callbacks.onRemoteTransform({
+            const x = Number(msg.x);
+            const y = Number(msg.y);
+            const z = Number(msg.z);
+            const yaw = Number(msg.yaw);
+            const hp = Number(msg.hp);
+            if (playerId && [x, y, z, yaw, hp].every(Number.isFinite)) {
+              const packet: RemoteTransformPacket = {
                 playerId,
-                x: Number(msg.x) || 0,
-                y: Number(msg.y) || 0,
-                z: Number(msg.z) || 0,
-                yaw: Number(msg.yaw) || 0,
-                hp: Number(msg.hp) || 0,
+                x,
+                y,
+                z,
+                yaw,
+                hp,
                 alive: Boolean(msg.alive),
-              });
+              };
+              if (Number.isFinite(Number(msg.vx))) packet.vx = Number(msg.vx);
+              if (Number.isFinite(Number(msg.vy))) packet.vy = Number(msg.vy);
+              if (Number.isFinite(Number(msg.vz))) packet.vz = Number(msg.vz);
+              if (Number.isFinite(Number(msg.visualYaw))) packet.visualYaw = Number(msg.visualYaw);
+              if (Number.isFinite(Number(msg.pitch))) packet.pitch = Number(msg.pitch);
+              if (typeof msg.grounded === 'boolean') packet.grounded = msg.grounded;
+              if (typeof msg.crouching === 'boolean') packet.crouching = msg.crouching;
+              if (Number.isFinite(Number(msg.weaponIndex))) packet.weaponIndex = Number(msg.weaponIndex);
+              if (typeof msg.isFiring === 'boolean') packet.isFiring = msg.isFiring;
+              if (typeof msg.healActive === 'boolean') packet.healActive = msg.healActive;
+              if (typeof msg.emoteId === 'string' || msg.emoteId === null) packet.emoteId = msg.emoteId;
+              if (Number.isFinite(Number(msg.ts))) packet.ts = Number(msg.ts);
+              params.callbacks.onRemoteTransform(packet);
             }
             return;
           }
