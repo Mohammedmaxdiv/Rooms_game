@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createCharacterRigInstance, RigInstance } from '../characters/rigController';
-import { CharacterCustomization, CharacterDef, GraphicsTier } from '../types/lobby';
+import { CharacterCustomization, CharacterDef, EmoteId, GraphicsTier } from '../types/lobby';
+import { getGpuProfile, tryBuildSafeRoomEnv } from './webglUtils';
 
 export type ModelLoadStatus = 'loading' | 'loaded' | 'error';
 export type CameraPreset = 'lobby' | 'front' | 'back' | 'side' | 'closeup';
@@ -11,21 +11,6 @@ export interface LoadStateCallback {
 }
 
 const _dummyObj = new THREE.Object3D();
-
-function detectSoftwareWebGL(): boolean {
-  try {
-    const probeCanvas = document.createElement('canvas');
-    const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param) ?? '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
 
 function createLuxurySkyTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -173,7 +158,8 @@ export class LobbySceneController {
   constructor(container: HTMLElement, tier: GraphicsTier, onLoadState?: LoadStateCallback) {
     this.container = container;
     this.onLoadState = onLoadState;
-    this.isSoftwareGl = detectSoftwareWebGL();
+    const gpu = getGpuProfile();
+    this.isSoftwareGl = gpu.isSoftwareGl;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl && tier !== 'low',
@@ -201,12 +187,10 @@ export class LobbySceneController {
     const height = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 140);
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
-    this.scene.environment = this.envRenderTarget.texture;
-    roomEnv.dispose();
-    pmrem.dispose();
+    this.envRenderTarget = tryBuildSafeRoomEnv(this.renderer);
+    if (this.envRenderTarget) {
+      this.scene.environment = this.envRenderTarget.texture;
+    }
 
     this.setupLighting();
     this.buildObsidianArena();
@@ -227,18 +211,20 @@ export class LobbySceneController {
   }
 
   private applyPixelRatio(tier: GraphicsTier): void {
-    if (this.isSoftwareGl) {
+    const gpu = getGpuProfile();
+    if (gpu.isSoftwareGl) {
       this.renderer.setPixelRatio(1);
       return;
     }
-    const maxDpr = tier === 'high' ? 2 : tier === 'medium' ? 1.5 : 1;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    const tierCap = tier === 'high' ? 2 : tier === 'medium' ? 1.45 : 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tierCap, gpu.recommendedMaxDpr));
   }
 
   private setupLighting(): void {
-    // Luxury warm-white key + brushed gold rim + controlled ivory fill
-    const hemi = new THREE.HemisphereLight('#f0f0f5', '#0b0a08', 0.85);
-    this.scene.add(hemi);
+    // Guaranteed diffuse AmbientLight + Hemisphere fill so PBR textures/colors stay vivid even without IBL envMap
+    const ambient = new THREE.AmbientLight('#ffffff', this.envRenderTarget ? 0.35 : 0.72);
+    const hemi = new THREE.HemisphereLight('#f5f7ff', '#1b1915', 0.95);
+    this.scene.add(ambient, hemi);
 
     const keyLight = new THREE.DirectionalLight('#fff5e4', 2.05);
     keyLight.position.set(2.8, 6.2, 4.4);
@@ -432,6 +418,14 @@ export class LobbySceneController {
     this.autoRotate = enabled;
   }
 
+  public playEmote(emoteId: EmoteId, loop = false): void {
+    this.activeRig?.playEmote(emoteId, loop);
+  }
+
+  public stopEmote(): void {
+    this.activeRig?.stopEmote();
+  }
+
   public setCameraPreset(preset: CameraPreset): void {
     this.cameraPreset = preset;
     if (preset === 'front') this.targetYaw = 0;
@@ -478,16 +472,16 @@ export class LobbySceneController {
   private updateCameraFraming(width: number, height: number): void {
     const aspect = width / height;
     const baseZ = aspect < 0.85 ? 5.1 : aspect < 1.2 ? 4.3 : 3.9;
-    const z = (this.cameraPreset === 'closeup' ? 2.55 : baseZ) * this.zoomFactor;
+    const z = (this.cameraPreset === 'closeup' ? 1.62 : baseZ) * this.zoomFactor;
     const lookY =
       this.cameraPreset === 'closeup'
-        ? 1.42
+        ? 1.54
         : aspect < 0.85
           ? 0.45
           : 0.96;
-    const camY = this.cameraPreset === 'closeup' ? 1.48 : aspect < 0.85 ? 1.22 : 1.28;
+    const camY = this.cameraPreset === 'closeup' ? 1.57 : aspect < 0.85 ? 1.22 : 1.28;
     // Shift camera target right when the right-side Customize drawer is open so the hero sits centered in the open left viewport
-    const offsetX = this.customizeOffset && aspect >= 1.1 ? (this.cameraPreset === 'closeup' ? 0.35 : 0.72) : 0;
+    const offsetX = this.customizeOffset && aspect >= 1.1 ? (this.cameraPreset === 'closeup' ? 0.25 : 0.72) : 0;
     this.camera.fov = aspect < 0.85 ? 46 : 40;
     this.targetCamPos.set(offsetX, camY, z);
     this.targetLookAt.set(offsetX, lookY, 0);
@@ -528,7 +522,7 @@ export class LobbySceneController {
         this.targetYaw += delta * 0.32;
       }
 
-      this.currentYaw = THREE.MathUtils.damp(this.currentYaw, this.targetYaw, 9, delta);
+      this.currentYaw = THREE.MathUtils.damp(this.currentYaw, this.targetYaw, 15, delta);
       this.characterHolder.rotation.y = this.currentYaw;
 
       if (this.swapSpring < 0.999) {
@@ -536,13 +530,13 @@ export class LobbySceneController {
         this.characterHolder.scale.setScalar(this.swapSpring);
       }
 
-      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, this.targetCamPos.x, 7, delta);
-      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, this.targetCamPos.y, 7, delta);
-      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, this.targetCamPos.z, 7, delta);
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, this.targetCamPos.x, 14, delta);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, this.targetCamPos.y, 14, delta);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, this.targetCamPos.z, 14, delta);
 
-      this.currentLookAt.x = THREE.MathUtils.damp(this.currentLookAt.x, this.targetLookAt.x, 7, delta);
-      this.currentLookAt.y = THREE.MathUtils.damp(this.currentLookAt.y, this.targetLookAt.y, 7, delta);
-      this.currentLookAt.z = THREE.MathUtils.damp(this.currentLookAt.z, this.targetLookAt.z, 7, delta);
+      this.currentLookAt.x = THREE.MathUtils.damp(this.currentLookAt.x, this.targetLookAt.x, 14, delta);
+      this.currentLookAt.y = THREE.MathUtils.damp(this.currentLookAt.y, this.targetLookAt.y, 14, delta);
+      this.currentLookAt.z = THREE.MathUtils.damp(this.currentLookAt.z, this.targetLookAt.z, 14, delta);
       this.camera.lookAt(this.currentLookAt);
 
       if (this.activeRig) {

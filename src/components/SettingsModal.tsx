@@ -23,7 +23,14 @@ import {
   HudLayoutPreset,
   HudLayoutState,
 } from '../storage/hudLayoutStore';
-import { AppSettings, GraphicsTier, Language, NetworkInfoResponse, VoiceMode } from '../types/lobby';
+import {
+  AimPrecisionMode,
+  AppSettings,
+  GraphicsTier,
+  Language,
+  NetworkInfoResponse,
+  VoiceMode,
+} from '../types/lobby';
 import { WeaponGlyph } from '../ui/WeaponGlyph';
 
 interface SettingsModalProps {
@@ -151,6 +158,14 @@ function MiniHudPreviewCard({
         <div className="w-2.5 h-2.5 rounded-full bg-[#d4af37]" />
       </div>
       <div
+        style={{ left: `${c.sprint.xPct}%`, top: `${c.sprint.yPct}%` }}
+        className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-[#f2cf66]/35 border border-[#f2cf66] pointer-events-none"
+      />
+      <div
+        style={{ left: `${c.emote.xPct}%`, top: `${c.emote.yPct}%` }}
+        className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-black/60 border border-[#f2cf66]/80 pointer-events-none"
+      />
+      <div
         style={{ left: `${c.fire.xPct}%`, top: `${c.fire.yPct}%` }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#d4af37]/90 border border-white pointer-events-none"
       />
@@ -169,6 +184,10 @@ function MiniHudPreviewCard({
       <div
         style={{ left: `${c.crouch.xPct}%`, top: `${c.crouch.yPct}%` }}
         className="absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-black/60 border border-white/70 pointer-events-none"
+      />
+      <div
+        style={{ left: `${c.heal.xPct}%`, top: `${c.heal.yPct}%` }}
+        className="absolute -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-black/60 border border-[#34d399]/80 pointer-events-none"
       />
       <div
         style={{ left: `${c.gloo.xPct}%`, top: `${c.gloo.yPct}%` }}
@@ -549,45 +568,116 @@ export function SettingsModal({
           )}
 
           {category === 'in_match' && subTab === 'controls' && (
-            <div className="max-w-xl space-y-2.5">
-              <div className="bg-[#121216] border border-white/15 p-3 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-extrabold text-white">
-                    {isAr ? 'محرر أماكن الأزرار (HUD)' : 'Custom HUD Editor'}
+            <div className="max-w-2xl space-y-2">
+              {/* Aim Precision Modes (Free-Fire style: Default / Precise on Scope / Full Control) */}
+              <div className="bg-[#121216] border border-white/15 p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Crosshair className="w-3.5 h-3.5 text-[#f2cf66]" />
+                    <span className="text-xs font-extrabold text-white">
+                      {isAr ? 'دقة التصويب' : 'Aim Precision Mode'}
+                    </span>
                   </div>
-                  <div className="text-[10px] text-[#9e9ea6]">
-                    {isAr
-                      ? 'اسحب كل زر لتغيير مكانه وحجمه وشفافيته'
-                      : 'Drag buttons freely to adjust position, size, and opacity'}
-                  </div>
+                  <span className="text-[9px] font-bold text-[#9e9ea6]">
+                    {isAr ? 'مساعد تثبيت التصويب على الصدر' : 'Chest Aim-Assist Behavior'}
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={onOpenHudEditor}
-                  className="h-9 px-4 bg-[#f2cf66] text-[#050506] text-xs font-black flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <PencilLine className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'تخصيص' : 'CUSTOM'}</span>
-                </button>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'default' as AimPrecisionMode,
+                        titleAr: 'افتراضي',
+                        titleEn: 'Default',
+                        descAr: 'مساعدة في العادي وبالمنظار',
+                        descEn: 'Assist in hipfire & scope',
+                      },
+                      {
+                        id: 'precise_on_scope' as AimPrecisionMode,
+                        titleAr: 'دقيق بالمنظار',
+                        titleEn: 'Precise on Scope',
+                        descAr: 'مساعدة بالعادي، يدوي بالمنظار',
+                        descEn: 'Manual when scoped in',
+                      },
+                      {
+                        id: 'full_control' as AimPrecisionMode,
+                        titleAr: 'تحكم كامل',
+                        titleEn: 'Full Control',
+                        descAr: 'تصويب يدوي 100% دائماً',
+                        descEn: '100% manual always',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const active = settings.aimPrecision === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        data-testid={`aim-precision-${opt.id}`}
+                        onClick={() => onUpdateSettings({ aimPrecision: opt.id })}
+                        className={`p-2 rounded border text-start transition cursor-pointer ${
+                          active
+                            ? 'bg-[#2a220c] border-[#f2cf66] text-white'
+                            : 'bg-[#0b0c10] border-white/15 text-[#cbd5e1] hover:border-white/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-black text-[#f2cf66]">
+                            {isAr ? opt.titleAr : opt.titleEn}
+                          </span>
+                          {active && (
+                            <span className="w-2 h-2 rounded-full bg-[#f2cf66] shrink-0" />
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[9px] text-[#9e9ea6] leading-tight">
+                          {isAr ? opt.descAr : opt.descEn}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="bg-[#121216] border border-white/15 p-3 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-extrabold text-white">
-                    {isAr ? 'إعادة ضبط جميع تخطيطات HUD' : 'Reset All HUD Layouts'}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-[#121216] border border-white/15 p-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-white truncate">
+                      {isAr ? 'محرر أماكن الأزرار (HUD)' : 'Custom HUD Editor'}
+                    </div>
+                    <div className="text-[9px] text-[#9e9ea6] truncate">
+                      {isAr
+                        ? 'اسحب كل زر لتغيير مكانه وحجمه'
+                        : 'Drag buttons to adjust placement & size'}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-[#9e9ea6]">
-                    {isAr ? 'استعادة HUD 1 إلى HUD 4 الافتراضية' : 'Restore default HUD 1–4 templates'}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenHudEditor}
+                    className="h-8 px-3 bg-[#f2cf66] text-[#050506] text-[11px] font-black flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <PencilLine className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'تخصيص' : 'CUSTOM'}</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleResetAllHuds}
-                  className="h-8 px-3 bg-[#1c1c22] border border-white/20 text-xs font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-[#f2cf66]" />
-                  <span>{isAr ? 'إعادة' : 'Reset'}</span>
-                </button>
+
+                <div className="bg-[#121216] border border-white/15 p-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-white truncate">
+                      {isAr ? 'إعادة ضبط تخطيطات HUD' : 'Reset HUD Layouts'}
+                    </div>
+                    <div className="text-[9px] text-[#9e9ea6] truncate">
+                      {isAr ? 'استعادة HUD 1 إلى HUD 4' : 'Restore default HUD 1–4'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResetAllHuds}
+                    className="h-8 px-3 bg-[#1c1c22] border border-white/20 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#f2cf66]" />
+                    <span>{isAr ? 'إعادة' : 'Reset'}</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}

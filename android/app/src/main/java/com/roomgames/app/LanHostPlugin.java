@@ -33,10 +33,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -50,6 +52,8 @@ public class LanHostPlugin extends Plugin {
     private final Map<String, PeerBeacon> discoveredPeers = new ConcurrentHashMap<>();
     private final ExecutorService clientPool = Executors.newCachedThreadPool();
     private final ScheduledExecutorService beaconScheduler = Executors.newSingleThreadScheduledExecutor();
+    private final AtomicBoolean discoveryInFlight = new AtomicBoolean(false);
+    private volatile List<JSONObject> lastDiscoveredSnapshot = Collections.emptyList();
 
     private ServerSocket httpServer;
     private DatagramSocket udpSocket;
@@ -145,7 +149,7 @@ public class LanHostPlugin extends Plugin {
 
     @Override
     public void load() {
-        startUdpDiscovery();
+        clientPool.execute(this::startUdpDiscovery);
     }
 
     @Override
@@ -367,77 +371,116 @@ public class LanHostPlugin extends Plugin {
 
     @PluginMethod
     public void discoverRooms(PluginCall call) {
-        ensureServersStarted();
-        clientPool.execute(() -> {
-            List<JSONObject> merged = new ArrayList<>();
-            java.util.Set<String> seen = new java.util.HashSet<>();
-
-            for (RoomData r : localRooms.values()) {
-                try {
-                    JSONObject s = serializeRoomSummary(r);
-                    merged.add(s);
-                    seen.add(r.id);
-                } catch (Exception ignored) {
-                }
-            }
-
-            long now = System.currentTimeMillis();
-            for (PeerBeacon b : discoveredPeers.values()) {
-                if (b.expiresAt >= now && b.room != null) {
-                    String id = b.room.optString("id", "");
-                    if (!id.isEmpty() && !seen.contains(id)) {
-                        merged.add(b.room);
-                        seen.add(id);
-                    }
-                }
-            }
-
-            // Quick parallel subnet /24 probe on ports 8787 & 3000 so Wi-Fi Hotspot / routers blocking UDP still work!
-            List<String> prefixes = new ArrayList<>();
-            for (String ip : getLanIps()) {
-                int lastDot = ip.lastIndexOf('.');
-                if (lastDot > 0) prefixes.add(ip.substring(0, lastDot + 1));
-            }
-            if (!prefixes.isEmpty()) {
-                ExecutorService probePool = Executors.newFixedThreadPool(24);
-                List<String> myIps = getLanIps();
-                for (String prefix : prefixes) {
-                    // Prioritize gateway (.1) & common DHCP host IPs first, plus full /24 fast probe
-                    for (int host = 1; host <= 254; host++) {
-                        final String candidate = prefix + host;
-                        if (myIps.contains(candidate)) continue;
-                        probePool.execute(() -> {
-                            probeHostPort(candidate, HOST_PORT, merged, seen);
-                            probeHostPort(candidate, 3000, merged, seen);
-                        });
-                    }
-                }
-                probePool.shutdown();
-                try {
-                    probePool.awaitTermination(1100, TimeUnit.MILLISECONDS);
-                } catch (InterruptedException ignored) {
-                }
-                probePool.shutdownNow();
-            }
-
+        if (!discoveryInFlight.compareAndSet(false, true)) {
             try {
+                JSObject cachedOut = new JSObject();
+                JSArray cachedArr = new JSArray();
+                for (JSONObject item : lastDiscoveredSnapshot) {
+                    cachedArr.put(JSObject.fromJSONObject(item));
+                }
+                cachedOut.put("rooms", cachedArr);
+                call.resolve(cachedOut);
+            } catch (Throwable ignored) {
+                JSObject fallback = new JSObject();
+                fallback.put("rooms", new JSArray());
+                call.resolve(fallback);
+            }
+            return;
+        }
+
+        clientPool.execute(() -> {
+            ExecutorService probePool = null;
+            try {
+                ensureServersStarted();
+                List<JSONObject> merged = new CopyOnWriteArrayList<>();
+                java.util.Set<String> seen = Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+                for (RoomData r : localRooms.values()) {
+                    try {
+                        JSONObject s = serializeRoomSummary(r);
+                        if (seen.add(r.id)) {
+                            merged.add(s);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+
+                long now = System.currentTimeMillis();
+                for (PeerBeacon b : discoveredPeers.values()) {
+                    if (b.expiresAt >= now && b.room != null) {
+                        String id = b.room.optString("id", "");
+                        if (!id.isEmpty() && seen.add(id)) {
+                            merged.add(b.room);
+                        }
+                    }
+                }
+
+                // Quick bounded subnet /24 probe on up to 2 active private LAN/Hotspot subnets
+                List<String> myIps = getLanIps();
+                List<String> prefixes = new ArrayList<>();
+                for (String ip : myIps) {
+                    int lastDot = ip.lastIndexOf('.');
+                    if (lastDot > 0) {
+                        String pref = ip.substring(0, lastDot + 1);
+                        if (!prefixes.contains(pref)) {
+                            prefixes.add(pref);
+                            if (prefixes.size() >= 2) break;
+                        }
+                    }
+                }
+
+                if (!prefixes.isEmpty()) {
+                    probePool = Executors.newFixedThreadPool(32);
+                    for (String prefix : prefixes) {
+                        for (int host = 1; host <= 254; host++) {
+                            final String candidate = prefix + host;
+                            if (myIps.contains(candidate)) continue;
+                            probePool.execute(() -> {
+                                probeHostPort(candidate, HOST_PORT, merged, seen);
+                                probeHostPort(candidate, 3000, merged, seen);
+                            });
+                        }
+                    }
+                    probePool.shutdown();
+                    try {
+                        probePool.awaitTermination(950, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                    probePool.shutdownNow();
+                }
+
+                List<JSONObject> snapshot = new ArrayList<>(merged);
+                lastDiscoveredSnapshot = snapshot;
+
                 JSObject out = new JSObject();
                 JSArray arr = new JSArray();
-                for (JSONObject item : merged) {
+                for (JSONObject item : snapshot) {
                     arr.put(JSObject.fromJSONObject(item));
                 }
                 out.put("rooms", arr);
                 call.resolve(out);
-            } catch (Exception e) {
-                call.reject("Discovery failed", e);
+            } catch (Throwable t) {
+                try {
+                    JSObject safeOut = new JSObject();
+                    safeOut.put("rooms", new JSArray());
+                    call.resolve(safeOut);
+                } catch (Throwable ignored) {
+                    call.reject("Discovery failed");
+                }
+            } finally {
+                if (probePool != null && !probePool.isShutdown()) {
+                    probePool.shutdownNow();
+                }
+                discoveryInFlight.set(false);
             }
         });
     }
 
     private void probeHostPort(String ip, int port, List<JSONObject> merged, java.util.Set<String> seen) {
         try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(ip, port), 160);
-            s.setSoTimeout(320);
+            s.connect(new InetSocketAddress(ip, port), 110);
+            s.setSoTimeout(260);
             OutputStream out = s.getOutputStream();
             String req = "GET /api/rooms HTTP/1.1\r\nHost: " + ip + ":" + port + "\r\nConnection: close\r\n\r\n";
             out.write(req.getBytes(StandardCharsets.US_ASCII));
@@ -456,14 +499,11 @@ public class LanHostPlugin extends Plugin {
                 r.put("hostIp", ip);
                 r.put("port", port);
                 r.put("isLanPeer", true);
-                synchronized (seen) {
-                    if (!seen.contains(id)) {
-                        seen.add(id);
-                        merged.add(r);
-                    }
+                if (seen.add(id)) {
+                    merged.add(r);
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
     }
 
@@ -891,23 +931,37 @@ public class LanHostPlugin extends Plugin {
     }
 
     private static List<String> getLanIps() {
-        List<String> ips = new ArrayList<>();
+        List<String> preferred = new ArrayList<>();
+        List<String> fallback = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
             while (ifaces != null && ifaces.hasMoreElements()) {
                 NetworkInterface iface = ifaces.nextElement();
-                if (!iface.isUp() || iface.isLoopback()) continue;
+                if (!iface.isUp() || iface.isLoopback() || iface.isPointToPoint()) continue;
+                String name = iface.getName() != null ? iface.getName().toLowerCase() : "";
+                // Skip mobile cellular / VPN / tunnel / dummy interfaces
+                if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun")
+                        || name.startsWith("ppp") || name.startsWith("dummy") || name.startsWith("v4-")) {
+                    continue;
+                }
+                boolean isWifiOrAp = name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("eth");
                 Enumeration<InetAddress> addrs = iface.getInetAddresses();
                 while (addrs.hasMoreElements()) {
                     InetAddress addr = addrs.nextElement();
-                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
-                        ips.add(addr.getHostAddress());
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress() && !addr.isLinkLocalAddress()) {
+                        String ip = addr.getHostAddress();
+                        if (ip == null) continue;
+                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
+                            if (isWifiOrAp) preferred.add(ip);
+                            else fallback.add(ip);
+                        }
                     }
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
-        return ips;
+        if (!preferred.isEmpty()) return preferred;
+        return fallback;
     }
 
     private static List<String> getBroadcastAddresses() {

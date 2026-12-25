@@ -4,11 +4,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Cross,
   RefreshCw,
   RotateCcw,
   Save,
   Shield,
+  Smile,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   clampPlacement,
@@ -140,6 +143,19 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
             </div>
           </div>
         );
+      case 'sprint':
+        return (
+          <div className={`w-11 h-11 rounded-full bg-[#0d1227]/85 flex flex-col items-center justify-center ${ring}`}>
+            <Zap className="w-4.5 h-4.5 text-[#fbbf24]" />
+            <span className="text-[7px] font-bold text-[#fbbf24] leading-none">{isAr ? 'ركض' : 'RUN'}</span>
+          </div>
+        );
+      case 'emote':
+        return (
+          <div className={`w-10 h-10 rounded-full bg-[#0d1227]/85 flex items-center justify-center ${ring}`}>
+            <Smile className="w-5 h-5 text-[#f2cf66]" />
+          </div>
+        );
       case 'fire':
         return (
           <div className={`w-20 h-20 rounded-full bg-[#0d1227]/60 flex items-center justify-center ${ring}`}>
@@ -178,11 +194,18 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
             <RefreshCw className="w-5 h-5 text-[#fbbf24]" />
           </div>
         );
+      case 'heal':
+        return (
+          <div className={`w-12 h-12 rounded-full bg-[#0d1227]/85 flex flex-col items-center justify-center gap-0.5 ${ring}`}>
+            <Cross className="w-4 h-4 text-[#34d399]" />
+            <span className="text-[8px] font-mono font-bold text-[#34d399] leading-none">∞</span>
+          </div>
+        );
       case 'gloo':
         return (
           <div className={`w-12 h-12 rounded-full bg-[#0d1227]/85 flex flex-col items-center justify-center gap-0.5 ${ring}`}>
             <Shield className="w-4 h-4 text-[#60a5fa]" />
-            <span className="text-[9px] font-mono font-bold text-white leading-none">5</span>
+            <span className="text-[9px] font-mono font-bold text-white leading-none">∞</span>
           </div>
         );
       case 'minimap':

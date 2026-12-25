@@ -2,8 +2,19 @@ import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { CHARACTER_MAP, SELECTABLE_WEAPON_MAP } from '../data/characters';
-import { CharacterCustomization, CharacterDef, CharacterId, WeaponSlotId } from '../types/lobby';
+import { CHARACTER_MAP, HAIRSTYLE_MAP, SELECTABLE_WEAPON_MAP } from '../data/characters';
+import { ensureMaterialColorMapsSrgb } from '../three/webglUtils';
+import {
+  BackpackId,
+  CharacterCustomization,
+  CharacterDef,
+  CharacterId,
+  EmoteId,
+  HeadgearKind,
+  MeleeId,
+  WeaponSlotId,
+} from '../types/lobby';
+import { prepareWeaponHierarchy } from '../weapons/weaponMaterials';
 
 export type AnimState =
   | 'idle'
@@ -14,6 +25,8 @@ export type AnimState =
   | 'aim'
   | 'fire'
   | 'reload'
+  | 'heal'
+  | 'emote'
   | 'death';
 
 const gltfLoader = new GLTFLoader();
@@ -88,6 +101,16 @@ function buildBoneRestMap(root: THREE.Object3D): Map<string, BoneRestInfo> {
   return map;
 }
 
+function findBoneByKey(root: THREE.Object3D, canonicalKey: string): THREE.Object3D | null {
+  let found: THREE.Object3D | null = null;
+  root.traverse((obj) => {
+    if (!found && obj.name && canonicalBoneKey(obj.name) === canonicalKey) {
+      found = obj;
+    }
+  });
+  return found;
+}
+
 function loadMixamoClipCached(key: string): Promise<LoadedMixamoAnim | null> {
   const url = SHARED_MIXAMO_ANIMS[key];
   if (!url) return Promise.resolve(null);
@@ -118,15 +141,6 @@ function loadMixamoClipCached(key: string): Promise<LoadedMixamoAnim | null> {
   return p;
 }
 
-/**
- * Retargets a Mixamo FBX AnimationClip onto ANY Mixamo-rigged GLB character
- * using exact parent/bone rest-pose basis conversion:
- *   q_target(t) = inv(W_parent_target) * W_parent_src * q_src(t) * inv(W_bone_src) * W_bone_target
- *
- * This preserves the GLB's Armature/Hips coordinate frame (fixing the 90° Z-up->Y-up
- * offset where Armature = Rx(+90°) and Hips rest = Rx(-90°)), matches T-pose/A-pose
- * arm/hand angles accurately, and maintains quaternion sign continuity.
- */
 function retargetClipToRig(
   loaded: LoadedMixamoAnim,
   targetRestMap: Map<string, BoneRestInfo>,
@@ -150,8 +164,6 @@ function retargetClipToRig(
     const srcInfo = loaded.restByCanonical.get(key);
     if (!targetInfo || !srcInfo) continue;
 
-    // leftBasis  = inv(W_parent_target) * W_parent_src
-    // rightBasis = inv(W_bone_src)      * W_bone_target
     leftBasis.copy(targetInfo.parentWorldQuat).invert().multiply(srcInfo.parentWorldQuat);
     rightBasis.copy(srcInfo.worldQuat).invert().multiply(targetInfo.worldQuat);
 
@@ -214,7 +226,7 @@ function findRightHandBone(root: THREE.Object3D): THREE.Object3D | null {
     });
     if (found) return found;
   }
-  return null;
+  return findBoneByKey(root, 'righthand');
 }
 
 type MatRole = 'body' | 'skin' | 'eye' | 'hair' | 'top' | 'bottom' | 'shoes' | 'visor';
@@ -299,6 +311,302 @@ function getWeaponWorldLength(weaponId: WeaponSlotId): number {
   }
 }
 
+function disposeGroupMeshes(group: THREE.Group): void {
+  while (group.children.length > 0) {
+    const child = group.children[0];
+    group.remove(child);
+    child.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of ms) m.dispose();
+      }
+    });
+  }
+}
+
+function buildHeadgearProp(
+  kind: HeadgearKind,
+  primaryHex: string,
+  visorHex: string,
+  skullTopY: number,
+  eyeY: number,
+): THREE.Group {
+  const g = new THREE.Group();
+  if (kind === 'none') return g;
+
+  const mainMat = new THREE.MeshStandardMaterial({
+    color: primaryHex,
+    roughness: 0.48,
+    metalness: 0.24,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: visorHex,
+    roughness: 0.28,
+    metalness: 0.68,
+  });
+  const darkMat = new THREE.MeshStandardMaterial({
+    color: '#12151c',
+    roughness: 0.45,
+    metalness: 0.35,
+  });
+
+  if (kind === 'cap') {
+    const crown = new THREE.Mesh(
+      new THREE.SphereGeometry(0.116, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.54),
+      mainMat,
+    );
+    crown.position.set(0, skullTopY - 0.088, -0.005);
+    g.add(crown);
+
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.016, 0.125), mainMat);
+    brim.position.set(0, skullTopY - 0.082, 0.105);
+    brim.rotation.x = 0.12;
+    g.add(brim);
+
+    const emblem = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.028, 0.014), trimMat);
+    emblem.position.set(0, skullTopY - 0.042, 0.11);
+    g.add(emblem);
+  } else if (kind === 'helmet' || kind === 'goggles') {
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.128, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      mainMat,
+    );
+    shell.position.set(0, skullTopY - 0.088, -0.01);
+    shell.scale.set(1.02, 1.0, 1.08);
+    g.add(shell);
+
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.126, 0.012, 8, 22), darkMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(0, skullTopY - 0.102, -0.01);
+    g.add(rim);
+
+    const nvgMount = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.036, 0.03), trimMat);
+    nvgMount.position.set(0, skullTopY - 0.052, 0.115);
+    g.add(nvgMount);
+
+    if (kind === 'goggles') {
+      const goggleMat = new THREE.MeshStandardMaterial({
+        color: visorHex,
+        emissive: visorHex,
+        emissiveIntensity: 0.55,
+        roughness: 0.14,
+        metalness: 0.78,
+      });
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.044, 0.042), darkMat);
+      frame.position.set(0, eyeY + 0.008, 0.098);
+      g.add(frame);
+
+      const lensL = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.032, 0.016), goggleMat);
+      lensL.position.set(-0.038, eyeY + 0.008, 0.116);
+      const lensR = lensL.clone();
+      lensR.position.x = 0.038;
+      g.add(lensL, lensR);
+
+      const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.116, 0.116, 0.024, 16, 1, true), darkMat);
+      strap.position.set(0, eyeY + 0.008, 0);
+      g.add(strap);
+    }
+  } else if (kind === 'beret') {
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.114, 0.026, 18), darkMat);
+    band.position.set(0, skullTopY - 0.088, 0);
+    g.add(band);
+
+    const beret = new THREE.Mesh(new THREE.SphereGeometry(0.125, 18, 12), mainMat);
+    beret.scale.set(1.16, 0.46, 1.12);
+    beret.position.set(-0.024, skullTopY - 0.042, -0.004);
+    beret.rotation.z = 0.24;
+    g.add(beret);
+
+    const badge = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), trimMat);
+    badge.position.set(0.045, skullTopY - 0.056, 0.108);
+    g.add(badge);
+  } else if (kind === 'aviator') {
+    const lensMat = new THREE.MeshStandardMaterial({
+      color: visorHex,
+      emissive: visorHex,
+      emissiveIntensity: 0.35,
+      roughness: 0.12,
+      metalness: 0.85,
+    });
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.008, 0.012), trimMat);
+    bridge.position.set(0, eyeY + 0.012, 0.112);
+    g.add(bridge);
+
+    for (const sx of [-0.036, 0.036]) {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.038, 0.014), darkMat);
+      frame.position.set(sx, eyeY + 0.005, 0.112);
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.03, 0.016), lensMat);
+      lens.position.set(sx, eyeY + 0.005, 0.114);
+      const temple = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.14), darkMat);
+      temple.position.set(sx * 1.85, eyeY + 0.01, 0.042);
+      g.add(frame, lens, temple);
+    }
+  }
+
+  g.traverse((o) => {
+    if (o instanceof THREE.Mesh) {
+      o.castShadow = true;
+      o.receiveShadow = false;
+    }
+  });
+  return g;
+}
+
+function buildBackpackProp(packId?: BackpackId): THREE.Group {
+  const g = new THREE.Group();
+  if (!packId) return g;
+
+  const isCobalt = packId === 'pack_cobalt';
+  const isDragon = packId === 'pack_dragon';
+  const isPhantom = packId === 'pack_phantom';
+
+  const baseColor = isPhantom
+    ? '#171920'
+    : isDragon
+      ? '#2b1946'
+      : isCobalt
+        ? '#1a2e4d'
+        : '#3d4a3a';
+  const accentColor = isPhantom
+    ? '#f59e0b'
+    : isDragon
+      ? '#a855f7'
+      : isCobalt
+        ? '#3b82f6'
+        : '#a1a1aa';
+
+  const shellMat = new THREE.MeshStandardMaterial({
+    color: baseColor,
+    roughness: isPhantom || isDragon ? 0.34 : 0.62,
+    metalness: isPhantom || isDragon ? 0.56 : 0.22,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    roughness: 0.26,
+    metalness: 0.72,
+    emissive: isPhantom || isDragon || isCobalt ? accentColor : '#000000',
+    emissiveIntensity: isPhantom || isDragon ? 0.42 : isCobalt ? 0.25 : 0,
+  });
+
+  // Main pack housing positioned cleanly on back (-Z)
+  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.14), shellMat);
+  mainBody.position.set(0, -0.02, -0.18);
+  g.add(mainBody);
+
+  const lowerPocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.08), shellMat);
+  lowerPocket.position.set(0, -0.11, -0.25);
+  g.add(lowerPocket);
+
+  const topCap = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.15), trimMat);
+  topCap.position.set(0, 0.16, -0.185);
+  g.add(topCap);
+
+  const corePlate = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.025), trimMat);
+  corePlate.position.set(0, 0.03, -0.255);
+  g.add(corePlate);
+
+  if (isDragon || isPhantom) {
+    // Wing armor plates fanning cleanly outward behind shoulders
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.025), trimMat);
+      wing.position.set(side * 0.21, 0.07, -0.22);
+      wing.rotation.z = side * -0.38;
+      wing.rotation.y = side * -0.22;
+      g.add(wing);
+    }
+  } else if (isCobalt) {
+    for (const side of [-1, 1]) {
+      const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.26, 10), trimMat);
+      canister.position.set(side * 0.155, -0.01, -0.2);
+      g.add(canister);
+    }
+  }
+
+  g.traverse((o) => {
+    if (o instanceof THREE.Mesh) {
+      o.castShadow = true;
+      o.receiveShadow = false;
+    }
+  });
+  return g;
+}
+
+function buildMeleeProp(meleeId?: MeleeId): THREE.Group {
+  const g = new THREE.Group();
+  if (!meleeId) return g;
+
+  const steelMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.85, roughness: 0.2 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: '#18181b', metalness: 0.25, roughness: 0.65 });
+
+  if (meleeId === 'melee_pan') {
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#f59e0b',
+      metalness: 0.86,
+      roughness: 0.22,
+    });
+    const panDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.15, 0.032, 18), goldMat);
+    panDisk.rotation.x = Math.PI / 2;
+    panDisk.position.set(-0.08, -0.18, -0.27);
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 8), gripMat);
+    handle.position.set(-0.18, -0.01, -0.27);
+    handle.rotation.z = 0.55;
+    g.add(panDisk, handle);
+  } else if (meleeId === 'melee_katana') {
+    const sheathMat = new THREE.MeshStandardMaterial({ color: '#991b1b', metalness: 0.45, roughness: 0.35 });
+    const guardMat = new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.88, roughness: 0.22 });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.78, 0.018), sheathMat);
+    blade.position.set(0.04, 0.04, -0.26);
+    blade.rotation.z = -0.45;
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.018, 0.08), guardMat);
+    guard.position.set(0.19, 0.29, -0.26);
+    guard.rotation.z = -0.45;
+    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.18, 8), gripMat);
+    hilt.position.set(0.24, 0.37, -0.26);
+    hilt.rotation.z = -0.45;
+    g.add(blade, guard, hilt);
+  } else if (meleeId === 'melee_scythe') {
+    const plasmaMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#38bdf8',
+      emissiveIntensity: 0.55,
+      metalness: 0.75,
+      roughness: 0.2,
+    });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.86, 8), steelMat);
+    shaft.position.set(-0.02, 0.02, -0.26);
+    shaft.rotation.z = 0.42;
+    const crescent = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.065, 0.02), plasmaMat);
+    crescent.position.set(-0.28, 0.32, -0.26);
+    crescent.rotation.z = -0.35;
+    g.add(shaft, crescent);
+  } else {
+    // melee_baton
+    const tipMat = new THREE.MeshStandardMaterial({
+      color: '#60a5fa',
+      emissive: '#3b82f6',
+      emissiveIntensity: 0.45,
+      metalness: 0.7,
+      roughness: 0.25,
+    });
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.36, 8), gripMat);
+    rod.position.set(0.18, -0.14, -0.2);
+    rod.rotation.z = -0.45;
+    const shockTip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.14, 8), tipMat);
+    shockTip.position.set(0.25, -0.04, -0.2);
+    shockTip.rotation.z = -0.45;
+    g.add(rod, shockTip);
+  }
+
+  g.traverse((o) => {
+    if (o instanceof THREE.Mesh) {
+      o.castShadow = true;
+      o.receiveShadow = false;
+    }
+  });
+  return g;
+}
+
 export interface RigInstance {
   root: THREE.Group;
   modelRoot: THREE.Object3D;
@@ -309,6 +617,10 @@ export interface RigInstance {
   hasHandSocket: boolean;
   weaponPivot: THREE.Group | null;
   muzzleOffset: THREE.Vector3;
+  getMuzzleWorldPosition: (out: THREE.Vector3) => THREE.Vector3;
+  setAimPitch: (pitchRad: number) => void;
+  playEmote: (emoteId: EmoteId, loop?: boolean) => void;
+  stopEmote: () => void;
   setAnimState: (next: AnimState) => void;
   setMoveSpeed?: (speed: number) => void;
   setWeaponVisible: (visible: boolean) => void;
@@ -325,11 +637,6 @@ export function preloadWeaponGlb(url: string): Promise<unknown> {
   return loadGltfCached(url).catch(() => null);
 }
 
-/**
- * Loads a high-detail AAA Mixamo humanoid shooter character (9K–27K tris, PBR textures,
- * 49–73 skeletal joints), drives it with real motion-captured Mixamo FBX animations
- * (quaternion-retargeted across all rigs), and mounts real 3D firearms on RightHand.
- */
 export async function createCharacterRigInstance(
   characterId: CharacterId,
   customization?: CharacterCustomization,
@@ -356,7 +663,6 @@ export async function createCharacterRigInstance(
   const rawHeight = Math.max(size.y, 0.001);
   const scale = def.targetHeight / rawHeight;
 
-  // Capture the GLB skeleton's true rest-pose world quaternions BEFORE applying facingOffsetRad or animations
   const targetRestMap = buildBoneRestMap(clonedScene);
 
   clonedScene.scale.setScalar(scale);
@@ -394,9 +700,9 @@ export async function createCharacterRigInstance(
           clone instanceof THREE.MeshPhongMaterial
         ) {
           const kind = classifyMaterial(clone.name || '', obj.name || '');
+          ensureMaterialColorMapsSrgb(clone);
           if (clone instanceof THREE.MeshStandardMaterial) {
             if (kind === 'hair') {
-              // Crisp hair cards with alpha cutout, depthWrite ON so hair never disappears behind skin
               clone.roughness = 0.78;
               clone.metalness = 0.04;
               clone.envMapIntensity = 0.28;
@@ -424,13 +730,10 @@ export async function createCharacterRigInstance(
               clone.roughness = 0.2;
               clone.metalness = 0.65;
             } else {
-              // Force opaque depth-sorted rendering on all body/skin/clothing meshes
-              // (fixes Mixamo GLBs like david_striker exported with alphaMode=BLEND which pops eyeballs through the skull!)
               clone.transparent = false;
               clone.depthWrite = true;
               clone.alphaTest = 0;
               clone.side = THREE.FrontSide;
-              // Replace wet-plastic Mixamo baked metallic/roughness gloss with realistic matte skin & tactical fabric
               clone.roughnessMap = null;
               clone.metalnessMap = null;
               clone.envMapIntensity = kind === 'skin' ? 0.22 : 0.3;
@@ -444,7 +747,6 @@ export async function createCharacterRigInstance(
                 clone.roughness = 0.64;
                 clone.metalness = 0.08;
               } else {
-                // Tactical armor / blended body suits (SWAT, Commando, Racer, Ninja)
                 clone.roughness = 0.66;
                 clone.metalness = 0.14;
               }
@@ -462,7 +764,6 @@ export async function createCharacterRigInstance(
     }
   });
 
-  // Guard against hair clipping through any separate hat/helmet geometry
   if (hasHatOrHelmetMesh && hairMeshes.length > 0) {
     for (const hm of hairMeshes) {
       hm.visible = false;
@@ -473,11 +774,22 @@ export async function createCharacterRigInstance(
   root.add(modelWrap);
 
   const handBone = findRightHandBone(clonedScene);
+  const leftHandBone = findBoneByKey(clonedScene, 'lefthand');
+  const headBone = findBoneByKey(clonedScene, 'head');
+  const spineBone = findBoneByKey(clonedScene, 'spine');
+  const spine2Bone = findBoneByKey(clonedScene, 'spine2') ?? spineBone;
+  const rightArmBone = findBoneByKey(clonedScene, 'rightarm');
+  const rightForeArmBone = findBoneByKey(clonedScene, 'rightforearm');
+  const leftArmBone = findBoneByKey(clonedScene, 'leftarm');
+  const leftForeArmBone = findBoneByKey(clonedScene, 'leftforearm');
   const hasHandSocket = Boolean(handBone);
 
   let weaponPivot: THREE.Group | null = null;
+  let weaponBaseX = 0;
+  let muzzleSocket: THREE.Object3D | null = null;
   let loadedWeaponId: WeaponSlotId | null = null;
   let weaponReqId = 0;
+  let wantsWeaponVisible = Boolean(customization?.equipRifle && (customization?.weaponId ?? 'ak') !== 'none');
 
   const clearWeapon = () => {
     if (weaponPivot) {
@@ -492,17 +804,19 @@ export async function createCharacterRigInstance(
         }
       });
       weaponPivot = null;
+      muzzleSocket = null;
       loadedWeaponId = null;
     }
   };
 
   const attachWeapon = async (weaponId: WeaponSlotId, show: boolean) => {
+    wantsWeaponVisible = show && weaponId !== 'none';
     if (weaponId === 'none' || !show) {
       clearWeapon();
       return;
     }
     if (loadedWeaponId === weaponId && weaponPivot) {
-      weaponPivot.visible = show;
+      weaponPivot.visible = show && currentState !== 'heal' && currentState !== 'emote';
       return;
     }
     const wDef = SELECTABLE_WEAPON_MAP[weaponId];
@@ -511,89 +825,44 @@ export async function createCharacterRigInstance(
     const req = ++weaponReqId;
     try {
       const wGltf = await loadGltfCached(wDef.modelUrl);
-      if (req !== weaponReqId) return;
+      if (req !== weaponReqId || disposed) return;
 
       clearWeapon();
-      const gun = wGltf.scene.clone(true);
-      gun.updateMatrixWorld(true);
-      const gBox = new THREE.Box3().setFromObject(gun);
-      const gSize = gBox.getSize(new THREE.Vector3());
-      const gMax = Math.max(gSize.x, gSize.y, gSize.z, 0.001);
-
       handBone.updateWorldMatrix(true, false);
       const ws = new THREE.Vector3();
       handBone.getWorldScale(ws);
       const invScale = 1 / Math.max((ws.x + ws.y + ws.z) / 3, 0.001);
 
       const targetWorldLen = getWeaponWorldLength(weaponId);
-      const s = (targetWorldLen / gMax) * invScale;
-      gun.scale.setScalar(s);
-      const gCenter = gBox.getCenter(new THREE.Vector3());
-      gun.position.set(-gCenter.x * s, -gCenter.y * s, -gCenter.z * s);
+      const prepared = prepareWeaponHierarchy(wGltf.scene, weaponId, targetWorldLen * invScale);
 
-      // Normalize weapon GLBs whose barrel runs along -Z (awm, m24, scarl, m4a1, mp5a5, m1911) to point along +X
-      const weaponNormalize = new THREE.Group();
-      weaponNormalize.add(gun);
-      if (gSize.z > gSize.x * 1.3) {
-        weaponNormalize.rotation.y = -Math.PI * 0.5;
-      }
-
-      gun.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
-          o.castShadow = true;
-          o.receiveShadow = false;
-          if (o.material instanceof THREE.Material) {
-            const mat = o.material.clone();
-            if (weaponId === 'm249' && mat instanceof THREE.MeshStandardMaterial) {
-              mat.color.lerp(new THREE.Color('#2d5a3c'), 0.65);
-              mat.roughness = 0.44;
-              mat.metalness = 0.58;
-            }
-            o.material = mat;
-          }
-        }
-      });
-
-      // Add distinctive tactical drum magazine & extended shroud for M249 LMG
-      if (weaponId === 'm249') {
-        const drumGeo = new THREE.CylinderGeometry(0.11 * invScale, 0.11 * invScale, 0.13 * invScale, 12);
-        const drumMat = new THREE.MeshStandardMaterial({
-          color: '#1e3a28',
-          roughness: 0.42,
-          metalness: 0.68,
-        });
-        const drumMesh = new THREE.Mesh(drumGeo, drumMat);
-        drumMesh.rotation.z = Math.PI / 2;
-        drumMesh.position.set(0.02 * invScale, -0.09 * invScale, 0);
-        drumMesh.userData.isExtraWeaponGeo = true;
-        weaponNormalize.add(drumMesh);
-      }
+      const muzzleNode = new THREE.Object3D();
+      muzzleNode.position.copy(prepared.muzzleLocal);
+      prepared.root.add(muzzleNode);
 
       const pivot = new THREE.Group();
-      pivot.add(weaponNormalize);
+      pivot.add(prepared.root);
 
-      // Exact Mixamo RightHand local basis alignment measured in rifle_idle:
-      //   +Y_hand points along forearm/toward LeftHand (barrel forward)
-      //   +X_hand points UP (scope/top of receiver)
-      //   -Z_hand points forward-out (right-handed weapon thickness)
       const basisMat = new THREE.Matrix4().makeBasis(
         new THREE.Vector3(0, 1, 0),
         new THREE.Vector3(1, 0, 0),
         new THREE.Vector3(0, 0, -1),
       );
       pivot.quaternion.setFromRotationMatrix(basisMat);
-      pivot.position.set(-0.02 * invScale, 0.1 * invScale, -0.02 * invScale);
+      weaponBaseX = 0;
+      pivot.position.set(0, 0.048 * invScale, 0);
 
-      pivot.visible = show;
+      pivot.visible = show && currentState !== 'heal' && currentState !== 'emote';
       handBone.add(pivot);
       weaponPivot = pivot;
+      muzzleSocket = muzzleNode;
       loadedWeaponId = weaponId;
     } catch {
       // Optional prop
     }
   };
 
-  // Setup real AnimationMixer driven by motion-captured Mixamo FBX clips
+  // Setup AnimationMixer driven by motion-captured Mixamo FBX clips
   const mixer = new THREE.AnimationMixer(clonedScene);
   const actions: Partial<Record<AnimState, THREE.AnimationAction>> = {};
   let disposed = false;
@@ -628,7 +897,6 @@ export async function createCharacterRigInstance(
     mixer.update(0.016);
   }
 
-  // Re-ground shoes flush on y = 0 AFTER the Mixamo idle pose is applied
   clonedScene.updateMatrixWorld(true);
   const posedBox = new THREE.Box3().setFromObject(clonedScene);
   if (Number.isFinite(posedBox.min.y)) {
@@ -636,6 +904,94 @@ export async function createCharacterRigInstance(
     clonedScene.updateMatrixWorld(true);
   }
   const baseGroundedY = clonedScene.position.y;
+
+  // Build world-aligned Headgear socket on Head bone & Back gear socket on Spine2 bone
+  const posedHeadBox = new THREE.Box3().setFromObject(clonedScene);
+  let headMount: THREE.Group | null = null;
+  let headSkullTopY = 0.17;
+  let headEyeY = 0.065;
+  if (headBone) {
+    const qHeadW = new THREE.Quaternion();
+    const sHeadW = new THREE.Vector3();
+    const pHeadW = new THREE.Vector3();
+    headBone.getWorldQuaternion(qHeadW);
+    headBone.getWorldScale(sHeadW);
+    headBone.getWorldPosition(pHeadW);
+    const invHeadS = 1 / Math.max((sHeadW.x + sHeadW.y + sHeadW.z) / 3, 0.001);
+    headSkullTopY = Math.max(0.12, Math.min(0.24, posedHeadBox.max.y - pHeadW.y));
+    headEyeY = headSkullTopY * 0.4;
+
+    headMount = new THREE.Group();
+    headMount.quaternion.copy(qHeadW).invert();
+    headMount.scale.setScalar(invHeadS);
+    headBone.add(headMount);
+  }
+
+  let backMount: THREE.Group | null = null;
+  let meleeMount: THREE.Group | null = null;
+  if (spine2Bone) {
+    const qSpineW = new THREE.Quaternion();
+    const sSpineW = new THREE.Vector3();
+    spine2Bone.getWorldQuaternion(qSpineW);
+    spine2Bone.getWorldScale(sSpineW);
+    const invSpineS = 1 / Math.max((sSpineW.x + sSpineW.y + sSpineW.z) / 3, 0.001);
+
+    backMount = new THREE.Group();
+    backMount.quaternion.copy(qSpineW).invert();
+    backMount.scale.setScalar(invSpineS);
+    spine2Bone.add(backMount);
+
+    meleeMount = new THREE.Group();
+    meleeMount.quaternion.copy(qSpineW).invert();
+    meleeMount.scale.setScalar(invSpineS);
+    spine2Bone.add(meleeMount);
+  }
+
+  // Visible 3D Bandage Wrap prop around right forearm for 'heal' animation
+  let bandageWrapGroup: THREE.Group | null = null;
+  const bandageCoils: THREE.Mesh[] = [];
+  if (rightForeArmBone) {
+    const sArmW = new THREE.Vector3();
+    rightForeArmBone.getWorldScale(sArmW);
+    const invArmS = 1 / Math.max((sArmW.x + sArmW.y + sArmW.z) / 3, 0.001);
+    bandageWrapGroup = new THREE.Group();
+    bandageWrapGroup.scale.setScalar(invArmS);
+    bandageWrapGroup.visible = false;
+
+    const wrapWhiteMat = new THREE.MeshStandardMaterial({
+      color: '#f8fafc',
+      roughness: 0.72,
+      metalness: 0.02,
+      emissive: '#e2e8f0',
+      emissiveIntensity: 0.12,
+    });
+    const crossGreenMat = new THREE.MeshStandardMaterial({
+      color: '#10b981',
+      emissive: '#34d399',
+      emissiveIntensity: 0.55,
+      roughness: 0.35,
+    });
+
+    for (let i = 0; i < 4; i++) {
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.015, 8, 18), wrapWhiteMat);
+      coil.rotation.x = Math.PI * 0.5;
+      coil.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.14;
+      coil.position.y = 0.07 + i * 0.028;
+      bandageCoils.push(coil);
+      bandageWrapGroup.add(coil);
+    }
+
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.014, 0.16), wrapWhiteMat);
+    tail.position.set(0.052, 0.12, 0.06);
+    tail.rotation.y = 0.4;
+    bandageWrapGroup.add(tail);
+
+    const medBadge = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.028, 0.015), crossGreenMat);
+    medBadge.position.set(0, 0.11, 0.065);
+    bandageWrapGroup.add(medBadge);
+
+    rightForeArmBone.add(bandageWrapGroup);
+  }
 
   // Stream remaining mocap combat animations in parallel without blocking initial hero spawn
   void Promise.all([
@@ -665,32 +1021,99 @@ export async function createCharacterRigInstance(
   let fireKick = 0;
   let currentMoveSpeed = 0;
   let crouchBlend = 0;
+  let aimPitchRad = 0;
+  let activeEmoteId: EmoteId | null = null;
+  let emoteLoop = false;
+  let emoteElapsed = 0;
+
+  // Scratch vectors & quaternions for world-accurate bone & weapon orientation
+  const _deltaQ = new THREE.Quaternion();
+  const _euler = new THREE.Euler();
+  const _muzzleFallback = new THREE.Vector3();
+  const _pA = new THREE.Vector3();
+  const _pB = new THREE.Vector3();
+  const _curDirW = new THREE.Vector3();
+  const _targetDirW = new THREE.Vector3();
+  const _rootQuat = new THREE.Quaternion();
+  const _boneWQ = new THREE.Quaternion();
+  const _dqWorld = new THREE.Quaternion();
+  const _dqLocal = new THREE.Quaternion();
+  const _identQ = new THREE.Quaternion();
+  const _aimDirW = new THREE.Vector3();
+  const _gunUpW = new THREE.Vector3();
+  const _gunRightW = new THREE.Vector3();
+  const _gunWorldMat = new THREE.Matrix4();
+  const _gunWorldQ = new THREE.Quaternion();
+  const _recoilQ = new THREE.Quaternion();
+  const _tmpV1 = new THREE.Vector3();
+  const _tmpV2 = new THREE.Vector3();
+
+  const applyLocalOffset = (bone: THREE.Object3D | null, rx: number, ry: number, rz: number) => {
+    if (!bone) return;
+    _euler.set(rx, ry, rz, 'XYZ');
+    _deltaQ.setFromEuler(_euler);
+    bone.quaternion.multiply(_deltaQ);
+  };
+
+  /** Rotates bone in rig-relative direction (where +Z = forward, +Y = up, +X = character left) cleanly across any Mixamo rest roll */
+  const rotateBoneSegmentToward = (
+    bone: THREE.Object3D | null,
+    childBone: THREE.Object3D | null,
+    desiredLocalDirX: number,
+    desiredLocalDirY: number,
+    desiredLocalDirZ: number,
+    blend: number,
+  ) => {
+    if (!bone || !childBone || blend <= 0.001) return;
+    root.updateMatrixWorld(true);
+    bone.getWorldPosition(_pA);
+    childBone.getWorldPosition(_pB);
+    _curDirW.subVectors(_pB, _pA);
+    if (_curDirW.lengthSq() < 1e-6) return;
+    _curDirW.normalize();
+
+    root.getWorldQuaternion(_rootQuat);
+    _targetDirW.set(desiredLocalDirX, desiredLocalDirY, desiredLocalDirZ).normalize().applyQuaternion(_rootQuat);
+
+    _dqWorld.setFromUnitVectors(_curDirW, _targetDirW);
+    bone.getWorldQuaternion(_boneWQ);
+    _dqLocal.copy(_boneWQ).invert().multiply(_dqWorld).multiply(_boneWQ);
+    _identQ.identity().slerp(_dqLocal, THREE.MathUtils.clamp(blend, 0, 1));
+    bone.quaternion.multiply(_identQ);
+    bone.updateMatrixWorld(true);
+  };
 
   const setMoveSpeed = (speed: number) => {
     currentMoveSpeed = speed;
     if (currentState === 'run' && actions.run) {
-      actions.run.timeScale = Math.max(0.75, Math.min(1.42, speed / 7.8));
+      actions.run.timeScale = Math.max(0.9, Math.min(1.65, speed / 7.8));
     } else if (currentState === 'walk' && actions.walk) {
-      actions.walk.timeScale = Math.max(0.72, Math.min(1.32, speed / 4.8));
+      actions.walk.timeScale = Math.max(0.85, Math.min(1.5, speed / 5.0));
     } else if (currentState === 'crouch' && actions.walk) {
-      actions.walk.timeScale = Math.max(0.6, Math.min(1.1, speed / 4.5));
+      actions.walk.timeScale = Math.max(0.7, Math.min(1.25, speed / 4.5));
     }
   };
 
   const setAnimState = (next: AnimState) => {
     if (next === 'fire') {
       fireKick = 1.0;
-      // Do NOT freeze moving legs into static 'fire' pose while running/walking/crouching!
       if (currentMoveSpeed > 0.25 && (currentState === 'run' || currentState === 'walk' || currentState === 'crouch')) {
         return;
       }
     }
+    if (next !== 'emote') {
+      activeEmoteId = null;
+      emoteLoop = false;
+    }
     if (next === currentState) return;
     const prevAction = actions[currentState];
-    const nextAction =
-      next === 'crouch' && currentMoveSpeed > 0.35
-        ? (actions.walk ?? actions.idle)
-        : (actions[next] ?? actions.idle);
+    const resolvedTargetKey: AnimState =
+      next === 'heal' || next === 'emote'
+        ? 'idle'
+        : next === 'crouch' && currentMoveSpeed > 0.35
+          ? 'walk'
+          : next;
+    const nextAction = actions[resolvedTargetKey] ?? actions.idle;
     if (nextAction && nextAction !== prevAction) {
       nextAction.reset();
       if (next === 'death') {
@@ -700,22 +1123,43 @@ export async function createCharacterRigInstance(
       } else if (next === 'jump') {
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
-        nextAction.timeScale = 1.25;
+        nextAction.timeScale = 1.9;
       } else if (next === 'run') {
-        nextAction.timeScale = Math.max(0.75, Math.min(1.42, (currentMoveSpeed || 7.8) / 7.8));
+        nextAction.timeScale = Math.max(0.9, Math.min(1.65, (currentMoveSpeed || 12.2) / 7.8));
       } else if (next === 'walk' || next === 'crouch') {
-        nextAction.timeScale = Math.max(0.65, Math.min(1.32, (currentMoveSpeed || 4.8) / 4.8));
+        nextAction.timeScale = Math.max(0.82, Math.min(1.48, (currentMoveSpeed || 6.0) / 4.8));
       } else {
         nextAction.timeScale = 1.0;
       }
       nextAction.play();
       if (prevAction) {
         const fadeDur =
-          next === 'death' ? 0.14 : currentState === 'jump' || next === 'jump' ? 0.055 : 0.14;
+          next === 'death' ? 0.14 : currentState === 'jump' || next === 'jump' ? 0.045 : 0.1;
         prevAction.crossFadeTo(nextAction, fadeDur, true);
       }
     }
     currentState = next;
+    if (weaponPivot) {
+      weaponPivot.visible = wantsWeaponVisible && currentState !== 'heal' && currentState !== 'emote';
+    }
+    if (bandageWrapGroup) {
+      bandageWrapGroup.visible = currentState === 'heal';
+    }
+  };
+
+  const playEmote = (emoteId: EmoteId, loop = false) => {
+    activeEmoteId = emoteId;
+    emoteLoop = loop;
+    emoteElapsed = 0;
+    setAnimState('emote');
+  };
+
+  const stopEmote = () => {
+    if (currentState === 'emote') {
+      activeEmoteId = null;
+      emoteLoop = false;
+      setAnimState('idle');
+    }
   };
 
   const applyCustomization = (custom: CharacterCustomization) => {
@@ -726,20 +1170,11 @@ export async function createCharacterRigInstance(
     const pantsHex = custom.pantsHex || '#ffffff';
     const isDefaultPants = pantsHex.toLowerCase() === '#ffffff';
     const pantsColor = new THREE.Color(pantsHex);
-    const hairHex = custom.hairColorHex || '#ffffff';
-    const isDefaultHair =
-      custom.hairStyleId === 'hair_default' && hairHex.toLowerCase() === '#ffffff';
-    const hairColor = new THREE.Color(hairHex);
     const visorColor = new THREE.Color(custom.visorHex || '#d4af37');
 
     for (const m of matMeta) {
-      if (m.kind === 'eye' || m.kind === 'skin') {
-        // Keep faces, eyes, eyelashes, eyebrows, teeth, and skin 100% authentic natural human tones
+      if (m.kind === 'eye' || m.kind === 'skin' || m.kind === 'hair') {
         m.mat.color.copy(m.baseColor);
-      } else if (m.kind === 'hair') {
-        // Color separated hair meshes independently without touching clothes or skin
-        if (isDefaultHair) m.mat.color.copy(m.baseColor);
-        else m.mat.color.copy(m.baseColor).lerp(hairColor, 0.78);
       } else if (m.kind === 'top') {
         if (isDefaultOutfit) m.mat.color.copy(m.baseColor);
         else m.mat.color.copy(m.baseColor).lerp(outfitColor, 0.8);
@@ -757,10 +1192,40 @@ export async function createCharacterRigInstance(
       } else if (isDefaultOutfit) {
         m.mat.color.copy(m.baseColor);
       } else {
-        // Preserve underlying PBR leather/fabric texture shading while visibly swapping outfit tone
         m.mat.color.copy(m.baseColor).lerp(outfitColor, 0.72);
       }
       m.mat.needsUpdate = true;
+    }
+
+    // Mount 3D Headgear / Glasses onto Head bone
+    if (headMount) {
+      disposeGroupMeshes(headMount);
+      const hg = HAIRSTYLE_MAP[custom.hairStyleId];
+      const kind: HeadgearKind = hg?.headgearKind ?? 'none';
+      if (kind !== 'none' && hg) {
+        const gear = buildHeadgearProp(
+          kind,
+          hg.colorHex,
+          custom.visorHex || hg.visorHex,
+          headSkullTopY,
+          headEyeY,
+        );
+        headMount.add(gear);
+      }
+    }
+
+    // Mount 3D Backpack & Melee on Spine2 bone
+    if (backMount) {
+      disposeGroupMeshes(backMount);
+      if (custom.backpackId) {
+        backMount.add(buildBackpackProp(custom.backpackId));
+      }
+    }
+    if (meleeMount) {
+      disposeGroupMeshes(meleeMount);
+      if (custom.meleeId) {
+        meleeMount.add(buildMeleeProp(custom.meleeId));
+      }
     }
 
     const chosenWeapon: WeaponSlotId = custom.equipRifle
@@ -768,7 +1233,6 @@ export async function createCharacterRigInstance(
       : 'none';
     void attachWeapon(chosenWeapon, chosenWeapon !== 'none');
 
-    // Switch idle pose between armed tactical stance and relaxed natural stance
     if (retargetedRifleIdle && retargetedIdle && currentState === 'idle') {
       const targetClip = chosenWeapon !== 'none' ? retargetedRifleIdle : retargetedIdle;
       const curAction = actions.idle;
@@ -785,12 +1249,11 @@ export async function createCharacterRigInstance(
     applyCustomization(customization);
   }
 
-  const update = (delta: number, _elapsed: number) => {
+  const update = (delta: number, elapsed: number) => {
     mixer.update(delta);
 
     const targetCrouch = currentState === 'crouch' ? 1 : 0;
     crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, 14, delta);
-    // Natural crouch vertical drop & forward tactical stance without squashing skeletal proportions
     modelWrap.scale.y = 1;
     clonedScene.position.y = baseGroundedY - crouchBlend * 0.24;
 
@@ -798,13 +1261,142 @@ export async function createCharacterRigInstance(
       currentState === 'death' && !actions.death ? Math.PI * 0.48 : crouchBlend * 0.2;
     modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 10, delta);
 
-    if (fireKick > 0) {
-      fireKick = Math.max(0, fireKick - delta * 7.2);
-      if (weaponPivot) {
-        weaponPivot.rotation.z = fireKick * 0.085;
+    // 1. Heal procedural bandage-wrapping animation + spinning cloth bands
+    if (currentState === 'heal') {
+      if (bandageWrapGroup) bandageWrapGroup.visible = true;
+      if (weaponPivot) weaponPivot.visible = false;
+
+      const wrapPhase = elapsed * 7.2;
+      // Hold right forearm cleanly out in front of chest so white gauze wrap is unmistakable
+      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.32, -0.58, 0.74, 0.92);
+      rotateBoneSegmentToward(rightForeArmBone, handBone, 0.78, 0.28, 0.56, 0.95);
+      // Left forearm smoothly orbits around the right wrist simulating active bandaging
+      const orbX = Math.sin(wrapPhase) * 0.34;
+      const orbY = Math.cos(wrapPhase) * 0.34;
+      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.36 + orbX * 0.25, -0.48 + orbY * 0.25, 0.8, 0.9);
+      rotateBoneSegmentToward(leftForeArmBone, leftHandBone, -0.62 + orbX, 0.24 + orbY, 0.68, 0.94);
+
+      for (let i = 0; i < bandageCoils.length; i++) {
+        bandageCoils[i].rotation.z = wrapPhase + i * 0.8;
       }
-    } else if (weaponPivot && Math.abs(weaponPivot.rotation.z) > 0.001) {
-      weaponPivot.rotation.z = THREE.MathUtils.damp(weaponPivot.rotation.z, 0, 18, delta);
+    } else if (bandageWrapGroup) {
+      bandageWrapGroup.visible = false;
+    }
+
+    // 2. Expressive 3D Emote animations using universal world-space limb targeting
+    if (currentState === 'emote' && activeEmoteId) {
+      if (weaponPivot) weaponPivot.visible = false;
+      emoteElapsed += delta;
+      if (!emoteLoop && emoteElapsed >= 2.6) {
+        activeEmoteId = null;
+        setAnimState('idle');
+      } else {
+        const t = emoteElapsed;
+        const blend = Math.min(1, t * 8.5 + 0.35);
+        if (activeEmoteId === 'emote_salute') {
+          applyLocalOffset(spine2Bone, -0.04 * blend, 0, 0);
+          rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.82, 0.42, 0.38, blend);
+          rotateBoneSegmentToward(rightForeArmBone, handBone, 0.44, 0.86, 0.24, blend);
+          rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.2, -0.94, 0.08, blend);
+        } else if (activeEmoteId === 'emote_victory') {
+          const pump = Math.sin(t * 7.5) * 0.16;
+          applyLocalOffset(spine2Bone, -0.06 * blend, 0, Math.sin(t * 3.7) * 0.05);
+          rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.32, 0.94 + pump * 0.25, 0.14, blend);
+          rotateBoneSegmentToward(rightForeArmBone, handBone, -0.22, 0.97 + pump * 0.35, 0.1, blend);
+          rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.32, 0.94 - pump * 0.25, 0.14, blend);
+          rotateBoneSegmentToward(leftForeArmBone, leftHandBone, 0.22, 0.97 - pump * 0.35, 0.1, blend);
+        } else if (activeEmoteId === 'emote_taunt') {
+          const beckon = Math.sin(t * 8.5) * 0.38;
+          applyLocalOffset(spine2Bone, 0.04, Math.sin(t * 3.2) * 0.14, 0);
+          rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.38, 0.34, 0.86, blend);
+          rotateBoneSegmentToward(rightForeArmBone, handBone, 0.06, 0.56 + beckon, 0.78, blend);
+          rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.26, -0.88, 0.18, blend);
+        } else if (activeEmoteId === 'emote_throne') {
+          const sway = Math.sin(t * 2.4) * 0.05;
+          applyLocalOffset(spine2Bone, -0.09, sway, 0);
+          rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.56, -0.36, 0.74, blend);
+          rotateBoneSegmentToward(rightForeArmBone, handBone, 0.86, 0.22, 0.46, blend);
+          rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.56, -0.36, 0.74, blend);
+          rotateBoneSegmentToward(leftForeArmBone, leftHandBone, -0.86, 0.22, 0.46, blend);
+        }
+      }
+    } else if (currentState === 'aim' || currentState === 'fire' || fireKick > 0.02) {
+      // Combat Aim & Fire posture: bring right forearm forward along pitch so gun sights point straight downrange
+      const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.55, 0.55);
+      applyLocalOffset(spine2Bone, pitchClamp * 0.36, -0.14, 0);
+      rotateBoneSegmentToward(
+        rightArmBone,
+        rightForeArmBone,
+        -0.34,
+        -0.32 + Math.sin(pitchClamp) * 0.5,
+        0.88,
+        0.65,
+      );
+      rotateBoneSegmentToward(
+        rightForeArmBone,
+        handBone,
+        -0.06,
+        0.16 + Math.sin(pitchClamp) * 0.85,
+        0.98,
+        0.8,
+      );
+    }
+
+    // 3. Orient rifle barrel cleanly (+X = forward aim or grip->forend, +Y = upright sights) & apply -X recoil
+    if (fireKick > 0) {
+      fireKick = Math.max(0, fireKick - delta * 8.4);
+    }
+    if (weaponPivot && handBone) {
+      weaponPivot.visible = wantsWeaponVisible && currentState !== 'heal' && currentState !== 'emote';
+      if (weaponPivot.visible) {
+        root.updateMatrixWorld(true);
+        root.getWorldQuaternion(_rootQuat);
+        const isCombatAim = currentState === 'aim' || currentState === 'fire' || fireKick > 0.02;
+        if (isCombatAim) {
+          const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.62, 0.62);
+          _aimDirW
+            .set(0, Math.sin(pitchClamp), Math.cos(pitchClamp))
+            .normalize()
+            .applyQuaternion(_rootQuat);
+        } else if (leftHandBone) {
+          handBone.getWorldPosition(_tmpV1);
+          leftHandBone.getWorldPosition(_tmpV2);
+          // Blend hand-to-forend line with character forward so rifle sweeps diagonally forward-left across chest (never straight vertical)
+          _aimDirW.subVectors(_tmpV2, _tmpV1);
+          _aimDirW.y = Math.min(_aimDirW.y, 0.18 * Math.max(0.25, _aimDirW.length()));
+          _tmpV1.set(0.32, 0.08, 0.94).applyQuaternion(_rootQuat).multiplyScalar(0.35);
+          _aimDirW.add(_tmpV1);
+          if (_aimDirW.lengthSq() < 1e-5) {
+            _aimDirW.set(0.55, 0.05, 0.83).applyQuaternion(_rootQuat);
+          } else {
+            _aimDirW.normalize();
+          }
+        } else {
+          _aimDirW.set(0.45, 0.06, 0.89).applyQuaternion(_rootQuat);
+        }
+
+        // Right-handed orthonormal basis where +X = barrel forward, +Y = upright top sights, +Z = right side
+        _gunUpW.set(0, 1, 0).applyQuaternion(_rootQuat).normalize();
+        _gunRightW.crossVectors(_aimDirW, _gunUpW);
+        if (_gunRightW.lengthSq() < 1e-4) {
+          _gunRightW.set(1, 0, 0).applyQuaternion(_rootQuat);
+        }
+        _gunRightW.normalize();
+        _gunUpW.crossVectors(_gunRightW, _aimDirW).normalize();
+
+        _gunWorldMat.makeBasis(_aimDirW, _gunUpW, _gunRightW);
+        _gunWorldQ.setFromRotationMatrix(_gunWorldMat);
+        handBone.getWorldQuaternion(_boneWQ);
+        weaponPivot.quaternion.copy(_boneWQ).invert().multiply(_gunWorldQ);
+
+        if (fireKick > 0.001) {
+          _recoilQ.setFromAxisAngle(_tmpV1.set(0, 0, 1), fireKick * 0.085);
+          weaponPivot.quaternion.multiply(_recoilQ);
+          weaponPivot.position.x = weaponBaseX - fireKick * 0.04;
+        } else {
+          weaponPivot.position.x = weaponBaseX;
+        }
+      }
     }
   };
 
@@ -821,11 +1413,26 @@ export async function createCharacterRigInstance(
     get weaponPivot() {
       return weaponPivot;
     },
-    muzzleOffset: new THREE.Vector3(0.28, 1.32, 0.72),
+    muzzleOffset: new THREE.Vector3(0.22, 1.34, 0.72),
+    getMuzzleWorldPosition: (out: THREE.Vector3) => {
+      if (muzzleSocket && weaponPivot && weaponPivot.visible) {
+        muzzleSocket.updateWorldMatrix(true, false);
+        return muzzleSocket.getWorldPosition(out);
+      }
+      root.updateMatrixWorld(true);
+      _muzzleFallback.set(0.22, 1.34, 0.72);
+      return out.copy(_muzzleFallback).applyMatrix4(root.matrixWorld);
+    },
+    setAimPitch: (pitchRad: number) => {
+      aimPitchRad = pitchRad;
+    },
+    playEmote,
+    stopEmote,
     setAnimState,
     setMoveSpeed,
     setWeaponVisible: (v: boolean) => {
-      if (weaponPivot) weaponPivot.visible = v;
+      wantsWeaponVisible = v;
+      if (weaponPivot) weaponPivot.visible = v && currentState !== 'heal' && currentState !== 'emote';
     },
     update,
     applyCustomization,
@@ -833,6 +1440,10 @@ export async function createCharacterRigInstance(
       disposed = true;
       weaponReqId += 1;
       clearWeapon();
+      if (headMount) disposeGroupMeshes(headMount);
+      if (backMount) disposeGroupMeshes(backMount);
+      if (meleeMount) disposeGroupMeshes(meleeMount);
+      if (bandageWrapGroup) disposeGroupMeshes(bandageWrapGroup);
       mixer.stopAllAction();
       for (const m of matMeta) m.mat.dispose();
     },

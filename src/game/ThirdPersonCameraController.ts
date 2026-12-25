@@ -139,9 +139,9 @@ export class ThirdPersonCameraController {
       this.smoothYaw = target.yaw;
       this.smoothPitch = target.pitch;
     } else {
-      // Ultra-responsive exponential look damping filters coarse touch quantization without feeling sluggish
-      this.smoothYaw = dampAngle(this.smoothYaw, target.yaw, 38, safeDt);
-      this.smoothPitch = THREE.MathUtils.damp(this.smoothPitch, target.pitch, 38, safeDt);
+      // Crisp ultra-responsive exponential look damping
+      this.smoothYaw = dampAngle(this.smoothYaw, target.yaw, 60, safeDt);
+      this.smoothPitch = THREE.MathUtils.damp(this.smoothPitch, target.pitch, 60, safeDt);
     }
 
     const sinYaw = Math.sin(this.smoothYaw);
@@ -202,7 +202,7 @@ export class ThirdPersonCameraController {
       if (targetBackDist < this.backCurrent) {
         this.backCurrent = targetBackDist;
       } else {
-        this.backCurrent = THREE.MathUtils.damp(this.backCurrent, targetBackDist, 10.5, safeDt);
+        this.backCurrent = THREE.MathUtils.damp(this.backCurrent, targetBackDist, 15, safeDt);
       }
     } else {
       this.backCurrent = desiredBackDist;
@@ -230,18 +230,28 @@ export class ThirdPersonCameraController {
       this.smoothY = cy;
       camera.position.set(cx, cy, cz);
     } else {
-      // Smooth jump/drop vertical damping + tight horizontal tracking (zero jitter on 120Hz)
-      this.smoothY = THREE.MathUtils.damp(this.smoothY, cy, 11.5, safeDt);
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, cx, 24, safeDt);
+      // Crisp jump/drop vertical tracking + ultra-tight horizontal follow (zero rope-drag feel)
+      this.smoothY = THREE.MathUtils.damp(this.smoothY, cy, 24, safeDt);
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, cx, 56, safeDt);
       camera.position.y = this.smoothY;
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, cz, 24, safeDt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, cz, 56, safeDt);
     }
 
-    this.lookTarget.set(
-      target.x + sinYaw * 18,
-      (aim ? target.y + 1.44 : this.smoothY - (camHeight - 1.44)) + sinPitch * 14,
-      target.z + cosYaw * 18,
-    );
+    if (aim) {
+      // Exact spherical forward ray from camera eye: zero pitch jump when crouching/standing or near walls
+      const cosPitch = Math.cos(this.smoothPitch);
+      this.lookTarget.set(
+        camera.position.x + sinYaw * cosPitch * 32,
+        camera.position.y + sinPitch * 32,
+        camera.position.z + cosYaw * cosPitch * 32,
+      );
+    } else {
+      this.lookTarget.set(
+        target.x + sinYaw * 18,
+        this.smoothY - (camHeight - 1.44) + sinPitch * 14,
+        target.z + cosYaw * 18,
+      );
+    }
     camera.lookAt(this.lookTarget);
   }
 }

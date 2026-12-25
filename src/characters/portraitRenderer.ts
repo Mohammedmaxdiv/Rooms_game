@@ -138,6 +138,7 @@ export function requestCharacterPortrait(
         bgTex = buildStudioBg();
         scene.background = bgTex;
 
+        const ambient = new THREE.AmbientLight('#ffffff', 0.45);
         const hemi = new THREE.HemisphereLight('#f5f5f8', '#141008', 1.2);
         const keyLight = new THREE.DirectionalLight('#fff5e4', 2.05);
         keyLight.position.set(1.8, 3.0, 2.8);
@@ -145,7 +146,7 @@ export function requestCharacterPortrait(
         faceFill.position.set(-1.5, 2.0, 3.2);
         const rimAccent = new THREE.DirectionalLight('#8b5cf6', 1.4);
         rimAccent.position.set(-2.2, 2.2, -1.8);
-        scene.add(hemi, keyLight, faceFill, rimAccent);
+        scene.add(ambient, hemi, keyLight, faceFill, rimAccent);
 
         const snapCustom: CharacterCustomization = {
           ...(custom ?? CHARACTER_MAP[id].defaultCustomization),

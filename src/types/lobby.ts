@@ -94,15 +94,20 @@ export interface OutfitItemDef {
   rarity?: ItemRarity;
 }
 
+export type HeadgearKind = 'none' | 'cap' | 'helmet' | 'beret' | 'aviator' | 'goggles';
+
 export interface HairStyleItemDef {
   id: string;
   nameAr: string;
   nameEn: string;
+  headgearKind?: HeadgearKind;
   colorHex: string;
   visorHex: string;
   priceCoins: number;
   isStarter: boolean;
 }
+
+export type HeadgearItemDef = HairStyleItemDef;
 
 export type GlooWallSkinId = 'gloo_obsidian' | 'gloo_gold' | 'gloo_ivory';
 
@@ -116,6 +121,8 @@ export interface CharacterCustomization {
   equipRifle: boolean;
   weaponId?: WeaponSlotId;
   glooSkinId?: GlooWallSkinId;
+  backpackId?: BackpackId;
+  meleeId?: MeleeId;
 }
 
 export interface CharacterDef {
@@ -196,6 +203,8 @@ export interface PlayerProfile {
   updatedAt: number;
 }
 
+export type AimPrecisionMode = 'default' | 'precise_on_scope' | 'full_control';
+
 export interface AppSettings {
   language: Language;
   graphicsTier: GraphicsTier;
@@ -207,6 +216,7 @@ export interface AppSettings {
   voiceVolume: number;
   sensitivity: number;
   aimSensitivity: number;
+  aimPrecision: AimPrecisionMode;
   sensGeneral: number;
   sensRedDot: number;
   sens2x: number;

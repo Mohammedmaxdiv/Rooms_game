@@ -1,18 +1,22 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Cross,
   Crosshair,
   Eye,
+  Footprints,
   Heart,
   PackageOpen,
   Pause,
   RefreshCw,
   Shield,
+  Smile,
   Volume2,
 } from 'lucide-react';
+import { EMOTE_CATALOG } from '../data/characters';
 import { MatchHudSnapshot, MatchInputState } from '../game/MatchEngine';
 import { HudControlId, HudControlPlacement } from '../storage/hudLayoutStore';
-import { Language, VoiceMode } from '../types/lobby';
-import { WEAPON_CATALOG } from '../weapons/weaponCatalog';
+import { EmoteId, Language, VoiceMode } from '../types/lobby';
+import { WEAPON_CATALOG, WeaponScopeType } from '../weapons/weaponCatalog';
 import {
   CrouchPersonIcon,
   FistIcon,
@@ -81,11 +85,153 @@ function ScopeLensIcon({ className }: { className?: string }) {
   );
 }
 
-function getZoomLabel(scopeFov: number): string {
-  if (scopeFov <= 20) return 'x8';
-  if (scopeFov <= 28) return 'x4';
-  if (scopeFov <= 36) return 'x3';
-  return 'x2';
+function getZoomLabel(scopeType: WeaponScopeType): string {
+  switch (scopeType) {
+    case 'sniper_8x':
+      return 'x8';
+    case 'scope_4x':
+      return 'x4';
+    case 'scope_2x':
+      return 'x2';
+    case 'red_dot':
+      return 'RD';
+    case 'iron_spread':
+      return 'SG';
+  }
+}
+
+function WeaponScopeOverlay({
+  scopeType,
+  weaponName,
+  scopeLabel,
+  isAr,
+  isEnemyTargetLocked,
+}: {
+  scopeType: WeaponScopeType;
+  weaponName: string;
+  scopeLabel: string;
+  isAr: boolean;
+  isEnemyTargetLocked: boolean;
+}) {
+  const reticleColor = isEnemyTargetLocked ? '#ef4444' : '#f2cf66';
+
+  return (
+    <div className="fixed inset-0 pointer-events-none z-[1]">
+      {scopeType === 'sniper_8x' && (
+        <>
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at center, rgba(16,45,35,0.08) 0%, transparent 27.6vmin, rgba(0,0,0,0.94) 28.1vmin, #000000 29.2vmin)',
+            }}
+          />
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[56vmin] h-[56vmin] rounded-full overflow-hidden border-2 border-[#d4af37]/90 shadow-[0_0_0_4px_rgba(5,5,6,0.98)]">
+            <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1.5px] bg-[#d4af37]/75" />
+            <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-[#d4af37]/75" />
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[14vmin] h-[14vmin] rounded-full border border-[#d4af37]/45" />
+            <div className="absolute left-1/2 top-[calc(50%+3.5vmin)] -translate-x-1/2 w-4 h-[1.5px] bg-[#d4af37]/90" />
+            <div className="absolute left-1/2 top-[calc(50%+7vmin)] -translate-x-1/2 w-6 h-[1.5px] bg-[#d4af37]/90" />
+            <div className="absolute left-1/2 top-[calc(50%+10.5vmin)] -translate-x-1/2 w-3.5 h-[1.5px] bg-[#d4af37]/90" />
+            <div
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full"
+              style={{ backgroundColor: reticleColor, boxShadow: `0 0 8px ${reticleColor}` }}
+            />
+          </div>
+        </>
+      )}
+
+      {scopeType === 'scope_4x' && (
+        <>
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at center, transparent 23vmin, rgba(0,0,0,0.34) 23.6vmin, rgba(0,0,0,0.5) 36vmin)',
+            }}
+          />
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[46vmin] h-[46vmin] rounded-full overflow-hidden border-[2px] border-[#0f172a] shadow-[0_0_0_1.5px_rgba(212,175,55,0.65)]">
+            <svg
+              viewBox="0 0 100 100"
+              className="w-full h-full"
+            >
+              <line x1="6" y1="50" x2="41" y2="50" stroke={reticleColor} strokeWidth="0.9" strokeOpacity="0.85" />
+              <line x1="59" y1="50" x2="94" y2="50" stroke={reticleColor} strokeWidth="0.9" strokeOpacity="0.85" />
+              <line x1="50" y1="57" x2="50" y2="92" stroke={reticleColor} strokeWidth="1.2" strokeOpacity="0.9" />
+              <path d="M46 53 L50 47.5 L54 53" fill="none" stroke={reticleColor} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              <line x1="46.5" y1="62" x2="53.5" y2="62" stroke={reticleColor} strokeWidth="0.9" />
+              <line x1="47.5" y1="70" x2="52.5" y2="70" stroke={reticleColor} strokeWidth="0.9" />
+            </svg>
+          </div>
+        </>
+      )}
+
+      {scopeType === 'scope_2x' && (
+        <>
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at center, transparent 18vmin, rgba(0,0,0,0.22) 18.6vmin, rgba(0,0,0,0.36) 34vmin)',
+            }}
+          />
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[36vmin] h-[36vmin] rounded-full overflow-hidden border-[2px] border-[#0f172a] shadow-[0_0_0_1.5px_rgba(96,165,250,0.65)]">
+            <svg
+              viewBox="0 0 100 100"
+              className="w-full h-full"
+            >
+              <circle cx="50" cy="50" r="14" fill="none" stroke={reticleColor} strokeWidth="1.15" strokeDasharray="16 6" strokeOpacity="0.85" />
+              <line x1="20" y1="50" x2="33" y2="50" stroke={reticleColor} strokeWidth="1.1" />
+              <line x1="67" y1="50" x2="80" y2="50" stroke={reticleColor} strokeWidth="1.1" />
+              <line x1="50" y1="20" x2="50" y2="33" stroke={reticleColor} strokeWidth="1.1" />
+              <line x1="50" y1="67" x2="50" y2="80" stroke={reticleColor} strokeWidth="1.1" />
+              <circle cx="50" cy="50" r="2.1" fill={reticleColor} />
+            </svg>
+          </div>
+        </>
+      )}
+
+      {scopeType === 'red_dot' && (
+        <>
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at center, transparent 16vmin, rgba(0,0,0,0.14) 34vmin)',
+            }}
+          />
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[30vmin] h-[24vmin] rounded-2xl border-[2px] border-[#0f172a]/80 shadow-[0_0_0_1px_rgba(147,197,253,0.45)]" />
+          <div
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full"
+            style={{
+              backgroundColor: isEnemyTargetLocked ? '#ff2d2d' : '#f87171',
+              boxShadow: `0 0 8px ${isEnemyTargetLocked ? '#ff2d2d' : '#ef4444'}`,
+            }}
+          />
+        </>
+      )}
+
+      {scopeType === 'iron_spread' && (
+        <div
+          className="absolute inset-0"
+          style={{
+            background: 'radial-gradient(circle at center, transparent 18vmin, rgba(0,0,0,0.18) 36vmin)',
+          }}
+        />
+      )}
+
+      <div
+        dir={isAr ? 'rtl' : 'ltr'}
+        className={`absolute left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded bg-[#050506]/90 border border-[#d4af37] text-[10px] font-mono font-extrabold text-[#f2cf66] whitespace-nowrap flex items-center gap-1.5 ${
+          scopeType === 'sniper_8x' ? 'top-[calc(50%+20vmin)]' : 'top-[calc(50%+20.5vmin)]'
+        }`}
+      >
+        <bdi>{weaponName}</bdi>
+        <span>•</span>
+        <bdi dir="ltr">{scopeLabel}</bdi>
+      </div>
+    </div>
+  );
 }
 
 function formatTimer(totalSec: number): string {
@@ -168,6 +314,7 @@ export function MatchHud({
   onCycleSpectator,
 }: MatchHudProps) {
   const isAr = lang === 'ar';
+  const [emoteMenuOpen, setEmoteMenuOpen] = useState(false);
   const joystickRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
   const lookRef = useRef<{ id: number; lastX: number; lastY: number } | null>(null);
   const knobRef = useRef<HTMLDivElement | null>(null);
@@ -212,6 +359,11 @@ export function MatchHud({
       onFirePanVelocityRef.current?.(0, 0);
     };
   }, [onInput]);
+
+  useEffect(() => {
+    // Clear any residual fire-stick pan velocity whenever scope mode toggles so sniper view stays rock steady
+    onFirePanVelocityRef.current?.(0, 0);
+  }, [hud.isAiming]);
 
   const handleFireStickDown = (
     e: React.PointerEvent<HTMLDivElement>,
@@ -260,13 +412,16 @@ export function MatchHud({
     if (knobEl) {
       knobEl.style.transform = `translate(${ox}px, ${oy}px)`;
     }
-    // Immediate drag-to-aim tracking beyond small center deadzone
-    if (dist > 8) {
-      onLookDelta(stepDx * 0.9, stepDy * 0.9);
+    // Widen center deadzone while scoped so thumb jitter when pressing Fire never drifts sniper crosshair
+    const dragDeadzonePx = hud.isAiming ? 15 : 9;
+    if (dist > dragDeadzonePx) {
+      const aimFactor = hud.isAiming ? 0.72 : 0.9;
+      onLookDelta(stepDx * aimFactor, stepDy * aimFactor);
     }
-    // Continuous edge-pan velocity driven at fixed dt inside MatchEngine when held near rim
+    // Continuous edge-pan velocity driven at fixed dt inside MatchEngine when intentionally held near rim
     const normDist = dist / st.maxR;
-    if (normDist > 0.78) {
+    const rimThreshold = hud.isAiming ? 0.88 : 0.78;
+    if (normDist > rimThreshold) {
       onFirePanVelocityRef.current?.(ox / st.maxR, oy / st.maxR);
     } else {
       onFirePanVelocityRef.current?.(0, 0);
@@ -454,25 +609,37 @@ export function MatchHud({
     }
     const nativeEvt = e.nativeEvent as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
     const samples = typeof nativeEvt.getCoalescedEvents === 'function' ? nativeEvt.getCoalescedEvents() : null;
-    let totalDx = 0;
-    let totalDy = 0;
-    if (samples && samples.length > 0) {
+    const directDx = e.clientX - lookRef.current.lastX;
+    const directDy = e.clientY - lookRef.current.lastY;
+    let totalDx = directDx;
+    let totalDy = directDy;
+    if (samples && samples.length > 0 && samples.length <= 16) {
+      let sumX = 0;
+      let sumY = 0;
+      let prevX = lookRef.current.lastX;
+      let prevY = lookRef.current.lastY;
       for (let i = 0; i < samples.length; i++) {
         const s = samples[i];
-        totalDx += s.clientX - lookRef.current.lastX;
-        totalDy += s.clientY - lookRef.current.lastY;
-        lookRef.current.lastX = s.clientX;
-        lookRef.current.lastY = s.clientY;
+        const sx = s.clientX - prevX;
+        const sy = s.clientY - prevY;
+        if (Math.abs(sx) < 90 && Math.abs(sy) < 90) {
+          sumX += sx;
+          sumY += sy;
+          prevX = s.clientX;
+          prevY = s.clientY;
+        }
       }
-    } else {
-      totalDx = e.clientX - lookRef.current.lastX;
-      totalDy = e.clientY - lookRef.current.lastY;
-      lookRef.current.lastX = e.clientX;
-      lookRef.current.lastY = e.clientY;
+      // Accept coalesced accumulation only when consistent with net pointer displacement (prevents driver spikes)
+      if (Math.hypot(sumX - directDx, sumY - directDy) < 28) {
+        totalDx = sumX;
+        totalDy = sumY;
+      }
     }
+    lookRef.current.lastX = e.clientX;
+    lookRef.current.lastY = e.clientY;
     const dx = Math.max(-135, Math.min(135, totalDx));
     const dy = Math.max(-135, Math.min(135, totalDy));
-    if (dx !== 0 || dy !== 0) {
+    if (Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1) {
       onLookDelta(dx, dy);
     }
   };
@@ -560,30 +727,15 @@ export function MatchHud({
         onPointerCancel={onLookUp}
       />
 
-      {/* REAL Telescopic Scope Overlay when Aiming */}
+      {/* REAL Weapon-Specific Optical Scope Overlay when Aiming */}
       {!hud.isSpectating && hud.isAiming && (
-        <div className="fixed inset-0 pointer-events-none z-[1]">
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'radial-gradient(circle at center, transparent 27%, rgba(0,0,0,0.45) 33%, rgba(0,0,0,0.92) 41%, #000000 56%)',
-            }}
-          />
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[56vmin] h-[56vmin] rounded-full border-2 border-[#d4af37]/85 shadow-[0_0_0_4px_rgba(5,5,6,0.95)]" />
-          <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-[1.5px] bg-[#d4af37]/75" />
-          <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-[#d4af37]/75" />
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[14vmin] h-[14vmin] rounded-full border border-[#d4af37]/45" />
-          <div className="absolute left-1/2 top-[calc(50%+3.5vmin)] -translate-x-1/2 w-4 h-[1.5px] bg-[#d4af37]/90" />
-          <div className="absolute left-1/2 top-[calc(50%+7vmin)] -translate-x-1/2 w-6 h-[1.5px] bg-[#d4af37]/90" />
-          <div className="absolute left-1/2 top-[calc(50%+10.5vmin)] -translate-x-1/2 w-3.5 h-[1.5px] bg-[#d4af37]/90" />
-          <div
-            dir={isAr ? 'rtl' : 'ltr'}
-            className="absolute left-1/2 top-[calc(50%+20vmin)] -translate-x-1/2 px-2.5 py-0.5 rounded bg-[#050506]/90 border border-[#d4af37] text-[10px] font-mono font-extrabold text-[#f2cf66] whitespace-nowrap"
-          >
-            {isAr ? weapon.nameAr : weapon.nameEn} • {getZoomLabel(hud.scopeFov)}
-          </div>
-        </div>
+        <WeaponScopeOverlay
+          scopeType={hud.scopeType}
+          weaponName={isAr ? weapon.nameAr : weapon.nameEn}
+          scopeLabel={hud.scopeLabel}
+          isAr={isAr}
+          isEnemyTargetLocked={hud.isEnemyTargetLocked}
+        />
       )}
 
       {/* Floating Damage Numbers (Explicit user override: Red = Headshot, Yellow = Body shot) */}
@@ -622,11 +774,11 @@ export function MatchHud({
         />
       )}
 
-      {/* Center Reticle + Locked Target Red Highlight + Hit Confirm Flash */}
+      {/* 4-Line Dynamic Blooming Crosshair + Hit Confirm Flash */}
       {!hud.isSpectating && (
         <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-[10]">
           {hud.hitConfirmKind !== 'none' && (
-            <svg viewBox="0 0 28 28" className="w-8 h-8 absolute -inset-1" style={{ color: hitColor }}>
+            <svg viewBox="0 0 28 28" className="w-8 h-8 -translate-x-1/2 -translate-y-1/2 absolute left-1/2 top-1/2" style={{ color: hitColor }}>
               <path
                 d="M4 4L10 10M24 4L18 10M4 24L10 18M24 24L18 18"
                 stroke="currentColor"
@@ -635,34 +787,65 @@ export function MatchHud({
               />
             </svg>
           )}
-          <div
-            className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform duration-75 ${
-              hud.isAiming
-                ? 'border border-transparent scale-75'
+          {(!hud.isAiming || hud.scopeType === 'iron_spread') && (() => {
+            const gap = hud.isAiming
+              ? Math.max(3, Math.round(hud.crosshairSpreadPx * 0.55))
+              : hud.crosshairSpreadPx;
+            const barColor =
+              hud.hitConfirmKind !== 'none'
+                ? hitColor
                 : hud.isEnemyTargetLocked
-                  ? 'border-2 border-[#ef4444] scale-105 shadow-[0_0_10px_rgba(239,68,68,0.75)]'
+                  ? '#ef4444'
                   : hud.isFiring
-                    ? 'border-2 border-[#fbbf24] scale-90 shadow-[0_0_8px_rgba(251,191,36,0.55)]'
-                    : 'border border-white/85'
-            }`}
-          >
-            <div
-              className={`rounded-full ${hud.isFiring || hud.isEnemyTargetLocked ? 'w-2 h-2' : 'w-1.5 h-1.5'}`}
-              style={{
-                backgroundColor:
-                  hud.hitConfirmKind !== 'none'
-                    ? hitColor
-                    : hud.isEnemyTargetLocked
-                      ? '#ef4444'
-                      : hud.isFiring
-                        ? '#fbbf24'
-                        : '#ffffff',
-              }}
-            />
-          </div>
-          {hud.isFiring && !hud.isAiming && (
-            <div className="absolute -inset-2 pointer-events-none border border-[#f59e0b]/45 rounded-full" />
-          )}
+                    ? '#fbbf24'
+                    : '#ffffff';
+            const barShadow = '0 0 2px rgba(0,0,0,0.95)';
+            return (
+              <div className="relative w-0 h-0">
+                {/* Center precision dot */}
+                <div
+                  className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-[3px] h-[3px] rounded-full"
+                  style={{ backgroundColor: barColor, boxShadow: barShadow }}
+                />
+                {/* Top bar */}
+                <div
+                  className="absolute left-0 -translate-x-1/2 w-[2px] h-[5px] rounded-full transition-all duration-75"
+                  style={{
+                    bottom: `${gap}px`,
+                    backgroundColor: barColor,
+                    boxShadow: barShadow,
+                  }}
+                />
+                {/* Bottom bar */}
+                <div
+                  className="absolute left-0 -translate-x-1/2 w-[2px] h-[5px] rounded-full transition-all duration-75"
+                  style={{
+                    top: `${gap}px`,
+                    backgroundColor: barColor,
+                    boxShadow: barShadow,
+                  }}
+                />
+                {/* Left bar */}
+                <div
+                  className="absolute top-0 -translate-y-1/2 h-[2px] w-[5px] rounded-full transition-all duration-75"
+                  style={{
+                    right: `${gap}px`,
+                    backgroundColor: barColor,
+                    boxShadow: barShadow,
+                  }}
+                />
+                {/* Right bar */}
+                <div
+                  className="absolute top-0 -translate-y-1/2 h-[2px] w-[5px] rounded-full transition-all duration-75"
+                  style={{
+                    left: `${gap}px`,
+                    backgroundColor: barColor,
+                    boxShadow: barShadow,
+                  }}
+                />
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -762,6 +945,35 @@ export function MatchHud({
           />
         </div>
       </div>
+
+      {/* Heal Channeling Progress & Blocked Warning */}
+      {!hud.isSpectating && hud.isHealing && (
+        <div
+          data-testid="hud-heal-progress"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="fixed bottom-[4.3rem] left-1/2 -translate-x-1/2 bg-[#064e3b]/95 border border-[#34d399] rounded-lg px-3 py-1.5 w-44 pointer-events-none z-[26] shadow-lg"
+        >
+          <div className="flex items-center justify-between text-[10px] font-extrabold text-white mb-1">
+            <span>{isAr ? 'جاري لف الضمادة...' : 'Applying Medkit...'}</span>
+            <span className="font-mono text-[#6ee7b7]">{Math.round(hud.healProgress01 * 100)}%</span>
+          </div>
+          <div className="h-1.5 w-full bg-black/75 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[#34d399] transition-[width] duration-75"
+              style={{ width: `${Math.min(100, hud.healProgress01 * 100)}%` }}
+            />
+          </div>
+        </div>
+      )}
+      {!hud.isSpectating && !hud.isHealing && hud.healBlockedReason && (
+        <div
+          data-testid="hud-heal-blocked"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="fixed bottom-[4.3rem] left-1/2 -translate-x-1/2 bg-[#1e1b0a]/95 border border-[#f59e0b] rounded-lg px-3 py-1 text-[10px] font-extrabold text-[#fbbf24] pointer-events-none z-[26] shadow-lg whitespace-nowrap"
+        >
+          {hud.healBlockedReason}
+        </div>
+      )}
 
       {/* Bottom-Center Vitals Bar */}
       {!hud.isSpectating && (
@@ -1031,7 +1243,7 @@ export function MatchHud({
           >
             <div
               ref={fireKnobRef}
-              className="rg-btn-gold w-15 h-15 rounded-full flex flex-col items-center justify-center gap-0.5 pointer-events-none border-2 border-white/95 shadow-lg"
+              className="w-15 h-15 rounded-full flex flex-col items-center justify-center gap-0.5 pointer-events-none border-2 border-white/95 shadow-lg bg-gradient-to-b from-[#fbbf24] via-[#f59e0b] to-[#d97706] text-[#050506]"
             >
               <BulletFireIcon className="w-6.5 h-6.5 text-[#050506]" />
               <span className="text-[9px] font-black text-[#050506] leading-none">
@@ -1077,7 +1289,7 @@ export function MatchHud({
             <ScopeLensIcon className="w-5 h-5" />
             {hud.isAiming && (
               <span className="text-[8px] font-mono font-extrabold leading-none">
-                {getZoomLabel(hud.scopeFov)}
+                {getZoomLabel(hud.scopeType)}
               </span>
             )}
           </button>
@@ -1131,7 +1343,108 @@ export function MatchHud({
             <RefreshCw className={`w-4 h-4 text-[#fbbf24] ${hud.isReloading ? 'animate-spin' : ''}`} />
           </button>
 
-          {/* Gloo Wall (Preview Toggle / Confirm + Max-4 Active Indicator) */}
+          {/* Medkit Heal Button (Dedicated HUD Heal + Channeling + Cooldown) */}
+          <button
+            type="button"
+            data-testid="hud-heal-btn"
+            style={placeStyle('heal')}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              onInput({ healQueued: true });
+            }}
+            className={`w-11.5 h-11.5 sm:w-12 sm:h-12 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 shadow-md ${
+              hud.isHealing
+                ? 'bg-[#059669] text-white border-[#a7f3d0] animate-pulse'
+                : hud.healCooldownSec > 0
+                  ? 'bg-[#0b1024]/75 text-[#94a3b8] border-white/25'
+                  : hud.hp < hud.maxHp
+                    ? 'bg-[#0b1024]/94 text-[#34d399] border-[#34d399]'
+                    : 'bg-[#0b1024]/85 text-[#94a3b8] border-white/35'
+            }`}
+            aria-label={isAr ? 'علاج' : 'Medkit'}
+          >
+            <Cross className="w-4.5 h-4.5 shrink-0" />
+            <span className="text-[8px] font-mono font-extrabold leading-none">
+              {hud.isHealing
+                ? `${Math.round(hud.healProgress01 * 100)}%`
+                : hud.healCooldownSec > 0
+                  ? `${hud.healCooldownSec.toFixed(1)}s`
+                  : isAr
+                    ? 'علاج'
+                    : 'HEAL'}
+            </span>
+          </button>
+
+          {/* Sprint Lock Button (Auto-Run) */}
+          <button
+            type="button"
+            data-testid="hud-sprint-btn"
+            style={placeStyle('sprint')}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              onInput({ sprintToggleQueued: true });
+            }}
+            className={`w-11 h-11 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 shadow-md ${
+              hud.isSprintLocked
+                ? 'bg-[#fbbf24] text-[#070916] border-white'
+                : 'bg-[#0b1024]/90 text-white border-[#fbbf24]/70'
+            }`}
+            aria-label={isAr ? 'تثبيت الجري' : 'Sprint Lock'}
+          >
+            <Footprints className="w-4 h-4 shrink-0" />
+            <span className="text-[7px] font-extrabold leading-none">
+              {isAr ? 'جري' : 'RUN'}
+            </span>
+          </button>
+
+          {/* In-Match Emote Button + Quick Emote Picker */}
+          <button
+            type="button"
+            data-testid="hud-emote-btn"
+            style={placeStyle('emote')}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              setEmoteMenuOpen((v) => !v);
+            }}
+            className={`w-9.5 h-9.5 rounded-full flex items-center justify-center cursor-pointer touch-none z-[30] border-2 shadow-md ${
+              emoteMenuOpen || hud.activeEmoteId
+                ? 'bg-[#fbbf24] text-[#070916] border-white'
+                : 'bg-[#0b1024]/90 text-[#fbbf24] border-[#3b82f6]/70'
+            }`}
+            aria-label={isAr ? 'حركة' : 'Emote'}
+          >
+            <Smile className="w-4.5 h-4.5" />
+          </button>
+
+          {emoteMenuOpen && (
+            <div
+              data-testid="hud-emote-picker"
+              dir={isAr ? 'rtl' : 'ltr'}
+              className="fixed left-1/2 top-[4.5rem] -translate-x-1/2 rg-panel px-2.5 py-1.5 rounded-xl border border-[#fbbf24] flex items-center gap-1.5 z-[38] pointer-events-auto shadow-xl"
+            >
+              {EMOTE_CATALOG.map((em) => (
+                <button
+                  key={em.id}
+                  type="button"
+                  data-testid={`hud-emote-${em.id}`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onInput({ emoteId: em.id as EmoteId });
+                    setEmoteMenuOpen(false);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#111833] hover:bg-[#fbbf24] hover:text-[#070916] border border-[#3b82f6]/45 text-[10px] font-extrabold text-white cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  {isAr ? em.nameAr : em.nameEn}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Gloo Wall (Unlimited ∞ Charges + Preview Toggle / Confirm + Max-4 Active Indicator) */}
           <button
             type="button"
             style={placeStyle('gloo')}
@@ -1152,8 +1465,8 @@ export function MatchHud({
                 hud.isGlooPreviewing ? 'text-[#070916]' : 'text-[#c084fc]'
               }`}
             />
-            <span className="text-[10px] font-mono font-extrabold leading-none">
-              {hud.glooCharges}
+            <span className="text-[11px] font-mono font-black leading-none">
+              {hud.unlimitedGloo ? '∞' : hud.glooCharges}
             </span>
             <span
               className={`text-[8px] font-mono font-bold leading-none ${

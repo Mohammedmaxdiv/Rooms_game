@@ -105,25 +105,21 @@ export function resolveRoomEndpoint(
   if (room.wsPath.startsWith('local://')) {
     return {};
   }
+  const hasReachableHostIp =
+    Boolean(room.hostIp) &&
+    room.hostIp !== '127.0.0.1' &&
+    !room.hostIp.startsWith('169.254.');
   const nativeLan = getNativeLanHost();
   if (nativeLan) {
-    if (room.isLanPeer && room.hostIp && room.hostIp !== '127.0.0.1') {
+    if (room.isLanPeer && hasReachableHostIp) {
       return { host: room.hostIp, port: room.port || 8787 };
     }
     return { host: '127.0.0.1', port: room.port || 8787 };
   }
-  if (room.isLanPeer && room.hostIp && room.hostIp !== '127.0.0.1') {
+  if (room.isLanPeer && hasReachableHostIp) {
     return { host: room.hostIp, port: room.port || 3000 };
   }
-  const currentHost = window.location.hostname;
-  if (
-    isPrivateLanHost(currentHost) &&
-    room.hostIp &&
-    room.hostIp !== '127.0.0.1' &&
-    (room.hostIp !== currentHost || (room.port && room.port !== Number(window.location.port || 80)))
-  ) {
-    return { host: room.hostIp, port: room.port || 3000 };
-  }
+  // Keep same-origin WebSocket connection whenever connected to the hosting server
   return {};
 }
 

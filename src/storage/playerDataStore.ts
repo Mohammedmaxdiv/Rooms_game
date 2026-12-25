@@ -61,7 +61,14 @@ export function createInitialPlayerProfile(): PlayerProfile {
       roomsJoined: 0,
     },
     ownedOutfits: ['outfit_default', 'hoodie_black', 'tshirt_black'],
-    ownedHairstyles: ['hair_default', 'hair_silver'],
+    ownedHairstyles: [
+      'head_none',
+      'head_cap',
+      'head_helmet',
+      'head_beret',
+      'head_aviator',
+      'head_goggles',
+    ],
     ownedWeapons: [
       'ar_heavy',
       'm4a1',
@@ -104,6 +111,7 @@ export function createInitialSettings(): AppSettings {
     voiceVolume: 0.8,
     sensitivity: 1.0,
     aimSensitivity: 0.6,
+    aimPrecision: 'default',
     sensGeneral: 100,
     sensRedDot: 100,
     sens2x: 90,
@@ -130,16 +138,27 @@ function safeParseProfile(raw: string | null): PlayerProfile {
         ? parsed.avatarCharacterId
         : selectedId;
 
+    const legacyHeadMap: Record<string, string> = {
+      hair_default: 'head_none',
+      hair_obsidian: 'head_cap',
+      hair_silver: 'head_helmet',
+      hair_gold: 'head_aviator',
+      hair_brown: 'head_beret',
+    };
+
     const mergedCustomizations = buildDefaultCustomizations();
     if (parsed.customizations && typeof parsed.customizations === 'object') {
       for (const ch of CHARACTERS) {
         const saved = parsed.customizations[ch.id];
         if (saved && typeof saved === 'object') {
           const legacyWeapon = (saved.weaponId as string | undefined) === 'uzi_gold' ? 'mp5a5' : saved.weaponId;
+          const rawHead = typeof saved.hairStyleId === 'string' ? saved.hairStyleId : ch.defaultCustomization.hairStyleId;
+          const mappedHead = legacyHeadMap[rawHead] ?? (HAIRSTYLE_MAP[rawHead] ? rawHead : ch.defaultCustomization.hairStyleId);
           mergedCustomizations[ch.id] = {
             ...ch.defaultCustomization,
             glooSkinId: 'gloo_obsidian',
             ...saved,
+            hairStyleId: mappedHead,
             weaponId: legacyWeapon ?? ch.defaultCustomization.weaponId,
           };
         }
@@ -184,9 +203,11 @@ function safeParseProfile(raw: string | null): PlayerProfile {
       ownedHairstyles: Array.isArray(parsed.ownedHairstyles)
         ? Array.from(
             new Set([
-              'hair_default',
-              'hair_silver',
-              ...parsed.ownedHairstyles.filter((x) => typeof x === 'string'),
+              ...defaults.ownedHairstyles,
+              ...parsed.ownedHairstyles
+                .filter((x) => typeof x === 'string')
+                .map((x) => legacyHeadMap[x] ?? x)
+                .filter((x) => Boolean(HAIRSTYLE_MAP[x])),
             ]),
           )
         : defaults.ownedHairstyles,
@@ -282,6 +303,12 @@ function safeParseSettings(raw: string | null): AppSettings {
       voiceVolume: clamp(parsed.voiceVolume, 0, 1, defaults.voiceVolume),
       sensitivity: clamp(parsed.sensitivity, 0.3, 2.5, defaults.sensitivity),
       aimSensitivity: clamp(parsed.aimSensitivity, 0.2, 2.0, defaults.aimSensitivity),
+      aimPrecision:
+        parsed.aimPrecision === 'default' ||
+        parsed.aimPrecision === 'precise_on_scope' ||
+        parsed.aimPrecision === 'full_control'
+          ? parsed.aimPrecision
+          : defaults.aimPrecision,
       sensGeneral: clamp(parsed.sensGeneral, 0, 200, defaults.sensGeneral),
       sensRedDot: clamp(parsed.sensRedDot, 0, 200, defaults.sensRedDot),
       sens2x: clamp(parsed.sens2x, 0, 200, defaults.sens2x),

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { getGpuProfile } from '../three/webglUtils';
 import { GlooSkinDef } from '../weapons/weaponCatalog';
+import { prepareWeaponHierarchy } from '../weapons/weaponMaterials';
 
 interface WeaponPreview3DProps {
   /** URL to verified weapon .glb model */
@@ -45,11 +47,13 @@ export function WeaponPreview3D({
     const width = Math.max(container.clientWidth, 160);
     const height = Math.max(container.clientHeight, 120);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const gpu = getGpuProfile();
+    const renderer = new THREE.WebGLRenderer({ antialias: !gpu.isSoftwareGl, alpha: true });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setPixelRatio(gpu.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, gpu.recommendedMaxDpr));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.28;
+    renderer.toneMappingExposure = 1.24;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -65,8 +69,9 @@ export function WeaponPreview3D({
     camera.position.set(0, 0.28, 2.85);
     camera.lookAt(0, 0.02, 0);
 
-    // Three-point studio lighting + crisp front fill & Gold rim
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x42424d, 2.1));
+    // Three-point studio lighting + AmbientLight + crisp front fill & Gold rim
+    scene.add(new THREE.AmbientLight(0xffffff, 0.52));
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x42424d, 2.0));
     const keyLight = new THREE.DirectionalLight(0xfff1cc, 2.7);
     keyLight.position.set(3.2, 4.2, 4.2);
     scene.add(keyLight);
@@ -162,49 +167,18 @@ export function WeaponPreview3D({
         .loadAsync(modelUrl)
         .then((gltf) => {
           if (disposed) return;
-          const root = gltf.scene.clone(true);
-          root.traverse((obj) => {
-            if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-              const cloned = obj.material.clone();
-              if (!cloned.map && cloned.color.r < 0.09 && cloned.color.g < 0.09 && cloned.color.b < 0.09) {
-                cloned.color.setHex(0x5e6370);
-              }
-              if (weaponId === 'm249') {
-                cloned.color.lerp(new THREE.Color('#22c55e'), 0.24);
-              }
-              cloned.metalness = Math.min(cloned.metalness, 0.65);
-              obj.material = cloned;
-              extraMats.push(cloned);
-            }
-          });
-          const rawBox = new THREE.Box3().setFromObject(root);
-          const rawSize = rawBox.getSize(new THREE.Vector3());
-          const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.01);
-          const scale = (rawSize.x > rawSize.y * 2 || rawSize.z > rawSize.y * 2 ? 1.48 : 1.05) / maxDim;
-          root.scale.setScalar(scale);
-          root.updateMatrixWorld(true);
-
-          const scaledBox = new THREE.Box3().setFromObject(root);
-          const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
-          root.position.sub(scaledCenter);
-
-          const norm = new THREE.Group();
-          norm.add(root);
-          // Turn Z-barrel guns cleanly into broadside view for dramatic profile
-          if (rawSize.z > rawSize.x * 1.3) {
-            norm.rotation.y = -Math.PI * 0.5;
-          }
-          if (weaponId === 'm249') {
-            const drumGeo = new THREE.CylinderGeometry(0.115, 0.115, 0.15, 16);
-            const drumMat = new THREE.MeshStandardMaterial({ color: '#166534', metalness: 0.45, roughness: 0.35 });
-            extraGeos.push(drumGeo);
-            extraMats.push(drumMat);
-            const drum = new THREE.Mesh(drumGeo, drumMat);
-            drum.rotation.z = Math.PI * 0.5;
-            drum.position.set(0.02, -0.14, 0.04);
-            norm.add(drum);
-          }
-          holder.add(norm);
+          const isPistol = weaponId === 'pistol' || weaponId === 'm1911';
+          const prepared = prepareWeaponHierarchy(
+            gltf.scene,
+            weaponId ?? 'ar_heavy',
+            isPistol ? 1.05 : 1.52,
+          );
+          extraMats.push(...prepared.materials);
+          extraGeos.push(...prepared.extraGeometries);
+          prepared.root.updateMatrixWorld(true);
+          const center = new THREE.Box3().setFromObject(prepared.root).getCenter(new THREE.Vector3());
+          prepared.root.position.sub(center);
+          holder.add(prepared.root);
           setLoading(false);
         })
         .catch(() => {

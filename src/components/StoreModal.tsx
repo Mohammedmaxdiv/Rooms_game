@@ -29,16 +29,21 @@ import {
 } from '../data/characters';
 import { calculateLevelFromXp } from '../data/progression';
 import {
+  BackpackId,
+  CharacterCustomization,
+  EmoteId,
   GlooWallSkinId,
+  GraphicsTier,
   ItemRarity,
   Language,
+  MeleeId,
   PlayerProfile,
   VaultCategory,
   VaultItemDef,
   WeaponSlotId,
 } from '../types/lobby';
 import {
-  HairArtwork,
+  HeadgearArtwork,
   OutfitArtwork,
   VaultItemArtwork,
   WeaponThumb3D,
@@ -49,12 +54,17 @@ import {
   WeaponCategory,
   WeaponDef,
 } from '../weapons/weaponCatalog';
+import { CameraPreset } from '../three/LobbyScene';
+import { CharacterStage3D } from './CharacterStage3D';
 import { OperatorGlyph } from './OperatorGlyph';
 import { WeaponPreview3D } from './WeaponPreview3D';
 
 interface StoreModalProps {
   profile: PlayerProfile;
+  customization: CharacterCustomization;
   lang: Language;
+  graphicsTier?: GraphicsTier;
+  shadowsEnabled?: boolean;
   onSelectCharacter: (id: PlayerProfile['selectedCharacterId']) => void;
   onEquipWeapon: (weaponId: WeaponSlotId) => void;
   onPurchaseWeapon?: (weaponId: WeaponSlotId) => { ok: boolean; error?: string };
@@ -123,7 +133,10 @@ const CATEGORY_LABEL_AR: Record<string, string> = {
 
 export function StoreModal({
   profile,
+  customization,
   lang,
+  graphicsTier = 'medium',
+  shadowsEnabled = true,
   onSelectCharacter,
   onEquipWeapon,
   onPurchaseWeapon,
@@ -136,7 +149,7 @@ export function StoreModal({
 }: StoreModalProps) {
   const isAr = lang === 'ar';
   const levelInfo = calculateLevelFromXp(profile.totalXp);
-  const activeCustom = profile.customizations[profile.selectedCharacterId];
+  const activeCustom = customization;
   const equippedWeaponSlot: WeaponSlotId = activeCustom.equipRifle
     ? activeCustom.weaponId ?? 'ar_heavy'
     : 'none';
@@ -144,6 +157,8 @@ export function StoreModal({
 
   const [category, setCategory] = useState<StoreCategory>('weapons');
   const [weaponFilter, setWeaponFilter] = useState<WeaponFilter>('all');
+  const [heroCamPreset, setHeroCamPreset] = useState<CameraPreset>('front');
+  const [storeEmoteSignal, setStoreEmoteSignal] = useState<{ id: EmoteId; seq: number } | null>(null);
 
   const [selectedWeaponId, setSelectedWeaponId] = useState<WeaponDef['id']>('ar_heavy');
   const [selectedOutfitId, setSelectedOutfitId] = useState<string>(
@@ -239,7 +254,7 @@ export function StoreModal({
     },
     {
       id: 'hair',
-      label: isAr ? 'الشعر' : 'HAIR',
+      label: isAr ? 'القبعات والنظارات' : 'HEADGEAR',
       count: HAIRSTYLE_CATALOG.length,
       icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
     },
@@ -356,11 +371,11 @@ export function StoreModal({
 
   const showcaseSubtitle =
     category === 'weapons'
-      ? `${isAr ? (CATEGORY_LABEL_AR[selectedWeapon.category] ?? selectedWeapon.category) : selectedWeapon.category.toUpperCase()}${selectedWeaponMeta?.rarity ? ` · ${isAr ? RARITY_LABEL_AR[selectedWeaponMeta.rarity] : selectedWeaponMeta.rarity.toUpperCase()}` : ''}`
+      ? `${isAr ? (CATEGORY_LABEL_AR[selectedWeapon.category] ?? selectedWeapon.category) : selectedWeapon.category.toUpperCase()} · ${selectedWeapon.scopeLabel}${selectedWeaponMeta?.rarity ? ` · ${isAr ? RARITY_LABEL_AR[selectedWeaponMeta.rarity] : selectedWeaponMeta.rarity.toUpperCase()}` : ''}`
       : category === 'outfits'
         ? isAr ? (CATEGORY_LABEL_AR[selectedOutfit.category] ?? selectedOutfit.category) : selectedOutfit.category.toUpperCase()
         : category === 'hair'
-          ? isAr ? 'تصفيف الشعر والعدسة' : 'HAIR STYLE'
+          ? isAr ? 'قبعات وخوذات ونظارات 3D' : '3D HEADGEAR & EYEWEAR'
           : category === 'gloo'
             ? isAr ? 'درع تكتيكي منحني (190 HP)' : 'CURVED SHIELD (190 HP)'
             : isVaultCategory && selectedVaultItem
@@ -434,10 +449,27 @@ export function StoreModal({
                 data-testid={`store-cat-${item.id}`}
                 onClick={() => {
                   setCategory(item.id);
-                  if (item.id === 'backpacks') setSelectedVaultId(BACKPACK_CATALOG[0].id);
-                  if (item.id === 'melee') setSelectedVaultId(MELEE_CATALOG[0].id);
-                  if (item.id === 'surfboards') setSelectedVaultId(SURFBOARD_CATALOG[0].id);
-                  if (item.id === 'emotes') setSelectedVaultId(EMOTE_CATALOG[0].id);
+                  if (item.id === 'backpacks') {
+                    setSelectedVaultId(BACKPACK_CATALOG[0].id);
+                    setHeroCamPreset('back');
+                  } else if (item.id === 'melee') {
+                    setSelectedVaultId(MELEE_CATALOG[0].id);
+                    setHeroCamPreset('back');
+                  } else if (item.id === 'surfboards') {
+                    setSelectedVaultId(SURFBOARD_CATALOG[0].id);
+                    setHeroCamPreset('front');
+                  } else if (item.id === 'emotes') {
+                    setSelectedVaultId(EMOTE_CATALOG[0].id);
+                    setHeroCamPreset('front');
+                    setStoreEmoteSignal((prev) => ({
+                      id: EMOTE_CATALOG[0].id as EmoteId,
+                      seq: (prev?.seq ?? 0) + 1,
+                    }));
+                  } else if (item.id === 'hair') {
+                    setHeroCamPreset('closeup');
+                  } else {
+                    setHeroCamPreset('front');
+                  }
                 }}
                 className={`h-8 sm:h-9 px-2 sm:px-3 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] font-black tracking-wide transition-colors cursor-pointer shrink-0 ${
                   active
@@ -576,7 +608,12 @@ export function StoreModal({
                     }`}
                   >
                     <div className="w-full flex-1 flex items-center justify-center bg-[#090d1e] rounded-sm">
-                      <HairArtwork hairHex={hs.colorHex} visorHex={hs.visorHex} className="w-9 h-9" />
+                      <HeadgearArtwork
+                        kind={hs.headgearKind}
+                        colorHex={hs.colorHex}
+                        visorHex={hs.visorHex}
+                        className="w-9 h-9"
+                      />
                     </div>
                     {isEq && (
                       <Check className="absolute top-1 end-1 w-3 h-3 text-[#fbbf24] stroke-[3]" />
@@ -598,7 +635,15 @@ export function StoreModal({
                     key={item.id}
                     type="button"
                     data-testid={`store-vault-${item.id}`}
-                    onClick={() => setSelectedVaultId(item.id)}
+                    onClick={() => {
+                      setSelectedVaultId(item.id);
+                      if (item.category === 'emotes') {
+                        setStoreEmoteSignal((prev) => ({
+                          id: item.id as EmoteId,
+                          seq: (prev?.seq ?? 0) + 1,
+                        }));
+                      }
+                    }}
                     className={`relative aspect-square p-1 flex flex-col items-center justify-between cursor-pointer rounded ${
                       isSelected
                         ? 'bg-[#1b2450] border-2 border-[#fbbf24]'
@@ -715,23 +760,7 @@ export function StoreModal({
               <WeaponPreview3D glooSkin={selectedGloo} accentHex={selectedGloo.trimHex} />
             )}
 
-            {category === 'outfits' && (
-              <div className="w-full h-full flex items-center justify-center p-3">
-                <div className="w-28 h-28 sm:w-36 sm:h-36 border-2 border-[#fbbf24] bg-[#0b1024]/90 flex items-center justify-center shadow-2xl rounded-2xl">
-                  <OutfitArtwork tintHex={selectedOutfit.tintHex} className="w-24 h-24 sm:w-28 sm:h-28" />
-                </div>
-              </div>
-            )}
-
-            {category === 'hair' && (
-              <div className="w-full h-full flex items-center justify-center p-3">
-                <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl border-2 border-[#fbbf24] bg-[#0b1024]/90 flex items-center justify-center shadow-2xl">
-                  <HairArtwork hairHex={selectedHair.colorHex} visorHex={selectedHair.visorHex} className="w-24 h-24 sm:w-28 sm:h-28" />
-                </div>
-              </div>
-            )}
-
-            {isVaultCategory && selectedVaultItem && (
+            {category === 'surfboards' && selectedVaultItem && (
               <div className="w-full h-full flex items-center justify-center p-3">
                 <div
                   className="w-28 h-28 sm:w-36 sm:h-36 rounded-2xl border-2 bg-[#0b1024]/90 flex flex-col items-center justify-center gap-1.5 shadow-2xl"
@@ -748,13 +777,79 @@ export function StoreModal({
               </div>
             )}
 
-            {category === 'characters' && (
-              <div className="w-full h-full flex items-center justify-center p-3">
-                <div className="w-28 h-28 sm:w-36 sm:h-36 border-2 border-[#fbbf24] bg-[#0b1024] overflow-hidden shadow-2xl rounded-xl">
-                  <OperatorGlyph characterId={selectedChar.id} />
+            {(category === 'outfits' ||
+              category === 'hair' ||
+              category === 'backpacks' ||
+              category === 'melee' ||
+              category === 'emotes' ||
+              category === 'characters') && (() => {
+              const previewChar =
+                category === 'characters'
+                  ? selectedChar
+                  : CHARACTERS.find((c) => c.id === profile.selectedCharacterId) ?? CHARACTERS[0];
+              const previewCustom: CharacterCustomization = {
+                ...(category === 'characters'
+                  ? profile.customizations[selectedChar.id]
+                  : activeCustom),
+                ...(category === 'outfits'
+                  ? { outfitId: selectedOutfit.id, outfitTintHex: selectedOutfit.tintHex }
+                  : {}),
+                ...(category === 'hair'
+                  ? {
+                      hairStyleId: selectedHair.id,
+                      hairColorHex: selectedHair.colorHex,
+                      visorHex: selectedHair.visorHex,
+                    }
+                  : {}),
+                ...(category === 'backpacks' && selectedVaultItem
+                  ? { backpackId: selectedVaultItem.id as BackpackId }
+                  : {}),
+                ...(category === 'melee' && selectedVaultItem
+                  ? { meleeId: selectedVaultItem.id as MeleeId }
+                  : {}),
+              };
+
+              return (
+                <div className="w-full h-full relative">
+                  <CharacterStage3D
+                    character={previewChar}
+                    customization={previewCustom}
+                    graphicsTier={graphicsTier}
+                    shadowsEnabled={shadowsEnabled}
+                    cameraPreset={heroCamPreset}
+                    zoom={heroCamPreset === 'closeup' ? 1.12 : 1.02}
+                    emoteSignal={category === 'emotes' ? storeEmoteSignal : null}
+                    isAr={isAr}
+                  />
+                  <div className="absolute top-2 inset-x-2 z-10 flex items-center justify-between gap-2 pointer-events-auto">
+                    <div className="flex items-center gap-1">
+                      {(['front', 'back', 'closeup'] as CameraPreset[]).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setHeroCamPreset(p)}
+                          className={`h-5 px-1.5 rounded text-[9px] font-extrabold cursor-pointer ${
+                            heroCamPreset === p
+                              ? 'bg-[#fbbf24] text-[#070916]'
+                              : 'bg-[#070916]/85 text-white border border-white/15'
+                          }`}
+                        >
+                          {p === 'front'
+                            ? isAr ? 'أمام' : 'Front'
+                            : p === 'back'
+                              ? isAr ? 'خلف' : 'Back'
+                              : isAr ? 'رأس' : 'Head'}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1 text-[9px] font-bold text-[#93c5fd] pointer-events-none">
+                      <RotateCw className="w-3 h-3 text-[#fbbf24]" />
+                      <span>{isAr ? 'اسحب للتدوير 360°' : 'Drag 360°'}</span>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Bottom Title Strip + Real Stats + Buy/Equip CTA */}
@@ -803,7 +898,7 @@ export function StoreModal({
             </div>
 
             {category === 'weapons' && (
-              <div className="grid grid-cols-4 gap-2 text-[9px] font-mono tabular-nums pt-1 border-t border-white/10">
+              <div className="grid grid-cols-5 gap-1.5 text-[9px] font-mono tabular-nums pt-1 border-t border-white/10">
                 <div>
                   <div className="text-[#94a3b8]">{isAr ? 'الضرر' : 'DMG'}</div>
                   <div className="text-white font-bold">{selectedWeapon.damage}</div>
@@ -818,7 +913,18 @@ export function StoreModal({
                 </div>
                 <div>
                   <div className="text-[#94a3b8]">{isAr ? 'المدى' : 'RNG'}</div>
-                  <div className="text-white font-bold">{selectedWeapon.range}m</div>
+                  <div className="text-[#60a5fa] font-bold whitespace-nowrap">
+                    {selectedWeapon.rangeScore}{' '}
+                    <span className="text-[8px] text-[#94a3b8]" dir="ltr">
+                      ({selectedWeapon.optimalRangeM}m)
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[#94a3b8]">{isAr ? 'المنظار' : 'SCOPE'}</div>
+                  <div className="text-white font-bold truncate" dir="ltr">
+                    {selectedWeapon.scopeLabel}
+                  </div>
                 </div>
               </div>
             )}

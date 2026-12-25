@@ -30,6 +30,7 @@ import { CameraPreset } from '../three/LobbyScene';
 import {
   CharacterCustomization,
   CharacterId,
+  EmoteId,
   GlooWallSkinId,
   Language,
   PlayerProfile,
@@ -37,6 +38,7 @@ import {
   VaultItemDef,
   WeaponSlotId,
 } from '../types/lobby';
+import { HeadgearArtwork } from '../ui/VaultArtwork';
 import { GLOO_WALL_SKINS } from '../weapons/weaponCatalog';
 import { OperatorGlyph } from './OperatorGlyph';
 
@@ -54,6 +56,7 @@ interface CustomizeCharacterModalProps {
   onUpdateCustomization: (id: CharacterId, patch: Partial<CharacterCustomization>) => void;
   onEquipVaultItem?: (category: VaultCategory, itemId: string) => void;
   onPurchaseVaultItem?: (itemId: string) => { ok: boolean; error?: string };
+  onPlayEmote?: (id: EmoteId) => void;
   onResetCustomization: (id: CharacterId) => void;
 }
 
@@ -75,6 +78,7 @@ export function CustomizeCharacterModal({
   onUpdateCustomization,
   onEquipVaultItem,
   onPurchaseVaultItem,
+  onPlayEmote,
   onResetCustomization,
 }: CustomizeCharacterModalProps) {
   const isAr = lang === 'ar';
@@ -107,7 +111,7 @@ export function CustomizeCharacterModal({
     { id: 'characters', label: isAr ? 'الشخصيات' : 'Heroes', icon: <Users className="w-3 h-3" /> },
     { id: 'outfits', label: isAr ? 'الملابس' : 'Outfits', icon: <Shirt className="w-3 h-3" /> },
     { id: 'weapons', label: isAr ? 'الأسلحة' : 'Weapons', icon: <Crosshair className="w-3 h-3" /> },
-    { id: 'hair', label: isAr ? 'الشعر' : 'Hair', icon: <Sparkles className="w-3 h-3" /> },
+    { id: 'hair', label: isAr ? 'القبعات والنظارات' : 'Headgear', icon: <Sparkles className="w-3 h-3" /> },
     { id: 'vault', label: isAr ? 'التجهيزات' : 'Gear', icon: <Backpack className="w-3 h-3" /> },
     { id: 'gloo', label: isAr ? 'جدران الحماية' : 'Shields', icon: <Shield className="w-3 h-3" /> },
     { id: 'identity', label: isAr ? 'الهوية' : 'ID', icon: <User className="w-3 h-3" /> },
@@ -140,6 +144,7 @@ export function CustomizeCharacterModal({
               key={item.id}
               type="button"
               onClick={() => {
+                if (item.category === 'emotes') onPlayEmote?.(item.id as EmoteId);
                 if (!owned) onPurchaseVaultItem?.(item.id);
                 else onEquipVaultItem?.(item.category, item.id);
               }}
@@ -440,15 +445,17 @@ export function CustomizeCharacterModal({
                             visorHex: hs.visorHex,
                           })
                         }
-                        className={`flex items-center gap-1.5 rounded-lg border p-2 transition cursor-pointer ${
+                        className={`flex items-center gap-1.5 rounded-lg border p-1.5 transition cursor-pointer ${
                           isEquipped
                             ? 'bg-[#1b2450] border-[#fbbf24]'
                             : 'bg-[#070916] border-white/15 hover:border-[#3b82f6]'
                         }`}
                       >
-                        <span
-                          className="w-5 h-5 rounded-full border border-[#fbbf24] shrink-0"
-                          style={{ backgroundColor: hs.colorHex }}
+                        <HeadgearArtwork
+                          kind={hs.headgearKind}
+                          colorHex={hs.colorHex}
+                          visorHex={hs.visorHex}
+                          className="w-7 h-7 shrink-0"
                         />
                         <div className="text-start min-w-0">
                           <div className="text-[10px] font-bold text-white truncate">

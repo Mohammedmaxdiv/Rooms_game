@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { WEAPON_CATALOG, WeaponDef } from '../weapons/weaponCatalog';
+import { prepareWeaponHierarchy } from './weaponMaterials';
 
-const CACHE_PREFIX = 'rg_wpn_thumb_v2_';
+const CACHE_PREFIX = 'rg_wpn_thumb_v3_';
 const WIDTH = 220;
 const HEIGHT = 124;
 
@@ -138,8 +139,9 @@ export function requestWeaponThumbnail(weaponId: WeaponDef['id']): Promise<strin
         bgTex = buildWeaponBackdrop(def.category);
         scene.background = bgTex;
 
-        scene.add(new THREE.HemisphereLight('#ffffff', '#1e293b', 2.0));
-        const key = new THREE.DirectionalLight('#fff5db', 2.6);
+        scene.add(new THREE.AmbientLight('#ffffff', 0.55));
+        scene.add(new THREE.HemisphereLight('#ffffff', '#1e293b', 1.9));
+        const key = new THREE.DirectionalLight('#fff5db', 2.5);
         key.position.set(2.5, 3.4, 4.0);
         const rim = new THREE.DirectionalLight(
           def.category === 'lmg' ? '#22c55e' : def.category === 'sniper' ? '#38bdf8' : '#fbbf24',
@@ -149,53 +151,23 @@ export function requestWeaponThumbnail(weaponId: WeaponDef['id']): Promise<strin
         scene.add(key, rim);
 
         const gltf = await loader.loadAsync(def.modelUrl);
-        const root = gltf.scene.clone(true);
-        root.traverse((obj) => {
-          if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
-            const clonedMat = obj.material.clone();
-            if (!clonedMat.map && clonedMat.color.r < 0.09 && clonedMat.color.g < 0.09 && clonedMat.color.b < 0.09) {
-              clonedMat.color.setHex(0x64748b);
-            }
-            if (weaponId === 'm249') {
-              clonedMat.color.lerp(new THREE.Color('#22c55e'), 0.22);
-            }
-            clonedMat.metalness = Math.min(clonedMat.metalness, 0.7);
-            obj.material = clonedMat;
-            disposeMats.push(clonedMat);
-          }
-        });
-
-        const rawBox = new THREE.Box3().setFromObject(root);
-        const rawSize = rawBox.getSize(new THREE.Vector3());
-        const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.01);
-        const normScale = (def.category === 'pistol' ? 0.92 : 1.56) / maxDim;
-        root.scale.setScalar(normScale);
-        root.updateMatrixWorld(true);
-
-        const scaledBox = new THREE.Box3().setFromObject(root);
-        const center = scaledBox.getCenter(new THREE.Vector3());
-        root.position.sub(center);
+        const prepared = prepareWeaponHierarchy(
+          gltf.scene,
+          weaponId,
+          def.category === 'pistol' ? 0.92 : 1.56,
+        );
+        disposeMats.push(...prepared.materials);
+        disposeGeos.push(...prepared.extraGeometries);
 
         const pivot = new THREE.Group();
-        pivot.add(root);
-        if (rawSize.z > rawSize.x * 1.3) {
-          pivot.rotation.y = -Math.PI * 0.5;
-        }
-        // Subtle 3/4 dynamic weapon showcase tilt matching reference arsenal cards
-        pivot.rotation.y += 0.22;
-        pivot.rotation.x = 0.06;
+        pivot.add(prepared.root);
+        prepared.root.updateMatrixWorld(true);
+        const center = new THREE.Box3().setFromObject(prepared.root).getCenter(new THREE.Vector3());
+        prepared.root.position.sub(center);
 
-        // Add distinctive tactical box drum + bipod cue on M249 heavy LMG
-        if (weaponId === 'm249') {
-          const drumGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.14, 14);
-          const drumMat = new THREE.MeshStandardMaterial({ color: '#166534', metalness: 0.5, roughness: 0.35 });
-          disposeGeos.push(drumGeo);
-          disposeMats.push(drumMat);
-          const drum = new THREE.Mesh(drumGeo, drumMat);
-          drum.rotation.z = Math.PI * 0.5;
-          drum.position.set(0.02, -0.13, 0.04);
-          pivot.add(drum);
-        }
+        // Clean hero broadside 3/4 framing
+        pivot.rotation.y = 0.22;
+        pivot.rotation.x = 0.06;
 
         scene.add(pivot);
 

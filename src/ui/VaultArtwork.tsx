@@ -262,33 +262,79 @@ export function OutfitArtwork({
   );
 }
 
+export function HeadgearArtwork({
+  kind,
+  colorHex,
+  visorHex,
+  className = 'w-12 h-12',
+}: {
+  kind?: string;
+  colorHex: string;
+  visorHex: string;
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+      {/* Head Silhouette */}
+      <ellipse cx="32" cy="36" rx="11" ry="13" fill="#d6b49c" stroke="#94a3b8" strokeWidth="1" />
+      <path d="M24 47h16l4 9H20z" fill="#1e293b" stroke="#334155" strokeWidth="1.2" />
+
+      {kind === 'cap' && (
+        <>
+          <path d="M18 30c0-9 6-14 14-14s14 5 14 14z" fill={colorHex} stroke="#fbbf24" strokeWidth="1.5" />
+          <path d="M18 29h29l7 4-25 1-11-3z" fill={colorHex} stroke="#0f172a" strokeWidth="1.2" />
+          <rect x="28" y="21" width="8" height="4" rx="1" fill="#fbbf24" />
+        </>
+      )}
+
+      {kind === 'helmet' && (
+        <>
+          <path d="M16 34c0-11 7-19 16-19s16 8 16 19l-4 4H20z" fill={colorHex} stroke="#60a5fa" strokeWidth="1.8" />
+          <rect x="22" y="28" width="20" height="5" rx="2" fill={visorHex} stroke="#070916" strokeWidth="1.2" />
+        </>
+      )}
+
+      {kind === 'beret' && (
+        <>
+          <path d="M16 27c2-9 12-13 21-12 9 1 13 6 10 13l-15 2z" fill={colorHex} stroke="#fbbf24" strokeWidth="1.5" />
+          <rect x="20" y="27" width="24" height="3.2" rx="1" fill="#0f172a" />
+          <circle cx="38" cy="21" r="2.2" fill="#fbbf24" />
+        </>
+      )}
+
+      {kind === 'aviator' && (
+        <>
+          <rect x="19" y="29" width="11" height="7.5" rx="3" fill={visorHex} stroke="#fbbf24" strokeWidth="1.6" />
+          <rect x="34" y="29" width="11" height="7.5" rx="3" fill={visorHex} stroke="#fbbf24" strokeWidth="1.6" />
+          <line x1="30" y1="31.5" x2="34" y2="31.5" stroke="#fbbf24" strokeWidth="2" />
+        </>
+      )}
+
+      {kind === 'goggles' && (
+        <>
+          <rect x="17" y="29.5" width="30" height="4.5" rx="1.5" fill={colorHex} />
+          <rect x="20" y="27.5" width="10.5" height="8" rx="2" fill={visorHex} stroke="#94a3b8" strokeWidth="1.5" />
+          <rect x="33.5" y="27.5" width="10.5" height="8" rx="2" fill={visorHex} stroke="#94a3b8" strokeWidth="1.5" />
+        </>
+      )}
+
+      {(!kind || kind === 'none') && (
+        <circle cx="32" cy="36" r="14" fill="none" stroke="#64748b" strokeWidth="1.5" strokeDasharray="3 3" />
+      )}
+    </svg>
+  );
+}
+
 export function HairArtwork({
   hairHex,
   visorHex,
+  kind,
   className = 'w-12 h-12',
 }: {
   hairHex: string;
   visorHex: string;
+  kind?: string;
   className?: string;
 }) {
-  const darkHair =
-    hairHex.toLowerCase() === '#15151a' || hairHex.toLowerCase() === '#4a3222';
-  return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      {/* Neck & Collar */}
-      <path d="M24 44h16l5 12H19z" fill="#1e293b" stroke="#334155" strokeWidth="1.5" />
-      {/* Head Silhouette */}
-      <ellipse cx="32" cy="31" rx="12" ry="14" fill="#d6b49c" stroke="#94a3b8" strokeWidth="1" />
-      {/* Sculpted Tactical Hair */}
-      <path
-        d="M19 29c0-10 6-18 14-18 8 0 13 7 13 17-3-4-6-6-10-6-4 3-9 3-13 1-1.5 1-3 3-4 6z"
-        fill={hairHex}
-        stroke={darkHair ? '#94a3b8' : '#0f172a'}
-        strokeWidth="1.5"
-      />
-      <path d="M25 13l5-5 4 4 6-3-2 7" fill={hairHex} stroke={darkHair ? '#64748b' : '#0f172a'} strokeWidth="1.2" />
-      {/* Tactical Visor */}
-      <path d="M22 27h20l-2 5.5H24z" fill={visorHex} stroke="#070916" strokeWidth="1.3" />
-    </svg>
-  );
+  return <HeadgearArtwork kind={kind} colorHex={hairHex} visorHex={visorHex} className={className} />;
 }

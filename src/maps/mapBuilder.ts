@@ -7,6 +7,7 @@ export interface BuiltMap {
   group: THREE.Group;
   colliders: AabbCollider[];
   bulletMeshes: THREE.Object3D[];
+  update?: (elapsed: number) => void;
   dispose: () => void;
 }
 
@@ -34,19 +35,84 @@ function createCanvasTexture(
   return tex;
 }
 
-function createSkyTex(topHex: string, horizonHex: string): THREE.CanvasTexture {
+function hash2(ix: number, iy: number): number {
+  const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function valueNoise2D(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy);
+  const b = hash2(ix + 1, iy);
+  const c = hash2(ix, iy + 1);
+  const d = hash2(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function fbmCloud2D(x: number, y: number): number {
+  let v = 0;
+  let amp = 0.52;
+  let freq = 1;
+  for (let o = 0; o < 4; o++) {
+    v += amp * valueNoise2D(x * freq, y * freq);
+    freq *= 2.05;
+    amp *= 0.48;
+  }
+  return v;
+}
+
+function createProceduralCloudSkyTex(topHex: string, horizonHex: string, isDarkMood: boolean): THREE.CanvasTexture {
+  const w = 512;
+  const h = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = 8;
-  canvas.height = 256;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
   grad.addColorStop(0, topHex);
-  grad.addColorStop(0.55, horizonHex);
+  grad.addColorStop(0.54, horizonHex);
   grad.addColorStop(1, horizonHex);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 8, 256);
+  ctx.fillRect(0, 0, w, h);
+
+  // Paint soft multi-octave cumulus cloud wisps onto upper hemisphere (v < 0.55)
+  const img = ctx.getImageData(0, 0, w, h);
+  const data = img.data;
+  const cloudR = isDarkMood ? 205 : 252;
+  const cloudG = isDarkMood ? 214 : 253;
+  const cloudB = isDarkMood ? 228 : 255;
+
+  for (let py = 0; py < h * 0.58; py++) {
+    const vNorm = py / h;
+    // Fade clouds cleanly toward zenith and horizon band
+    const bandMask = Math.sin(Math.min(1, vNorm / 0.56) * Math.PI);
+    const elevationWeight = Math.pow(Math.max(0, bandMask), 0.72);
+    for (let px = 0; px < w; px++) {
+      // Tile seamlessly horizontally using periodic cos/sin coords
+      const theta = (px / w) * Math.PI * 2;
+      const nx = Math.cos(theta) * 2.4 + 4.0;
+      const nz = Math.sin(theta) * 2.4 + 4.0;
+      const n = fbmCloud2D(nx * 1.45 + vNorm * 2.2, nz * 1.45 + vNorm * 3.8);
+      const density = Math.max(0, (n - 0.44) / 0.38) * elevationWeight;
+      if (density > 0.01) {
+        const idx = (py * w + px) * 4;
+        const alpha = Math.min(0.84, density * (isDarkMood ? 0.52 : 0.88));
+        data[idx] = Math.round(data[idx] * (1 - alpha) + cloudR * alpha);
+        data[idx + 1] = Math.round(data[idx + 1] * (1 - alpha) + cloudG * alpha);
+        data[idx + 2] = Math.round(data[idx + 2] * (1 - alpha) + cloudB * alpha);
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
   return tex;
 }
 
@@ -146,27 +212,32 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
   };
 
   if (mapId === 'white_room') {
-    // Soft matte off-white architectural tiles so depth/HUD/enemies read crisply without glare or eye fatigue
+    // Crisp matte architectural tiles with clear grout lines + directional shading so zero glare/washout
     const whiteFloorTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
-          ctx.fillStyle = '#e5e7eb';
+          ctx.fillStyle = '#c9d1dc';
           ctx.fillRect(0, 0, s, s);
-          ctx.strokeStyle = 'rgba(130,138,152,0.34)';
-          ctx.lineWidth = 3;
+          ctx.fillStyle = '#d8dfe8';
+          ctx.fillRect(4, 4, s / 2 - 6, s / 2 - 6);
+          ctx.fillRect(s / 2 + 2, s / 2 + 2, s / 2 - 6, s / 2 - 6);
+          ctx.strokeStyle = 'rgba(72, 86, 108, 0.42)';
+          ctx.lineWidth = 4;
           ctx.strokeRect(2, 2, s - 4, s - 4);
         },
-        22,
-        8,
+        34,
+        14,
         maxAniso,
       ),
     );
     const whiteWallTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
-          ctx.fillStyle = '#eceef2';
+          ctx.fillStyle = '#dfe4ec';
           ctx.fillRect(0, 0, s, s);
-          ctx.strokeStyle = 'rgba(148,156,170,0.32)';
+          ctx.fillStyle = '#cdd5e0';
+          ctx.fillRect(0, 0, s, 26);
+          ctx.strokeStyle = 'rgba(92, 104, 124, 0.35)';
           ctx.lineWidth = 3;
           ctx.strokeRect(3, 3, s - 6, s - 6);
           ctx.beginPath();
@@ -174,68 +245,110 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
           ctx.lineTo(s, s / 2);
           ctx.stroke();
         },
-        8,
+        16,
         3,
+        maxAniso,
+      ),
+    );
+    const crateTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#7b5b3c';
+          ctx.fillRect(0, 0, s, s);
+          ctx.strokeStyle = '#47321d';
+          ctx.lineWidth = 10;
+          ctx.strokeRect(5, 5, s - 10, s - 10);
+          ctx.beginPath();
+          ctx.moveTo(12, 12);
+          ctx.lineTo(s - 12, s - 12);
+          ctx.stroke();
+        },
+        1,
+        1,
         maxAniso,
       ),
     );
 
     const whiteFloorMat = trackMat(
-      new THREE.MeshStandardMaterial({ map: whiteFloorTex, roughness: 0.9, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: whiteFloorTex, roughness: 0.88, metalness: 0.04 }),
     );
     const whiteWallMat = trackMat(
-      new THREE.MeshStandardMaterial({ map: whiteWallTex, roughness: 0.88, metalness: 0.02 }),
+      new THREE.MeshStandardMaterial({ map: whiteWallTex, roughness: 0.84, metalness: 0.05 }),
     );
     const whitePlatformMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#dcdfe5', roughness: 0.84, metalness: 0.03 }),
+      new THREE.MeshStandardMaterial({ color: '#cfd6e1', roughness: 0.8, metalness: 0.06 }),
     );
     const edgeLineMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: '#b4bac6', roughness: 0.78, metalness: 0.06 }),
+      new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.65, metalness: 0.16 }),
+    );
+    const alphaAccentMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.45, metalness: 0.2 }),
+    );
+    const bravoAccentMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.45, metalness: 0.2 }),
+    );
+    const woodCrateMat = trackMat(
+      new THREE.MeshStandardMaterial({ map: crateTex, roughness: 0.82, metalness: 0.06 }),
+    );
+    const concreteCoverMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.78, metalness: 0.08 }),
     );
 
-    // Flat pure white arena floor inside the open-sky sealed rectangular room (88m x 32m, NO ROOF!)
     const floor = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(92, 36)),
+      trackGeo(new THREE.PlaneGeometry(134, 52)),
       whiteFloorMat,
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     group.add(floor);
 
-    // Tall sealed white perimeter walls — 18m HIGH with open sky above (NO ceiling/roof!)
-    const wallH = 18;
-    const wallT = 1.6;
-    addBox('wr_outer_n', 0, 0, -16.8, 91.2, wallH, wallT, whiteWallMat, { walkableTop: false, castShadow: false });
-    addBox('wr_outer_s', 0, 0, 16.8, 91.2, wallH, wallT, whiteWallMat, { walkableTop: false, castShadow: false });
-    addBox('wr_outer_w', -44.8, 0, 0, wallT, wallH, 35.2, whiteWallMat, { walkableTop: false, castShadow: false });
-    addBox('wr_outer_e', 44.8, 0, 0, wallT, wallH, 35.2, whiteWallMat, { walkableTop: false, castShadow: false });
+    // Open-sky 7.2m perimeter walls with dark cap trim so bright blue sky & clouds surround the horizon!
+    const wallH = 7.2;
+    const wallT = 1.8;
+    addBox('wr_outer_n', 0, 0, -24.1, 133.2, wallH, wallT, whiteWallMat, { walkableTop: false, castShadow: true });
+    addBox('wr_outer_s', 0, 0, 24.1, 133.2, wallH, wallT, whiteWallMat, { walkableTop: false, castShadow: true });
+    addBox('wr_outer_w', -65.7, 0, 0, wallT, wallH, 50.0, whiteWallMat, { walkableTop: false, castShadow: true });
+    addBox('wr_outer_e', 65.7, 0, 0, wallT, wallH, 50.0, whiteWallMat, { walkableTop: false, castShadow: true });
+    addBox('wr_outer_cap_n', 0, wallH, -24.1, 133.4, 0.38, 2.0, edgeLineMat, { walkableTop: false, blocksBullets: false, castShadow: false });
+    addBox('wr_outer_cap_s', 0, wallH, 24.1, 133.4, 0.38, 2.0, edgeLineMat, { walkableTop: false, blocksBullets: false, castShadow: false });
 
-    // Alpha High Open Base (West short end: raised 4.2m high, NO roof, NO doors!)
-    const roomY = 4.2;
-    addBox('wr_a_floor', -38.75, 0, 0, 10.5, roomY, 14.0, whitePlatformMat, { walkableTop: true, castShadow: false });
-    addBox('wr_a_lip', -33.55, roomY - 0.18, 0, 0.25, 0.18, 14.0, edgeLineMat, { walkableTop: false, blocksBullets: false, castShadow: false });
-    addBox('wr_a_side_n', -38.75, roomY, -7.4, 10.5, 4.0, 0.8, whiteWallMat, { castShadow: false });
-    addBox('wr_a_side_s', -38.75, roomY, 7.4, 10.5, 4.0, 0.8, whiteWallMat, { castShadow: false });
+    // Alpha High Open Base (West end: raised 4.4m high, open sky, team blue stripe)
+    const roomY = 4.4;
+    addBox('wr_a_floor', -58.05, 0, 0, 13.5, roomY, 21.0, whitePlatformMat, { walkableTop: true, castShadow: true });
+    addBox('wr_a_lip', -51.35, roomY - 0.24, 0, 0.36, 0.24, 21.0, alphaAccentMat, { walkableTop: false, blocksBullets: false, castShadow: false });
+    addBox('wr_a_side_n', -58.05, roomY, -11.0, 13.5, 3.2, 0.9, whiteWallMat, { castShadow: true });
+    addBox('wr_a_side_s', -58.05, roomY, 11.0, 13.5, 3.2, 0.9, whiteWallMat, { castShadow: true });
 
-    // Difficult narrow flank jump ledges (1.05m jump delta > 0.76m auto-climb -> MUST jump carefully to re-enter!)
-    addBox('wr_a_ldg_1', -32.4, 0, -10.6, 1.35, 1.05, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
-    addBox('wr_a_ldg_2', -32.4, 0, -8.3, 1.35, 2.1, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
-    addBox('wr_a_ldg_3', -32.4, 0, -5.9, 1.35, 3.15, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
+    // Flank jump ledges for Alpha side
+    addBox('wr_a_ldg_1', -50.2, 0, -15.5, 1.55, 1.1, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
+    addBox('wr_a_ldg_2', -50.2, 0, -12.6, 1.55, 2.2, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
+    addBox('wr_a_ldg_3', -50.2, 0, -9.5, 1.55, 3.3, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
 
-    // Bravo High Open Base (East short end: raised 4.2m high, NO roof, NO doors, ~74m away!)
-    addBox('wr_b_floor', 38.75, 0, 0, 10.5, roomY, 14.0, whitePlatformMat, { walkableTop: true, castShadow: false });
-    addBox('wr_b_lip', 33.55, roomY - 0.18, 0, 0.25, 0.18, 14.0, edgeLineMat, { walkableTop: false, blocksBullets: false, castShadow: false });
-    addBox('wr_b_side_n', 38.75, roomY, -7.4, 10.5, 4.0, 0.8, whiteWallMat, { castShadow: false });
-    addBox('wr_b_side_s', 38.75, roomY, 7.4, 10.5, 4.0, 0.8, whiteWallMat, { castShadow: false });
+    // Bravo High Open Base (East end: raised 4.4m high, open sky, team amber/gold stripe)
+    addBox('wr_b_floor', 58.05, 0, 0, 13.5, roomY, 21.0, whitePlatformMat, { walkableTop: true, castShadow: true });
+    addBox('wr_b_lip', 51.35, roomY - 0.24, 0, 0.36, 0.24, 21.0, bravoAccentMat, { walkableTop: false, blocksBullets: false, castShadow: false });
+    addBox('wr_b_side_n', 58.05, roomY, -11.0, 13.5, 3.2, 0.9, whiteWallMat, { castShadow: true });
+    addBox('wr_b_side_s', 58.05, roomY, 11.0, 13.5, 3.2, 0.9, whiteWallMat, { castShadow: true });
 
-    // Difficult narrow flank jump ledges for Bravo side
-    addBox('wr_b_ldg_1', 32.4, 0, 10.6, 1.35, 1.05, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
-    addBox('wr_b_ldg_2', 32.4, 0, 8.3, 1.35, 2.1, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
-    addBox('wr_b_ldg_3', 32.4, 0, 5.9, 1.35, 3.15, 1.35, edgeLineMat, { walkableTop: true, castShadow: false });
+    // Flank jump ledges for Bravo side
+    addBox('wr_b_ldg_1', 50.2, 0, 15.5, 1.55, 1.1, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
+    addBox('wr_b_ldg_2', 50.2, 0, 12.6, 1.55, 2.2, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
+    addBox('wr_b_ldg_3', 50.2, 0, 9.5, 1.55, 3.3, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
 
-    // Faint flat floor center stripe (no obstacle, zero height collision) for spatial orientation
+    // Midfield tactical cover walls + wooden crates creating crisp cast shadows & tactical gunfight lanes
+    addBox('wr_mid_blk_c', 0, 0, 0, 2.6, 2.1, 5.4, concreteCoverMat, { walkableTop: true, castShadow: true });
+    addBox('wr_mid_crate_n', 0, 0, -9.5, 2.0, 1.65, 2.0, woodCrateMat, { walkableTop: true, castShadow: true });
+    addBox('wr_mid_crate_s', 0, 0, 9.5, 2.0, 1.65, 2.0, woodCrateMat, { walkableTop: true, castShadow: true });
+    addBox('wr_cov_w1', -20, 0, -6.5, 1.8, 1.75, 4.4, concreteCoverMat, { walkableTop: true, castShadow: true });
+    addBox('wr_cov_w2', -20, 0, 7.5, 1.9, 1.55, 2.2, woodCrateMat, { walkableTop: true, castShadow: true });
+    addBox('wr_cov_e1', 20, 0, 6.5, 1.8, 1.75, 4.4, concreteCoverMat, { walkableTop: true, castShadow: true });
+    addBox('wr_cov_e2', 20, 0, -7.5, 1.9, 1.55, 2.2, woodCrateMat, { walkableTop: true, castShadow: true });
+    addBox('wr_cov_w3', -35, 0, 0, 1.7, 1.6, 3.6, concreteCoverMat, { walkableTop: true, castShadow: true });
+    addBox('wr_cov_e3', 35, 0, 0, 1.7, 1.6, 3.6, concreteCoverMat, { walkableTop: true, castShadow: true });
+
+    // Faint flat floor center stripe for spatial orientation
     const centerLine = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(0.45, 32)),
+      trackGeo(new THREE.PlaneGeometry(0.65, 46)),
       edgeLineMat,
     );
     centerLine.rotation.x = -Math.PI / 2;
@@ -410,15 +523,121 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     addPerimeterTrees(52, 29, 54, '#2f542d');
   }
 
-  // Sky texture & fog matched to map horizon
-  const skyTex = trackTex(createSkyTex(def.skyTopHex, def.skyHorizonHex));
+  // Sky dome with realistic multi-octave cumulus clouds + single-draw InstancedMesh 3D drifting clouds
+  const isDarkSky = mapId === 'tower_room';
+  const skyTex = trackTex(createProceduralCloudSkyTex(def.skyTopHex, def.skyHorizonHex, isDarkSky));
+  const skyDomeGeo = trackGeo(new THREE.SphereGeometry(275, 28, 16));
+  const skyDomeMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: skyTex,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  const skyDome = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+  skyDome.frustumCulled = false;
+  group.add(skyDome);
   group.userData.skyTexture = skyTex;
+
+  // Volumetric cumulus cloud cluster puffs optimized for low-end mobile GPUs (detail 1 + 10Hz transform cadence)
+  const isLowSpec =
+    typeof navigator !== 'undefined' &&
+    (((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4) <= 4 ||
+      (navigator.hardwareConcurrency ?? 4) <= 4);
+  const cloudCount = isLowSpec ? 24 : 36;
+  const cloudPuffGeo = trackGeo(new THREE.IcosahedronGeometry(1, 1));
+  const cloudPuffMat = trackMat(
+    new THREE.MeshLambertMaterial({
+      color: isDarkSky ? '#cfd7e6' : '#ffffff',
+      emissive: isDarkSky ? '#67748d' : '#eef4fc',
+      emissiveIntensity: 0.62,
+      transparent: true,
+      opacity: isDarkSky ? 0.56 : 0.86,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  const cloudDeck = new THREE.InstancedMesh(cloudPuffGeo, cloudPuffMat, cloudCount);
+  cloudDeck.castShadow = false;
+  cloudDeck.receiveShadow = false;
+  cloudDeck.frustumCulled = false;
+
+  const cloudSeeds: {
+    baseX: number;
+    y: number;
+    z: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    speed: number;
+    yaw: number;
+  }[] = [];
+
+  const puffOffsets: [number, number, number, number][] = [
+    [0, 1.8, 0, 1.3],
+    [-4.8, -0.4, 0.8, 1.0],
+    [4.9, -0.3, -0.7, 0.98],
+    [0.6, 0.4, 3.1, 0.92],
+  ];
+
+  for (let i = 0; i < cloudCount; i++) {
+    const cluster = Math.floor(i / 4);
+    const sub = i % 4;
+    const [ox, oy, oz, scaleMul] = puffOffsets[sub];
+    const ang = ((cluster * 137.5) % 360) * (Math.PI / 180);
+    const rad = 36 + ((cluster * 31) % 108);
+    const cx = Math.cos(ang) * rad + ox;
+    const cz = Math.sin(ang) * rad + oz;
+    const cy = 42 + ((cluster * 7) % 24) + oy;
+    const sx = (5.8 + (cluster % 4) * 1.45) * scaleMul;
+    const sy = (2.9 + (cluster % 3) * 0.72) * scaleMul;
+    const sz = (4.8 + (cluster % 3) * 1.15) * scaleMul;
+    cloudSeeds.push({
+      baseX: cx,
+      y: cy,
+      z: cz,
+      sx,
+      sy,
+      sz,
+      speed: 1.15 + (cluster % 4) * 0.32,
+      yaw: (cluster * 0.6) % (Math.PI * 2),
+    });
+
+    _dummy.position.set(cx, cy, cz);
+    _dummy.scale.set(sx, sy, sz);
+    _dummy.rotation.set(0, (cluster * 0.6) % (Math.PI * 2), 0);
+    _dummy.updateMatrix();
+    cloudDeck.setMatrixAt(i, _dummy.matrix);
+  }
+  cloudDeck.instanceMatrix.needsUpdate = true;
+  group.add(cloudDeck);
+
+  let lastCloudUpdate = -1;
+  const update = (elapsed: number) => {
+    skyTex.offset.x = (elapsed * 0.0022) % 1;
+    if (lastCloudUpdate >= 0 && elapsed - lastCloudUpdate < 0.095) return;
+    lastCloudUpdate = elapsed;
+    const span = 300;
+    const half = 150;
+    for (let i = 0; i < cloudCount; i++) {
+      const s = cloudSeeds[i];
+      const wrappedX = ((((s.baseX + elapsed * s.speed) % span) + span) % span) - half;
+      _dummy.position.set(wrappedX, s.y, s.z);
+      _dummy.scale.set(s.sx, s.sy, s.sz);
+      _dummy.rotation.set(0, s.yaw, 0);
+      _dummy.updateMatrix();
+      cloudDeck.setMatrixAt(i, _dummy.matrix);
+    }
+    cloudDeck.instanceMatrix.needsUpdate = true;
+  };
 
   return {
     def,
     group,
     colliders,
     bulletMeshes,
+    update,
     dispose: () => {
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());

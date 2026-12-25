@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -51,6 +51,7 @@ export function JoinRoomsScreen({
   const [statusKey, setStatusKey] = useState<ConnStatusKey>('searching');
   const [error, setError] = useState('');
   const [joiningId, setJoiningId] = useState<string | null>(null);
+  const loadInFlightRef = useRef(false);
 
   const [manualHost, setManualHost] = useState('');
   const [manualPort, setManualPort] = useState('3000');
@@ -75,6 +76,8 @@ export function JoinRoomsScreen({
   };
 
   const loadRooms = useCallback(async (hostOverride?: string, portOverride?: number, silent = false) => {
+    if (silent && loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
     if (!silent) {
       setStatusKey('searching');
       setError('');
@@ -100,6 +103,8 @@ export function JoinRoomsScreen({
               : 'Unable to reach local host.',
         );
       }
+    } finally {
+      loadInFlightRef.current = false;
     }
   }, [isAr]);
 
@@ -111,7 +116,7 @@ export function JoinRoomsScreen({
     const interval = window.setInterval(() => {
       if (joiningId || passwordTarget) return;
       void loadRooms(activeManual?.host, activeManual?.port, true);
-    }, 2500);
+    }, 4200);
     return () => window.clearInterval(interval);
   }, [loadRooms, activeManual, joiningId, passwordTarget]);
 

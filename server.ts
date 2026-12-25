@@ -91,6 +91,20 @@ function computeIpv4Broadcast(ip: string, netmask: string): string {
   return ipParts.map((oct, idx) => ((oct & maskParts[idx]) | (~maskParts[idx] & 255)) & 255).join('.');
 }
 
+function isApipaIpv4(ip: string): boolean {
+  return ip.startsWith('169.254.');
+}
+
+function getLanInterfacePriority(ip: string): number {
+  if (ip.startsWith('192.168.')) return 0;
+  if (ip.startsWith('10.')) return 1;
+  if (ip.startsWith('172.')) {
+    const second = Number(ip.split('.')[1]);
+    if (Number.isFinite(second) && second >= 16 && second <= 31) return 2;
+  }
+  return 3;
+}
+
 function getLanInterfaceInfos(): LanInterfaceInfo[] {
   const result: LanInterfaceInfo[] = [];
   const nets = os.networkInterfaces();
@@ -98,7 +112,7 @@ function getLanInterfaceInfos(): LanInterfaceInfo[] {
     const entries = nets[name];
     if (!entries) continue;
     for (const net of entries) {
-      if (net.family === 'IPv4' && !net.internal) {
+      if (net.family === 'IPv4' && !net.internal && !isApipaIpv4(net.address)) {
         result.push({
           address: net.address,
           broadcast: net.netmask ? computeIpv4Broadcast(net.address, net.netmask) : '255.255.255.255',
@@ -106,6 +120,7 @@ function getLanInterfaceInfos(): LanInterfaceInfo[] {
       }
     }
   }
+  result.sort((a, b) => getLanInterfacePriority(a.address) - getLanInterfacePriority(b.address));
   return result.length > 0 ? result : [{ address: '127.0.0.1', broadcast: '255.255.255.255' }];
 }
 

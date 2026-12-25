@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { CameraPreset, LobbySceneController, ModelLoadStatus } from '../three/LobbyScene';
-import { CharacterCustomization, CharacterDef, GraphicsTier } from '../types/lobby';
+import { CharacterCustomization, CharacterDef, EmoteId, GraphicsTier } from '../types/lobby';
 
 interface LobbyViewportProps {
   character: CharacterDef;
@@ -14,6 +14,7 @@ interface LobbyViewportProps {
   customizeOffset?: boolean;
   paused?: boolean;
   resetSignal: number;
+  emoteSignal?: { id: EmoteId; seq: number } | null;
   loadingLabel: string;
   modelErrorTitle: string;
   retryLabel: string;
@@ -32,6 +33,7 @@ export function LobbyViewport({
   customizeOffset = false,
   paused = false,
   resetSignal,
+  emoteSignal,
   loadingLabel,
   modelErrorTitle,
   retryLabel,
@@ -126,6 +128,12 @@ export function LobbyViewport({
   useEffect(() => {
     if (resetSignal > 0) controllerRef.current?.resetView();
   }, [resetSignal]);
+
+  useEffect(() => {
+    if (emoteSignal?.id) {
+      controllerRef.current?.playEmote(emoteSignal.id, false);
+    }
+  }, [emoteSignal]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;

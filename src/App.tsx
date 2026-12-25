@@ -36,6 +36,7 @@ import { CameraPreset } from './three/LobbyScene';
 import {
   BotDifficulty,
   CharacterId,
+  EmoteId,
   GameMode,
   GlooWallSkinId,
   LobbyScreen,
@@ -104,6 +105,7 @@ export default function App() {
   const [screen, setScreen] = useState<LobbyScreen>('main');
   const [previousScreen, setPreviousScreen] = useState<LobbyScreen>('main');
   const [resetSignal, setResetSignal] = useState(0);
+  const [emoteSignal, setEmoteSignal] = useState<{ id: EmoteId; seq: number } | null>(null);
 
   // Lobby 3D camera controls (used during Customize mode)
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('lobby');
@@ -147,6 +149,14 @@ export default function App() {
   const isAr = lang === 'ar';
   const activeCharacter = CHARACTER_MAP[profile.selectedCharacterId];
   const activeCustomization = profile.customizations[profile.selectedCharacterId];
+  const effectiveCustomization = useMemo(
+    () => ({
+      ...activeCustomization,
+      backpackId: profile.equippedBackpackId,
+      meleeId: profile.equippedMeleeId,
+    }),
+    [activeCustomization, profile.equippedBackpackId, profile.equippedMeleeId],
+  );
 
   const showToast = useCallback((kind: 'info' | 'error', text: string) => {
     setToast({ kind, text });
@@ -180,11 +190,15 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [refreshNetwork]);
 
-  // Sync RTL/LTR & document language + gently warm animations/weapons in background
+  // Sync RTL/LTR & document language + live settings into active match + gently warm animations/weapons
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = isAr ? 'rtl' : 'ltr';
   }, [lang, isAr]);
+
+  useEffect(() => {
+    matchEngineRef.current?.updateSettings(settings);
+  }, [settings]);
 
   useEffect(() => {
     startBackgroundAssetPreload();
@@ -243,7 +257,7 @@ export default function App() {
 
     const mountEl = matchMountRef.current;
     const participants = buildMatchParticipants(activeMatchRoom);
-    const localCustom = profile.customizations[profile.selectedCharacterId];
+    const localCustom = effectiveCustomization;
 
     const engine = new MatchEngine(mountEl, {
       roomName: activeMatchRoom.name,
@@ -316,6 +330,7 @@ export default function App() {
       if (!e.repeat) {
         if (e.code === 'Space') engine.setInputState({ jumpQueued: true });
         if (e.code === 'KeyR') engine.setInputState({ reloadQueued: true });
+        if (e.code === 'KeyH') engine.setInputState({ healQueued: true });
         if (e.code === 'KeyG') engine.setInputState({ glooQueued: true });
         if (e.code === 'KeyX') engine.setInputState({ glooCancelQueued: true });
         if (e.code === 'KeyE') engine.setInputState({ lootQueued: true });
@@ -366,7 +381,7 @@ export default function App() {
           onState: (roomState) => {
             setActiveRoom(roomState);
             if (roomState.status === 'in_match') {
-              setActiveMatchRoom((prev) => prev ?? roomState);
+              setActiveMatchRoom((prev) => (prev && prev.id === roomState.id ? prev : roomState));
               setScreen((curr) => (curr === 'room_lobby' ? 'match' : curr));
               setMatchBanner(
                 isAr ? 'بدأت المباراة الآن!' : 'Match started!',
@@ -583,19 +598,20 @@ export default function App() {
       className="relative w-screen h-[100dvh] overflow-hidden bg-[#070916] text-white select-none"
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      {/* 3D Lobby Showroom (paused when covered by secondary menus, unmounted during 3D match) */}
-      {screen !== 'match' && (
+      {/* 3D Lobby Showroom (mounted only on main/customize so Join Rooms & Store free WebGL GPU/RAM on weak phones) */}
+      {(screen === 'main' || screen === 'customize') && (
         <LobbyViewport
           character={activeCharacter}
-          customization={activeCustomization}
+          customization={effectiveCustomization}
           graphicsTier={settings.graphicsTier}
           shadowsEnabled={settings.shadowsEnabled}
           autoRotate={settings.autoRotateCharacter && screen === 'main'}
           cameraPreset={screen === 'customize' ? cameraPreset : 'lobby'}
           customizeOffset={screen === 'customize'}
-          paused={screen !== 'main' && screen !== 'customize'}
+          paused={false}
           zoom={screen === 'customize' ? cameraZoom : 1}
           resetSignal={resetSignal}
+          emoteSignal={emoteSignal}
           loadingLabel={isAr ? 'جاري تحميل الشخصية...' : 'Loading character...'}
           modelErrorTitle={t.modelErrorTitle}
           retryLabel={t.retry}
@@ -605,7 +621,7 @@ export default function App() {
       )}
 
       {/* Subtle Bottom Vignette so the 3D showroom remains sharp & uncluttered */}
-      {screen !== 'match' && (
+      {(screen === 'main' || screen === 'customize') && (
         <div
           className="pointer-events-none fixed inset-x-0 bottom-0 h-44 z-[5]"
           style={{
@@ -695,6 +711,7 @@ export default function App() {
                       setActiveMatchRoom(null);
                       setScreen('room_lobby');
                     } else {
+                      setActiveMatchRoom(null);
                       setScreen('main');
                     }
                   }}
@@ -754,7 +771,8 @@ export default function App() {
         <ProfileModal
           profile={profile}
           lang={lang}
-          onEditIdentity={() => handleOpenCustomize()}
+          onChangeName={(name) => store.setPlayerName(name)}
+          onChangeAvatar={(id) => store.setAvatarCharacter(id)}
           onClose={() => setScreen('main')}
         />
       )}
@@ -781,6 +799,7 @@ export default function App() {
             showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم الشراء والتجهيز' : 'Purchased & equipped') : (isAr ? 'الرصيد غير كافٍ' : res.error || 'Insufficient balance'));
             return res;
           }}
+          onPlayEmote={(id) => setEmoteSignal((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))}
           onResetCustomization={(id) => store.resetCharacterCustomization(id)}
         />
       )}
@@ -863,7 +882,10 @@ export default function App() {
       {screen === 'inventory' && (
         <InventoryModal
           profile={profile}
+          customization={effectiveCustomization}
           lang={lang}
+          graphicsTier={settings.graphicsTier}
+          shadowsEnabled={settings.shadowsEnabled}
           onSelectCharacter={(id) => store.selectCharacter(id)}
           onEquipOutfit={(outfitId, tintHex) =>
             store.updateCharacterCustomization(profile.selectedCharacterId, {
@@ -969,7 +991,10 @@ export default function App() {
       {screen === 'store' && (
         <StoreModal
           profile={profile}
+          customization={effectiveCustomization}
           lang={lang}
+          graphicsTier={settings.graphicsTier}
+          shadowsEnabled={settings.shadowsEnabled}
           onSelectCharacter={(id) => store.selectCharacter(id)}
           onEquipWeapon={(weaponId) => {
             store.updateCharacterCustomization(profile.selectedCharacterId, {
@@ -1002,7 +1027,7 @@ export default function App() {
               hairColorHex,
               visorHex,
             });
-            showToast('info', isAr ? 'تم تحديث الشعر' : 'Hair updated');
+            showToast('info', isAr ? 'تم تحديث القبعة والنظارات' : 'Headgear updated');
           }}
           onEquipGlooSkin={(glooSkinId: GlooWallSkinId) => {
             store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId });
