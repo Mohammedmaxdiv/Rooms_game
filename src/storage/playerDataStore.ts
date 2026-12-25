@@ -60,7 +60,7 @@ export function createInitialPlayerProfile(): PlayerProfile {
       roomsCreated: 0,
       roomsJoined: 0,
     },
-    ownedOutfits: ['outfit_default', 'hoodie_black', 'tshirt_black'],
+    ownedOutfits: ['outfit_default', 'hoodie_black'],
     ownedHairstyles: [
       'head_none',
       'head_cap',
@@ -195,8 +195,7 @@ function safeParseProfile(raw: string | null): PlayerProfile {
             new Set([
               'outfit_default',
               'hoodie_black',
-              'tshirt_black',
-              ...parsed.ownedOutfits.filter((x) => typeof x === 'string'),
+              ...parsed.ownedOutfits.filter((x) => typeof x === 'string' && x !== 'tshirt_black'),
             ]),
           )
         : defaults.ownedOutfits,
@@ -483,6 +482,7 @@ class PlayerDataStore {
     const now = Date.now();
     const elims = Math.max(0, Math.floor(summary.eliminations));
     const coinsEarned = (won ? 180 : 70) + elims * 35;
+    const gemsEarned = (won ? 5 : 2) + (elims >= 3 ? 2 : 0);
 
     const record: MatchHistoryRecord = {
       id: generateLocalId(),
@@ -522,11 +522,21 @@ class PlayerDataStore {
         timestamp: now,
       });
     }
+    if (gemsEarned > 0) {
+      ledgerEntries.push({
+        id: generateLocalId(),
+        currency: 'gems',
+        amount: gemsEarned,
+        reason: won ? `Match Victory Gems (${summary.mode})` : `Match Gems (${summary.mode})`,
+        timestamp: now,
+      });
+    }
 
     this.commitProfile((prev) => ({
       ...prev,
       totalXp: prev.totalXp + Math.max(0, Math.floor(summary.xpEarned)),
       coins: prev.coins + coinsEarned,
+      gems: prev.gems + gemsEarned,
       stats: {
         ...prev.stats,
         matchesPlayed: prev.stats.matchesPlayed + 1,

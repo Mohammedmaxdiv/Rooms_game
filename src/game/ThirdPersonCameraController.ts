@@ -88,12 +88,18 @@ export class ThirdPersonCameraController {
   private initialized = false;
   private lastTargetId = '';
   private lastSpectating = false;
+  private shakeAmp = 0;
 
   private readonly lookTarget = new THREE.Vector3();
 
   public reset(): void {
     this.initialized = false;
     this.lastTargetId = '';
+    this.shakeAmp = 0;
+  }
+
+  public addShake(intensity: number): void {
+    this.shakeAmp = Math.min(0.28, Math.max(this.shakeAmp, intensity));
   }
 
   public update(
@@ -116,8 +122,8 @@ export class ThirdPersonCameraController {
         : 2.02;
 
     const targetFov = aim ? cfg.scopeFov : 62;
-    if (Math.abs(camera.fov - targetFov) > 0.04) {
-      camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 24, safeDt);
+    if (Math.abs(camera.fov - targetFov) > 0.08) {
+      camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 26, safeDt);
       camera.updateProjectionMatrix();
     }
 
@@ -140,8 +146,8 @@ export class ThirdPersonCameraController {
       this.smoothPitch = target.pitch;
     } else {
       // Crisp ultra-responsive exponential look damping
-      this.smoothYaw = dampAngle(this.smoothYaw, target.yaw, 60, safeDt);
-      this.smoothPitch = THREE.MathUtils.damp(this.smoothPitch, target.pitch, 60, safeDt);
+      this.smoothYaw = dampAngle(this.smoothYaw, target.yaw, 72, safeDt);
+      this.smoothPitch = THREE.MathUtils.damp(this.smoothPitch, target.pitch, 72, safeDt);
     }
 
     const sinYaw = Math.sin(this.smoothYaw);
@@ -231,10 +237,10 @@ export class ThirdPersonCameraController {
       camera.position.set(cx, cy, cz);
     } else {
       // Crisp jump/drop vertical tracking + ultra-tight horizontal follow (zero rope-drag feel)
-      this.smoothY = THREE.MathUtils.damp(this.smoothY, cy, 24, safeDt);
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, cx, 56, safeDt);
+      this.smoothY = THREE.MathUtils.damp(this.smoothY, cy, 26, safeDt);
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, cx, 72, safeDt);
       camera.position.y = this.smoothY;
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, cz, 56, safeDt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, cz, 72, safeDt);
     }
 
     if (aim) {
@@ -253,5 +259,14 @@ export class ThirdPersonCameraController {
       );
     }
     camera.lookAt(this.lookTarget);
+
+    if (this.shakeAmp > 0.001) {
+      const sx = (Math.random() - 0.5) * 2 * this.shakeAmp;
+      const sy = (Math.random() - 0.5) * 2 * this.shakeAmp * 0.85;
+      camera.position.x += sx * cosYaw;
+      camera.position.z -= sx * sinYaw;
+      camera.position.y += sy;
+      this.shakeAmp = Math.max(0, this.shakeAmp - safeDt * 1.45);
+    }
   }
 }

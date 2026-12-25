@@ -4,7 +4,6 @@ import {
   Crosshair,
   Globe,
   LogOut,
-  Mic,
   Minus,
   Monitor,
   PencilLine,
@@ -315,7 +314,7 @@ function SensitivityRangePreview({
 
         {/* Bottom-left subtle HP bar matching reference firing-range thumbnail */}
         <div className="absolute bottom-2 left-2 right-20 pointer-events-none">
-          <div className="text-[8px] font-mono font-bold text-white/85 mb-0.5">HP 200/200</div>
+          <div className="text-[8px] font-mono font-bold text-white/85 mb-0.5">HP 100/100</div>
           <div className="h-[3px] bg-white/85 w-2/3" />
         </div>
       </div>
@@ -397,13 +396,6 @@ export function SettingsModal({
       caption: isAr
         ? 'حساسية القناصة (AWM / M24) عند التكبير العالي'
         : 'The sensitivity while aiming with AWM or M24 Sniper Scopes',
-    },
-    {
-      key: 'sensFreeCam',
-      label: isAr ? 'زر الكاميرا الحرة' : 'Free Camera Button',
-      caption: isAr
-        ? 'حساسية السحب بزر الكاميرا الحرة لتفقد المحيط أثناء الجري'
-        : 'The sensitivity of dragging with Free Camera',
     },
   ];
 
@@ -726,7 +718,7 @@ export function SettingsModal({
                       <div
                         key={row.key}
                         onClick={() => setActiveSensKey(row.key)}
-                        className={`h-[30px] lg:h-[44px] px-2 flex items-center gap-1.5 md:gap-2.5 cursor-pointer transition-colors ${
+                        className={`h-[38px] lg:h-[46px] px-2 flex items-center gap-1.5 md:gap-2.5 cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#1a1810] border border-[#f2cf66]'
                             : 'bg-[#121217] border border-white/15 hover:border-white/35'
@@ -741,7 +733,7 @@ export function SettingsModal({
                         </span>
 
                         {/* Strict LTR control cluster so - [gold fill ====|----] + never invert in Arabic RTL */}
-                        <div className="flex-1 min-w-[78px] flex items-center gap-1 sm:gap-1.5" dir="ltr">
+                        <div className="flex-1 min-w-[84px] flex items-center gap-1.5" dir="ltr">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -749,10 +741,10 @@ export function SettingsModal({
                               setActiveSensKey(row.key);
                               handleSetSensValue(row.key, value - 5);
                             }}
-                            className="w-5 h-5 lg:w-6 lg:h-6 bg-white hover:bg-[#f2cf66] text-[#050506] flex items-center justify-center shrink-0 cursor-pointer"
+                            className="w-7 h-7 sm:w-8 sm:h-8 rounded bg-white hover:bg-[#f2cf66] text-[#050506] flex items-center justify-center shrink-0 cursor-pointer"
                             aria-label={`Decrease ${row.label}`}
                           >
-                            <Minus className="w-3 h-3 stroke-[3]" />
+                            <Minus className="w-3.5 h-3.5 stroke-[3]" />
                           </button>
 
                           <div className="relative flex-1 min-w-[50px] h-5 flex items-center">
@@ -789,10 +781,10 @@ export function SettingsModal({
                               setActiveSensKey(row.key);
                               handleSetSensValue(row.key, value + 5);
                             }}
-                            className="w-5 h-5 lg:w-6 lg:h-6 bg-white hover:bg-[#f2cf66] text-[#050506] flex items-center justify-center shrink-0 cursor-pointer"
+                            className="w-7 h-7 sm:w-8 sm:h-8 rounded bg-white hover:bg-[#f2cf66] text-[#050506] flex items-center justify-center shrink-0 cursor-pointer"
                             aria-label={`Increase ${row.label}`}
                           >
-                            <Plus className="w-3 h-3 stroke-[3]" />
+                            <Plus className="w-3.5 h-3.5 stroke-[3]" />
                           </button>
                         </div>
                       </div>
@@ -939,7 +931,7 @@ export function SettingsModal({
                 <button
                   type="button"
                   onClick={() => onUpdateSettings({ sfxEnabled: !settings.sfxEnabled })}
-                  className={`px-3 py-1 text-xs font-black cursor-pointer ${
+                  className={`min-h-[34px] px-4 py-1.5 rounded text-xs font-black cursor-pointer ${
                     settings.sfxEnabled
                       ? 'bg-[#f2cf66] text-[#050506]'
                       : 'bg-[#050506] text-[#9e9ea6] border border-white/15'
@@ -950,9 +942,9 @@ export function SettingsModal({
               </div>
 
               <div className="bg-[#121216] border border-white/15 p-3 space-y-2">
-                <label className="block space-y-0.5">
+                <label className="block space-y-1.5">
                   <div className="flex justify-between text-xs font-bold text-white">
-                    <span>{isAr ? 'مستوى SFX' : 'SFX Volume'}</span>
+                    <span>{isAr ? 'مستوى المؤثرات الصوتية' : 'Sound Effects Volume'}</span>
                     <span className="font-mono text-[#f2cf66]">{Math.round(settings.sfxVolume * 100)}%</span>
                   </div>
                   <input
@@ -962,42 +954,9 @@ export function SettingsModal({
                     step={0.05}
                     value={settings.sfxVolume}
                     onChange={(e) => onUpdateSettings({ sfxVolume: Number(e.target.value) })}
-                    className="w-full accent-[#f2cf66]"
+                    className="w-full h-7 accent-[#f2cf66] cursor-pointer"
                   />
                 </label>
-
-                <label className="block space-y-0.5">
-                  <div className="flex justify-between text-xs font-bold text-white">
-                    <span>{isAr ? 'الموسيقى' : 'Music Volume'}</span>
-                    <span className="font-mono text-[#f2cf66]">{Math.round(settings.musicVolume * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={settings.musicVolume}
-                    onChange={(e) => onUpdateSettings({ musicVolume: Number(e.target.value) })}
-                    className="w-full accent-[#f2cf66]"
-                  />
-                </label>
-
-                <div className="flex items-center justify-between pt-1">
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-white">
-                    <Mic className="w-4 h-4 text-[#f2cf66]" />
-                    {isAr ? 'وضع الصوت' : 'Voice Mode'}
-                  </span>
-                  <select
-                    value={settings.voiceMode}
-                    onChange={(e) => onUpdateSettings({ voiceMode: e.target.value as VoiceMode })}
-                    className="h-8 bg-[#050506] border border-white/20 px-2 text-xs font-bold text-white"
-                  >
-                    <option value="off">{isAr ? 'مغلق' : 'Off'}</option>
-                    <option value="listen">{isAr ? 'استماع فقط' : 'Listen'}</option>
-                    <option value="talk">{isAr ? 'تحدث' : 'Talk'}</option>
-                    <option value="both">{isAr ? 'استماع وتحدث' : 'Both'}</option>
-                  </select>
-                </div>
               </div>
             </div>
           )}
@@ -1012,13 +971,15 @@ export function SettingsModal({
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#9e9ea6]">{isAr ? 'بث UDP' : 'UDP Broadcast'}</span>
+                  <span className="text-[#9e9ea6]">{isAr ? 'حالة الشبكة المحلية' : 'LAN Discovery'}</span>
                   <span className="font-bold text-white">
                     {networkInfo?.udpDiscoveryActive
-                      ? `${isAr ? 'نشط' : 'Active'} (${networkInfo.udpPort})`
+                      ? isAr
+                        ? 'اكتشاف تلقائي نشط'
+                        : 'Auto-Discovery Active'
                       : isAr
-                        ? 'مقيّد / HTTP نشط'
-                        : 'Restricted / HTTP Active'}
+                        ? 'وضع الشبكة النشط'
+                        : 'Local HTTP Active'}
                   </span>
                 </div>
                 <div className="flex justify-between">

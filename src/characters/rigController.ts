@@ -50,7 +50,6 @@ const SHARED_MIXAMO_ANIMS: Record<string, string> = {
   idle: '/models/animations/idle.fbx',
   rifle_idle: '/models/animations/rifle_idle.fbx',
   walk: '/models/animations/walk.fbx',
-  run: '/models/animations/run.fbx',
   rifle_run: '/models/animations/rifle_run.fbx',
   rifle_fire: '/models/animations/rifle_fire.fbx',
   jump: '/models/animations/jump.fbx',
@@ -462,65 +461,283 @@ function buildBackpackProp(packId?: BackpackId): THREE.Group {
   const isPhantom = packId === 'pack_phantom';
 
   const baseColor = isPhantom
-    ? '#171920'
+    ? '#14161d'
     : isDragon
-      ? '#2b1946'
+      ? '#211238'
       : isCobalt
-        ? '#1a2e4d'
-        : '#3d4a3a';
+        ? '#142642'
+        : '#374133';
+  const leatherColor = isPhantom
+    ? '#272019'
+    : isDragon
+      ? '#160d26'
+      : isCobalt
+        ? '#0f1b2e'
+        : '#242921';
   const accentColor = isPhantom
-    ? '#f59e0b'
+    ? '#fbbf24'
     : isDragon
-      ? '#a855f7'
+      ? '#c084fc'
       : isCobalt
-        ? '#3b82f6'
-        : '#a1a1aa';
+        ? '#38bdf8'
+        : '#d4a373';
+  const metalColor = isPhantom ? '#fde047' : isDragon ? '#e879f9' : isCobalt ? '#93c5fd' : '#cbd5e1';
 
   const shellMat = new THREE.MeshStandardMaterial({
     color: baseColor,
-    roughness: isPhantom || isDragon ? 0.34 : 0.62,
-    metalness: isPhantom || isDragon ? 0.56 : 0.22,
+    roughness: isPhantom || isDragon ? 0.3 : 0.56,
+    metalness: isPhantom || isDragon ? 0.62 : 0.25,
+  });
+  const pouchMat = new THREE.MeshStandardMaterial({
+    color: leatherColor,
+    roughness: 0.68,
+    metalness: 0.16,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: accentColor,
-    roughness: 0.26,
-    metalness: 0.72,
+    roughness: 0.22,
+    metalness: 0.85,
     emissive: isPhantom || isDragon || isCobalt ? accentColor : '#000000',
-    emissiveIntensity: isPhantom || isDragon ? 0.42 : isCobalt ? 0.25 : 0,
+    emissiveIntensity: isPhantom ? 0.45 : isDragon ? 0.48 : isCobalt ? 0.32 : 0,
+  });
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: metalColor,
+    roughness: 0.2,
+    metalness: 0.92,
   });
 
-  // Main pack housing positioned cleanly on back (-Z)
-  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.14), shellMat);
-  mainBody.position.set(0, -0.02, -0.18);
+  // Main contoured tactical shell with top & bottom armor caps
+  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.135), shellMat);
+  mainBody.position.set(0, -0.015, -0.178);
   g.add(mainBody);
 
-  const lowerPocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.08), shellMat);
-  lowerPocket.position.set(0, -0.11, -0.25);
+  // Back frame plate resting snugly against spine
+  const backPlate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.03), pouchMat);
+  backPlate.position.set(0, -0.01, -0.11);
+  g.add(backPlate);
+
+  // Sculpted upper hood flap + front overhang
+  const topFlap = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.085, 0.16), shellMat);
+  topFlap.position.set(0, 0.155, -0.188);
+  topFlap.rotation.x = 0.08;
+  g.add(topFlap);
+
+  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(0.298, 0.022, 0.164), trimMat);
+  topTrim.position.set(0, 0.195, -0.188);
+  g.add(topTrim);
+
+  // Rolled tactical bedroll / power tube above top flap
+  const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.27, 12), pouchMat);
+  bedroll.rotation.z = Math.PI / 2;
+  bedroll.position.set(0, 0.228, -0.182);
+  g.add(bedroll);
+  for (const side of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.039, 0.022, 12), metalMat);
+    cap.rotation.z = Math.PI / 2;
+    cap.position.set(side * 0.125, 0.228, -0.182);
+    g.add(cap);
+  }
+
+  // Front armored pocket + vertical compression straps & gold buckles
+  const lowerPocket = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.145, 0.075), pouchMat);
+  lowerPocket.position.set(0, -0.11, -0.258);
   g.add(lowerPocket);
 
-  const topCap = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.15), trimMat);
-  topCap.position.set(0, 0.16, -0.185);
-  g.add(topCap);
+  const upperPocket = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.095, 0.055), shellMat);
+  upperPocket.position.set(0, 0.04, -0.255);
+  g.add(upperPocket);
 
-  const corePlate = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.025), trimMat);
-  corePlate.position.set(0, 0.03, -0.255);
-  g.add(corePlate);
+  for (const side of [-1, 1]) {
+    // Vertical tactical compression strap
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.34, 0.018), pouchMat);
+    strap.position.set(side * 0.088, 0.005, -0.292);
+    g.add(strap);
+
+    // Metallic clasp buckle
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.028, 0.022), metalMat);
+    buckle.position.set(side * 0.088, -0.02, -0.298);
+    g.add(buckle);
+
+    // Shoulder harness strap hugging torso
+    const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.28, 0.025), pouchMat);
+    shoulder.position.set(side * 0.105, 0.06, -0.102);
+    shoulder.rotation.x = 0.2;
+    g.add(shoulder);
+
+    // Side beveled utility pouches
+    const sidePouch = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.18, 0.105), pouchMat);
+    sidePouch.position.set(side * 0.168, -0.045, -0.182);
+    g.add(sidePouch);
+    const sideTrim = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.018, 0.108), trimMat);
+    sideTrim.position.set(side * 0.168, 0.03, -0.182);
+    g.add(sideTrim);
+  }
+
+  // Center luxury diamond core crest
+  const crestFrame = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.088, 0.022), metalMat);
+  crestFrame.rotation.z = Math.PI / 4;
+  crestFrame.position.set(0, 0.045, -0.284);
+  g.add(crestFrame);
+  const crestGem = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.056, 0.026), trimMat);
+  crestGem.rotation.z = Math.PI / 4;
+  crestGem.position.set(0, 0.045, -0.288);
+  g.add(crestGem);
 
   if (isDragon || isPhantom) {
-    // Wing armor plates fanning cleanly outward behind shoulders
+    // Multi-layered armored wings fanning heroically behind shoulders
     for (const side of [-1, 1]) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.025), trimMat);
-      wing.position.set(side * 0.21, 0.07, -0.22);
-      wing.rotation.z = side * -0.38;
-      wing.rotation.y = side * -0.22;
-      g.add(wing);
+      const upperWing = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.02), shellMat);
+      upperWing.position.set(side * 0.22, 0.12, -0.215);
+      upperWing.rotation.z = side * -0.46;
+      upperWing.rotation.y = side * -0.26;
+      g.add(upperWing);
+
+      const upperEdge = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.022, 0.024), trimMat);
+      upperEdge.position.set(side * 0.23, 0.162, -0.218);
+      upperEdge.rotation.z = side * -0.46;
+      upperEdge.rotation.y = side * -0.26;
+      g.add(upperEdge);
+
+      const lowerWing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.018), metalMat);
+      lowerWing.position.set(side * 0.2, 0.025, -0.225);
+      lowerWing.rotation.z = side * -0.24;
+      lowerWing.rotation.y = side * -0.2;
+      g.add(lowerWing);
     }
   } else if (isCobalt) {
+    // Dual pressurized energy canisters + radio antenna
     for (const side of [-1, 1]) {
-      const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.26, 10), trimMat);
-      canister.position.set(side * 0.155, -0.01, -0.2);
+      const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.26, 12), trimMat);
+      canister.position.set(side * 0.17, 0.01, -0.215);
       g.add(canister);
+      for (const ry of [-0.07, 0.09]) {
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 12), metalMat);
+        ring.position.set(side * 0.17, ry, -0.215);
+        g.add(ring);
+      }
     }
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 0.24, 6), metalMat);
+    antenna.position.set(0.125, 0.31, -0.17);
+    g.add(antenna);
+  } else {
+    // Tactical radio whip antenna for Scout pack
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.008, 0.18, 6), metalMat);
+    antenna.position.set(-0.115, 0.28, -0.17);
+    g.add(antenna);
+  }
+
+  g.traverse((o) => {
+    if (o instanceof THREE.Mesh) {
+      o.castShadow = true;
+      o.receiveShadow = false;
+    }
+  });
+  return g;
+}
+
+function buildMeleeGeometry(meleeId: MeleeId): THREE.Group {
+  const g = new THREE.Group();
+  const obsidianMat = new THREE.MeshStandardMaterial({ color: '#14161f', metalness: 0.72, roughness: 0.26 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.92, roughness: 0.14 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: '#18181b', metalness: 0.2, roughness: 0.7 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.9, roughness: 0.18 });
+
+  if (meleeId === 'melee_scythe') {
+    const plasmaMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#38bdf8',
+      emissiveIntensity: 0.72,
+      metalness: 0.78,
+      roughness: 0.16,
+    });
+    // Long ornate obsidian-and-gold shaft along +Y
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.017, 1.05, 10), obsidianMat);
+    shaft.position.set(0, 0.38, 0);
+    g.add(shaft);
+    for (const ry of [0.02, 0.24, 0.74, 0.88]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.032, 10), goldMat);
+      band.position.set(0, ry, 0);
+      g.add(band);
+    }
+    const pommel = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.09, 6), goldMat);
+    pommel.rotation.x = Math.PI;
+    pommel.position.set(0, -0.18, 0);
+    g.add(pommel);
+
+    // Ornate curved collar mount at top
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.055), goldMat);
+    collar.position.set(0.01, 0.9, 0);
+    g.add(collar);
+
+    // Curved multi-segment Luxury Crescent Blade sweeping forward/outward (+X)
+    const segs = 5;
+    for (let i = 0; i < segs; i++) {
+      const t = i / (segs - 1);
+      const ang = -0.25 + t * 1.15;
+      const len = 0.14 - t * 0.015;
+      const x = 0.05 + i * 0.098;
+      const y = 0.93 - Math.pow(t, 1.7) * 0.26;
+      const spine = new THREE.Mesh(new THREE.BoxGeometry(len, 0.052 - t * 0.022, 0.022), obsidianMat);
+      spine.position.set(x, y + 0.012, 0);
+      spine.rotation.z = -ang;
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(len + 0.015, 0.028 - t * 0.012, 0.012), plasmaMat);
+      edge.position.set(x - 0.01, y - 0.018, 0);
+      edge.rotation.z = -ang;
+      g.add(spine, edge);
+    }
+    // Glowing core gem at collar
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), plasmaMat);
+    gem.position.set(0.01, 0.9, 0.03);
+    g.add(gem);
+  } else if (meleeId === 'melee_knife') {
+    // Sleek tactical tanto combat knife extending along +Y
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.02, 0.14, 10), gripMat);
+    handle.position.set(0, 0.0, 0);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.018, 0.034), goldMat);
+    guard.position.set(0, 0.075, 0);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.24, 0.01), steelMat);
+    blade.position.set(0, 0.2, 0);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.07, 4), steelMat);
+    tip.rotation.y = Math.PI / 4;
+    tip.scale.set(1.15, 1, 0.35);
+    tip.position.set(0, 0.355, 0);
+    const spineStrip = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.22, 0.014), obsidianMat);
+    spineStrip.position.set(-0.014, 0.19, 0);
+    const pommel = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.006, 6, 12), goldMat);
+    pommel.position.set(0, -0.085, 0);
+    g.add(handle, guard, blade, tip, spineStrip, pommel);
+  } else if (meleeId === 'melee_pan') {
+    const panDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.15, 0.032, 18), goldMat);
+    panDisk.rotation.x = Math.PI / 2;
+    panDisk.position.set(0, 0.32, 0);
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.24, 8), gripMat);
+    handle.position.set(0, 0.06, 0);
+    g.add(panDisk, handle);
+  } else if (meleeId === 'melee_katana') {
+    const sheathMat = new THREE.MeshStandardMaterial({ color: '#991b1b', metalness: 0.55, roughness: 0.28 });
+    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.2, 8), gripMat);
+    hilt.position.set(0, 0.02, 0);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.018, 0.06), goldMat);
+    guard.position.set(0, 0.12, 0);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.72, 0.012), steelMat);
+    blade.position.set(0, 0.49, 0);
+    const edgeAccent = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.7, 0.014), sheathMat);
+    edgeAccent.position.set(-0.014, 0.49, 0);
+    g.add(hilt, guard, blade, edgeAccent);
+  } else {
+    // melee_baton
+    const tipMat = new THREE.MeshStandardMaterial({
+      color: '#60a5fa',
+      emissive: '#3b82f6',
+      emissiveIntensity: 0.52,
+      metalness: 0.72,
+      roughness: 0.22,
+    });
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.38, 8), gripMat);
+    rod.position.set(0, 0.12, 0);
+    const shockTip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.15, 8), tipMat);
+    shockTip.position.set(0, 0.36, 0);
+    g.add(rod, shockTip);
   }
 
   g.traverse((o) => {
@@ -535,75 +752,25 @@ function buildBackpackProp(packId?: BackpackId): THREE.Group {
 function buildMeleeProp(meleeId?: MeleeId): THREE.Group {
   const g = new THREE.Group();
   if (!meleeId) return g;
-
-  const steelMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.85, roughness: 0.2 });
-  const gripMat = new THREE.MeshStandardMaterial({ color: '#18181b', metalness: 0.25, roughness: 0.65 });
-
-  if (meleeId === 'melee_pan') {
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: '#f59e0b',
-      metalness: 0.86,
-      roughness: 0.22,
-    });
-    const panDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.15, 0.032, 18), goldMat);
-    panDisk.rotation.x = Math.PI / 2;
-    panDisk.position.set(-0.08, -0.18, -0.27);
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 8), gripMat);
-    handle.position.set(-0.18, -0.01, -0.27);
-    handle.rotation.z = 0.55;
-    g.add(panDisk, handle);
+  const geom = buildMeleeGeometry(meleeId);
+  if (meleeId === 'melee_scythe') {
+    geom.position.set(0.08, -0.34, -0.265);
+    geom.rotation.z = 0.42;
+    geom.scale.setScalar(0.86);
+  } else if (meleeId === 'melee_knife') {
+    geom.position.set(0.18, -0.14, -0.245);
+    geom.rotation.z = -0.35;
+  } else if (meleeId === 'melee_pan') {
+    geom.position.set(-0.12, -0.26, -0.28);
+    geom.rotation.z = 0.28;
   } else if (meleeId === 'melee_katana') {
-    const sheathMat = new THREE.MeshStandardMaterial({ color: '#991b1b', metalness: 0.45, roughness: 0.35 });
-    const guardMat = new THREE.MeshStandardMaterial({ color: '#fbbf24', metalness: 0.88, roughness: 0.22 });
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.78, 0.018), sheathMat);
-    blade.position.set(0.04, 0.04, -0.26);
-    blade.rotation.z = -0.45;
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.018, 0.08), guardMat);
-    guard.position.set(0.19, 0.29, -0.26);
-    guard.rotation.z = -0.45;
-    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.18, 8), gripMat);
-    hilt.position.set(0.24, 0.37, -0.26);
-    hilt.rotation.z = -0.45;
-    g.add(blade, guard, hilt);
-  } else if (meleeId === 'melee_scythe') {
-    const plasmaMat = new THREE.MeshStandardMaterial({
-      color: '#38bdf8',
-      emissive: '#38bdf8',
-      emissiveIntensity: 0.55,
-      metalness: 0.75,
-      roughness: 0.2,
-    });
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.86, 8), steelMat);
-    shaft.position.set(-0.02, 0.02, -0.26);
-    shaft.rotation.z = 0.42;
-    const crescent = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.065, 0.02), plasmaMat);
-    crescent.position.set(-0.28, 0.32, -0.26);
-    crescent.rotation.z = -0.35;
-    g.add(shaft, crescent);
+    geom.position.set(0.22, -0.28, -0.265);
+    geom.rotation.z = 0.48;
   } else {
-    // melee_baton
-    const tipMat = new THREE.MeshStandardMaterial({
-      color: '#60a5fa',
-      emissive: '#3b82f6',
-      emissiveIntensity: 0.45,
-      metalness: 0.7,
-      roughness: 0.25,
-    });
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.36, 8), gripMat);
-    rod.position.set(0.18, -0.14, -0.2);
-    rod.rotation.z = -0.45;
-    const shockTip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.14, 8), tipMat);
-    shockTip.position.set(0.25, -0.04, -0.2);
-    shockTip.rotation.z = -0.45;
-    g.add(rod, shockTip);
+    geom.position.set(0.18, -0.24, -0.22);
+    geom.rotation.z = -0.4;
   }
-
-  g.traverse((o) => {
-    if (o instanceof THREE.Mesh) {
-      o.castShadow = true;
-      o.receiveShadow = false;
-    }
-  });
+  g.add(geom);
   return g;
 }
 
@@ -625,13 +792,17 @@ export interface RigInstance {
   setAnimState: (next: AnimState) => void;
   setMoveSpeed?: (speed: number) => void;
   setWeaponVisible: (visible: boolean) => void;
+  setUnarmedMode?: (unarmed: boolean, meleeId?: MeleeId) => void;
+  triggerMeleeSwing?: (kind: 'scythe' | 'knife' | 'fist') => void;
   update: (delta: number, elapsed: number) => void;
   applyCustomization: (custom: CharacterCustomization) => void;
   dispose: () => void;
 }
 
 export function preloadCoreAnimations(): Promise<unknown> {
-  return Promise.all(Object.keys(SHARED_MIXAMO_ANIMS).map((k) => loadMixamoClipCached(k)));
+  return Promise.all(
+    ['idle', 'rifle_idle', 'rifle_run', 'rifle_fire'].map((k) => loadMixamoClipCached(k)),
+  );
 }
 
 export function preloadWeaponGlb(url: string): Promise<unknown> {
@@ -960,6 +1131,7 @@ export async function createCharacterRigInstance(
 
   let backMount: THREE.Group | null = null;
   let meleeMount: THREE.Group | null = null;
+  let heldMeleeMount: THREE.Group | null = null;
   if (spine2Bone) {
     const qSpineW = new THREE.Quaternion();
     const sSpineW = new THREE.Vector3();
@@ -976,6 +1148,16 @@ export async function createCharacterRigInstance(
     meleeMount.quaternion.copy(qSpineW).invert();
     meleeMount.scale.setScalar(invSpineS);
     spine2Bone.add(meleeMount);
+  }
+  if (handBone) {
+    const sHandW = new THREE.Vector3();
+    handBone.getWorldScale(sHandW);
+    const invHandS = 1 / Math.max((sHandW.x + sHandW.y + sHandW.z) / 3, 0.001);
+    heldMeleeMount = new THREE.Group();
+    heldMeleeMount.scale.setScalar(invHandS);
+    heldMeleeMount.position.set(0, 0.055 * invHandS, 0);
+    heldMeleeMount.visible = false;
+    handBone.add(heldMeleeMount);
   }
 
   // Visible 3D Bandage Wrap prop around right forearm for 'heal' animation
@@ -1027,15 +1209,13 @@ export async function createCharacterRigInstance(
   // Stream remaining mocap combat animations in parallel without blocking initial hero spawn
   void Promise.all([
     loadMixamoClipCached('walk'),
-    loadMixamoClipCached('run'),
     loadMixamoClipCached('rifle_run'),
     loadMixamoClipCached('rifle_fire'),
     loadMixamoClipCached('jump'),
     loadMixamoClipCached('death'),
-  ]).then(([walkRaw, runRaw, rifleRunRaw, fireRaw, jumpRaw, deathRaw]) => {
+  ]).then(([walkRaw, rifleRunRaw, fireRaw, jumpRaw, deathRaw]) => {
     if (disposed) return;
     const rWalk = getRetargetedClip(characterId, 'walk', walkRaw, targetRestMap);
-    const rRun = getRetargetedClip(characterId, 'run', runRaw, targetRestMap);
     const rRifleRun = getRetargetedClip(characterId, 'rifle_run', rifleRunRaw, targetRestMap);
     const rFire = getRetargetedClip(characterId, 'rifle_fire', fireRaw, targetRestMap);
     const rJump = getRetargetedClip(characterId, 'jump', jumpRaw, targetRestMap);
@@ -1054,6 +1234,11 @@ export async function createCharacterRigInstance(
   let crouchBlend = 0;
   let aimPitchRad = 0;
   let isAimingFlag = false;
+  let unarmedMode = false;
+  let activeMeleeId: MeleeId | undefined = customization?.meleeId;
+  let meleeSwingTimer = 0;
+  let meleeSwingDuration = 0.28;
+  let meleeSwingKind: 'scythe' | 'knife' | 'fist' = 'fist';
   let footGroundOffsetSmoothed = 0;
   let activeEmoteId: EmoteId | null = null;
   let emoteLoop = false;
@@ -1122,12 +1307,40 @@ export async function createCharacterRigInstance(
   const setMoveSpeed = (speed: number) => {
     currentMoveSpeed = speed;
     if (currentState === 'run' && actions.run) {
-      actions.run.timeScale = Math.max(0.85, Math.min(1.45, speed / 9.8));
+      actions.run.timeScale = Math.max(1.08, Math.min(2.15, speed / 7.2));
     } else if (currentState === 'walk' && actions.walk) {
-      actions.walk.timeScale = Math.max(0.85, Math.min(1.42, speed / 5.4));
+      actions.walk.timeScale = Math.max(0.95, Math.min(1.65, speed / 4.6));
     } else if (currentState === 'crouch' && actions.walk) {
-      actions.walk.timeScale = Math.max(0.7, Math.min(1.25, speed / 4.8));
+      actions.walk.timeScale = Math.max(0.78, Math.min(1.4, speed / 4.2));
     }
+  };
+
+  const setUnarmedMode = (unarmed: boolean, meleeId?: MeleeId) => {
+    unarmedMode = unarmed;
+    if (meleeId !== undefined) activeMeleeId = meleeId;
+    if (weaponPivot) {
+      weaponPivot.visible = !unarmedMode && wantsWeaponVisible && currentState !== 'heal' && currentState !== 'emote';
+    }
+    if (meleeMount) {
+      meleeMount.visible = !unarmedMode;
+    }
+    if (heldMeleeMount) {
+      disposeGroupMeshes(heldMeleeMount);
+      if (unarmedMode && activeMeleeId) {
+        const held = buildMeleeGeometry(activeMeleeId);
+        held.rotation.set(Math.PI * 0.42, 0, -0.15);
+        heldMeleeMount.add(held);
+        heldMeleeMount.visible = currentState !== 'heal' && currentState !== 'emote';
+      } else {
+        heldMeleeMount.visible = false;
+      }
+    }
+  };
+
+  const triggerMeleeSwing = (kind: 'scythe' | 'knife' | 'fist') => {
+    meleeSwingKind = kind;
+    meleeSwingDuration = kind === 'scythe' ? 0.36 : kind === 'knife' ? 0.25 : 0.28;
+    meleeSwingTimer = meleeSwingDuration;
   };
 
   const setAnimState = (next: AnimState) => {
@@ -1162,11 +1375,11 @@ export async function createCharacterRigInstance(
         // Skip Mixamo jump.fbx 0.54s crouch anticipation so airborne jump feels instant & snappy
         const dur = nextAction.getClip()?.duration ?? 0;
         if (dur > 1.2) nextAction.time = 0.62;
-        nextAction.timeScale = 1.85;
+        nextAction.timeScale = 2.6;
       } else if (next === 'run') {
-        nextAction.timeScale = Math.max(0.85, Math.min(1.45, (currentMoveSpeed || 12.6) / 9.8));
+        nextAction.timeScale = Math.max(1.08, Math.min(2.15, (currentMoveSpeed || 12.6) / 7.2));
       } else if (next === 'walk' || next === 'crouch') {
-        nextAction.timeScale = Math.max(0.82, Math.min(1.4, (currentMoveSpeed || 6.4) / 5.2));
+        nextAction.timeScale = Math.max(0.95, Math.min(1.65, (currentMoveSpeed || 6.4) / 4.6));
       } else {
         nextAction.timeScale = 1.0;
       }
@@ -1262,15 +1475,25 @@ export async function createCharacterRigInstance(
     }
     if (meleeMount) {
       disposeGroupMeshes(meleeMount);
+      activeMeleeId = custom.meleeId;
       if (custom.meleeId) {
         meleeMount.add(buildMeleeProp(custom.meleeId));
+      }
+      meleeMount.visible = !unarmedMode;
+    }
+    if (heldMeleeMount && unarmedMode) {
+      disposeGroupMeshes(heldMeleeMount);
+      if (activeMeleeId) {
+        const held = buildMeleeGeometry(activeMeleeId);
+        held.rotation.set(Math.PI * 0.42, 0, -0.15);
+        heldMeleeMount.add(held);
       }
     }
 
     const chosenWeapon: WeaponSlotId = custom.equipRifle
       ? (custom.weaponId ?? 'ak')
       : 'none';
-    void attachWeapon(chosenWeapon, chosenWeapon !== 'none');
+    void attachWeapon(chosenWeapon, !unarmedMode && chosenWeapon !== 'none');
 
     if (retargetedRifleIdle && retargetedIdle && currentState === 'idle') {
       const targetClip = chosenWeapon !== 'none' ? retargetedRifleIdle : retargetedIdle;
@@ -1393,7 +1616,40 @@ export async function createCharacterRigInstance(
           rotateBoneSegmentToward(leftForeArmBone, leftHandBone, -0.86, 0.22, 0.46, blend);
         }
       }
-    } else if (isCombatAimState) {
+    } else if (meleeSwingTimer > 0) {
+      // 2.2 Melee Slash / Stab / Punch procedural animation (takes priority when swinging)
+      meleeSwingTimer = Math.max(0, meleeSwingTimer - delta);
+      const t = 1 - meleeSwingTimer / Math.max(0.05, meleeSwingDuration);
+      const swingSin = Math.sin(t * Math.PI);
+      if (meleeSwingKind === 'scythe') {
+        // Wide dramatic sweeping horizontal crescent slash
+        const sweep = -1.05 + t * 2.15;
+        applyLocalOffset(spine2Bone, 0.08 * swingSin, sweep * 0.35, 0);
+        rotateBoneSegmentToward(rightArmBone, rightForeArmBone, sweep * 0.72, 0.08, 0.72, 0.94);
+        rotateBoneSegmentToward(rightForeArmBone, handBone, sweep * 0.92, 0.04, 0.45, 0.96);
+        rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.45, -0.32, 0.76, 0.65);
+      } else if (meleeSwingKind === 'knife') {
+        // Fast sharp forward thrust stab
+        const thrust = Math.sin(t * Math.PI);
+        applyLocalOffset(spine2Bone, 0.06 * thrust, -0.22 * thrust, 0);
+        rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.22, -0.14 + thrust * 0.22, 0.95, 0.95);
+        rotateBoneSegmentToward(rightForeArmBone, handBone, 0.06, 0.04 + thrust * 0.16, 0.99, 0.96);
+      } else {
+        // Snappy right-hand punch jab
+        const jab = Math.sin(t * Math.PI);
+        applyLocalOffset(spine2Bone, 0.05 * jab, -0.18 * jab, 0);
+        rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.18, -0.05 + jab * 0.28, 0.97, 0.94);
+        rotateBoneSegmentToward(rightForeArmBone, handBone, 0.04, 0.06, 0.99, 0.96);
+      }
+      if (heldMeleeMount && unarmedMode) {
+        heldMeleeMount.visible = currentState !== 'heal' && currentState !== 'emote';
+        if (meleeSwingKind === 'scythe') {
+          heldMeleeMount.rotation.set(0.35, -0.9 + t * 2.1, -0.45);
+        } else if (meleeSwingKind === 'knife') {
+          heldMeleeMount.rotation.set(Math.PI * 0.5, 0, -0.1 + swingSin * 0.28);
+        }
+      }
+    } else if (isCombatAimState && !unarmedMode) {
       // Combat Aim & Fire posture: keep torso nearly upright & bring both arms cleanly forward to grip/support rifle
       const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.48, 0.48);
       applyLocalOffset(spine2Bone, pitchClamp * 0.2, 0, 0);
@@ -1429,12 +1685,24 @@ export async function createCharacterRigInstance(
         0.83,
         0.74,
       );
-    } else if (currentState === 'run' && wantsWeaponVisible && handBone) {
+    } else if (currentState === 'run' && !unarmedMode && wantsWeaponVisible && handBone) {
       // Hold rifle firmly across chest/forward while running instead of swinging arms empty-handed
       rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.32, -0.52, 0.79, 0.78);
       rotateBoneSegmentToward(rightForeArmBone, handBone, 0.16, 0.12, 0.98, 0.85);
       rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.32, -0.46, 0.82, 0.72);
       rotateBoneSegmentToward(leftForeArmBone, leftHandBone, -0.56, 0.08, 0.82, 0.8);
+    } else if (unarmedMode && currentState === 'run') {
+      // Dynamic fast-sprint unarmed arm pumping
+      const pump = Math.sin(elapsed * 16.5);
+      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.26, -0.62 + pump * 0.42, 0.56 + pump * 0.4, 0.65);
+      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.26, -0.62 - pump * 0.42, 0.56 - pump * 0.4, 0.65);
+      if (heldMeleeMount) {
+        heldMeleeMount.visible = true;
+        heldMeleeMount.rotation.set(0.25, 0, 0);
+      }
+    } else if (heldMeleeMount) {
+      heldMeleeMount.visible = unarmedMode && Boolean(activeMeleeId) && currentState !== 'heal' && currentState !== 'emote';
+      heldMeleeMount.rotation.set(0, 0, 0);
     }
 
     // 2.5. Stabilize head straight forward & level across idle/run/aim/fire (never flips with camera pitch!)
@@ -1456,7 +1724,7 @@ export async function createCharacterRigInstance(
       fireKick = Math.max(0, fireKick - delta * 8.4);
     }
     if (weaponPivot && handBone) {
-      weaponPivot.visible = wantsWeaponVisible && currentState !== 'heal' && currentState !== 'emote';
+      weaponPivot.visible = !unarmedMode && wantsWeaponVisible && currentState !== 'heal' && currentState !== 'emote';
       if (weaponPivot.visible) {
         root.updateMatrixWorld(true);
         root.getWorldQuaternion(_rootQuat);
@@ -1545,8 +1813,10 @@ export async function createCharacterRigInstance(
     setMoveSpeed,
     setWeaponVisible: (v: boolean) => {
       wantsWeaponVisible = v;
-      if (weaponPivot) weaponPivot.visible = v && currentState !== 'heal' && currentState !== 'emote';
+      if (weaponPivot) weaponPivot.visible = !unarmedMode && v && currentState !== 'heal' && currentState !== 'emote';
     },
+    setUnarmedMode,
+    triggerMeleeSwing,
     update,
     applyCustomization,
     dispose: () => {
@@ -1556,6 +1826,7 @@ export async function createCharacterRigInstance(
       if (headMount) disposeGroupMeshes(headMount);
       if (backMount) disposeGroupMeshes(backMount);
       if (meleeMount) disposeGroupMeshes(meleeMount);
+      if (heldMeleeMount) disposeGroupMeshes(heldMeleeMount);
       if (bandageWrapGroup) disposeGroupMeshes(bandageWrapGroup);
       mixer.stopAllAction();
       for (const m of matMeta) m.mat.dispose();

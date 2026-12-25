@@ -499,6 +499,9 @@ export class EmbeddedRoomSession {
         targetPlayerId: targetId,
       } satisfies BroadcastPacket);
     } else if (type === 'start_match' && payload.hostToken === room.hostToken) {
+      const activeCount = room.participants.filter((p) => p.team !== 'spectator').length;
+      if (!room.fillBots && activeCount < room.maxPlayers) return;
+      if (activeCount < 1) return;
       room.status = 'in_match';
     } else if (type === 'return_to_lobby' && payload.hostToken === room.hostToken) {
       room.status = 'lobby';

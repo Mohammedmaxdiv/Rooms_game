@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Shield,
   Smile,
-  Volume2,
 } from 'lucide-react';
 import { EMOTE_CATALOG } from '../data/characters';
 import { MatchHudSnapshot, MatchInputState } from '../game/MatchEngine';
@@ -263,7 +262,14 @@ function DegreeCompass({ yawDeg }: { yawDeg: number }) {
   }
 
   return (
-    <div className="relative w-[min(34vw,260px)] h-6 overflow-hidden select-none bg-[#070916]/75 border-x border-b border-[#3b82f6]/25">
+    <div
+      className="relative w-[min(34vw,260px)] h-6 overflow-hidden select-none bg-[#070916]/75 border-x border-b border-[#3b82f6]/25"
+      style={{
+        maskImage: 'linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%)',
+        WebkitMaskImage:
+          'linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%)',
+      }}
+    >
       {/* Subtle fading hairline track */}
       <div
         className="absolute inset-x-0 top-1 h-[1px]"
@@ -306,7 +312,7 @@ export function MatchHud({
   hud,
   layout,
   lang,
-  voiceMode,
+  voiceMode: _voiceMode,
   onInput,
   onLookDelta,
   onFirePanVelocity,
@@ -713,8 +719,22 @@ export function MatchHud({
     hud.hitConfirmKind === 'head'
       ? '#ff2d2d'
       : hud.hitConfirmKind === 'body'
-        ? '#ffd93d'
+        ? '#ffffff'
         : '#d4af37';
+
+  const bloodOpacity = !hud.isLocalDead ? Math.min(1, Math.max(0, hud.bloodIntensity01)) : 0;
+  const sinSide = Math.sin(hud.bloodSideRad || 0);
+  const cosSide = Math.cos(hud.bloodSideRad || 0);
+  const meleeLabel =
+    hud.equippedMeleeId === 'melee_scythe'
+      ? isAr ? 'منجل فخم' : 'Scythe'
+      : hud.equippedMeleeId === 'melee_knife'
+        ? isAr ? 'سكين تكتيكية' : 'Knife'
+        : hud.equippedMeleeId === 'melee_katana'
+          ? isAr ? 'كاتانا' : 'Katana'
+          : hud.equippedMeleeId === 'melee_pan'
+            ? isAr ? 'مقلاة' : 'Pan'
+            : isAr ? 'قبضة' : 'Fist';
 
   return (
     <div className="fixed inset-0 z-20 select-none overflow-hidden" dir="ltr">
@@ -738,7 +758,7 @@ export function MatchHud({
         />
       )}
 
-      {/* Floating Damage Numbers (Explicit user override: Red = Headshot, Yellow = Body shot) */}
+      {/* Floating Damage Numbers (Red = Headshot, White = Body shot) */}
       {!hud.isSpectating && hud.damageNumbers.length > 0 && (
         <div className="fixed inset-0 pointer-events-none z-[15] overflow-hidden">
           {hud.damageNumbers.map((d) => (
@@ -750,12 +770,14 @@ export function MatchHud({
                 top: `${d.yPct}%`,
                 transform: `translate(-50%, -50%) scale(${d.scale})`,
                 opacity: d.opacity,
-                color: d.isHeadshot ? '#ff2d2d' : '#ffd93d',
-                textShadow: '0 2px 6px rgba(0,0,0,0.95), 0 0 2px #000000',
+                color: d.isHeadshot ? '#ff2d2d' : '#ffffff',
+                textShadow: d.isHeadshot
+                  ? '0 2px 8px rgba(0,0,0,0.95), 0 0 8px rgba(255,45,45,0.75)'
+                  : '0 2px 6px rgba(0,0,0,0.95), 0 0 2px #000000',
               }}
               className="font-mono font-black tracking-tight leading-none select-none flex items-center gap-0.5"
             >
-              <span className={d.isHeadshot ? 'text-sm sm:text-base' : 'text-xs sm:text-sm'}>
+              <span className={d.isHeadshot ? 'text-base sm:text-lg' : 'text-xs sm:text-sm'}>
                 {d.amount}
               </span>
               {d.isHeadshot && (
@@ -766,23 +788,132 @@ export function MatchHud({
         </div>
       )}
 
-      {/* Hit Flash Vignette when local player takes damage (Gold strictly) */}
-      {hud.hitFlash && (
-        <div
-          className="fixed inset-0 pointer-events-none border-4 border-[#f2cf66] z-[12]"
-          style={{ boxShadow: 'inset 0 0 60px rgba(242,207,102,0.4)' }}
-        />
+      {/* Big Red Headshot Marker Badge Projected Above Enemy */}
+      {!hud.isSpectating && hud.headshotMarkers && hud.headshotMarkers.length > 0 && (
+        <div className="fixed inset-0 pointer-events-none z-[16] overflow-hidden">
+          {hud.headshotMarkers.map((hm) => (
+            <div
+              key={hm.id}
+              style={{
+                position: 'fixed',
+                left: `${hm.xPct}%`,
+                top: `${hm.yPct}%`,
+                transform: `translate(-50%, -50%) scale(${hm.scale})`,
+                opacity: hm.opacity,
+              }}
+              className="flex flex-col items-center select-none"
+            >
+              <svg
+                viewBox="0 0 48 48"
+                className="w-11 h-11 drop-shadow-[0_0_10px_rgba(255,35,35,0.9)]"
+                aria-hidden="true"
+              >
+                <polygon
+                  points="24,2 30,14 44,10 34,22 46,32 31,31 24,46 17,31 2,32 14,22 4,10 18,14"
+                  fill="#dc2626"
+                  stroke="#fef2f2"
+                  strokeWidth="1.5"
+                />
+                <circle cx="24" cy="24" r="7.5" fill="#1a0505" stroke="#ffffff" strokeWidth="1.8" />
+                <circle cx="24" cy="24" r="2.6" fill="#ff2d2d" />
+              </svg>
+            </div>
+          ))}
+        </div>
       )}
 
-      {/* 4-Line Dynamic Blooming Crosshair + Hit Confirm Flash */}
-      {!hud.isSpectating && (
+      {/* Damage-On-Self Red Edge Vignette & Directional Blood Splatters (auto-fades after 3s, cleared on death) */}
+      {bloodOpacity > 0.01 && (
+        <div
+          className="fixed inset-0 pointer-events-none z-[12] transition-opacity duration-200 overflow-hidden"
+          style={{ opacity: bloodOpacity }}
+          aria-hidden="true"
+        >
+          {/* Red Screen-Edge Vignette */}
+          <div
+            className="absolute inset-0"
+            style={{
+              boxShadow: `inset 0 0 ${Math.round(58 + bloodOpacity * 72)}px rgba(185,28,28,${(0.45 + bloodOpacity * 0.4).toFixed(2)})`,
+              background:
+                'radial-gradient(ellipse at center, transparent 48%, rgba(153,27,27,0.42) 86%, rgba(127,29,29,0.72) 100%)',
+            }}
+          />
+          {/* Directional Blood Splatters biased toward incoming hit side */}
+          <svg
+            viewBox="0 0 800 400"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full"
+          >
+            {/* Left edge splatter (when hit from left) */}
+            <g opacity={Math.max(0.25, Math.min(1, -sinSide * 0.9 + 0.35))} fill="#991b1b">
+              <path d="M0,45 Q38,75 18,120 Q55,150 22,198 Q46,248 0,275 Z" />
+              <circle cx="52" cy="96" r="10" />
+              <circle cx="72" cy="148" r="6" />
+              <circle cx="44" cy="212" r="8" />
+            </g>
+            {/* Right edge splatter (when hit from right) */}
+            <g opacity={Math.max(0.25, Math.min(1, sinSide * 0.9 + 0.35))} fill="#991b1b">
+              <path d="M800,55 Q760,92 782,135 Q742,175 776,225 Q754,270 800,305 Z" />
+              <circle cx="746" cy="108" r="9" />
+              <circle cx="728" cy="172" r="6" />
+              <circle cx="758" cy="236" r="8" />
+            </g>
+            {/* Top/bottom subtle splatter */}
+            <g opacity={Math.max(0.18, Math.min(0.95, cosSide * 0.7 + 0.25))} fill="#7f1d1d">
+              <circle cx="290" cy="12" r="14" />
+              <circle cx="495" cy="18" r="11" />
+              <circle cx="410" cy="390" r="16" />
+            </g>
+          </svg>
+        </div>
+      )}
+
+      {/* Red Directional Attacker Arrows orbiting center crosshair */}
+      {!hud.isLocalDead && hud.damageArrows && hud.damageArrows.length > 0 && (
+        <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-[14]">
+          {hud.damageArrows.map((ar) => (
+            <div
+              key={ar.id}
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                transform: `translate(-50%, -50%) rotate(${ar.angleDeg}deg) translateY(-64px)`,
+                opacity: ar.opacity,
+              }}
+            >
+              <svg
+                viewBox="0 0 28 20"
+                className="w-7 h-5 drop-shadow-[0_0_6px_rgba(239,68,68,0.9)]"
+                aria-hidden="true"
+              >
+                <path
+                  d="M14 2 L26 16 L14 11 L2 16 Z"
+                  fill="#ef4444"
+                  stroke="#fef2f2"
+                  strokeWidth="1.2"
+                />
+              </svg>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 4-Line Dynamic Blooming Crosshair + White/Red Hitmarker */}
+      {!hud.isSpectating && !hud.isLocalDead && (
         <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-[10]">
           {hud.hitConfirmKind !== 'none' && (
-            <svg viewBox="0 0 28 28" className="w-8 h-8 -translate-x-1/2 -translate-y-1/2 absolute left-1/2 top-1/2" style={{ color: hitColor }}>
+            <svg
+              viewBox="0 0 28 28"
+              className={`${
+                hud.hitConfirmKind === 'head' ? 'w-11 h-11' : 'w-8 h-8'
+              } -translate-x-1/2 -translate-y-1/2 absolute left-1/2 top-1/2 drop-shadow-[0_0_6px_rgba(0,0,0,0.85)]`}
+              style={{ color: hitColor }}
+            >
               <path
                 d="M4 4L10 10M24 4L18 10M4 24L10 18M24 24L18 18"
                 stroke="currentColor"
-                strokeWidth="2.8"
+                strokeWidth={hud.hitConfirmKind === 'head' ? '3.4' : '2.6'}
                 strokeLinecap="round"
               />
             </svg>
@@ -799,17 +930,30 @@ export function MatchHud({
                   : hud.isFiring
                     ? '#fbbf24'
                     : '#ffffff';
-            const barShadow = '0 0 2px rgba(0,0,0,0.95)';
+            const barShadow = hud.isEnemyTargetLocked
+              ? '0 0 6px rgba(239,68,68,0.95), 0 0 2px rgba(0,0,0,0.95)'
+              : '0 0 3px rgba(0,0,0,0.95), 0 0 1px rgba(0,0,0,1)';
             return (
               <div className="relative w-0 h-0">
+                {/* Subtle outer lock ring when enemy is locked */}
+                {hud.isEnemyTargetLocked && (
+                  <div
+                    className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#ef4444]/85 transition-all duration-75"
+                    style={{
+                      width: `${Math.max(22, gap * 2 + 12)}px`,
+                      height: `${Math.max(22, gap * 2 + 12)}px`,
+                      boxShadow: '0 0 8px rgba(239,68,68,0.45)',
+                    }}
+                  />
+                )}
                 {/* Center precision dot */}
                 <div
-                  className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-[3px] h-[3px] rounded-full"
+                  className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-[4px] h-[4px] rounded-full"
                   style={{ backgroundColor: barColor, boxShadow: barShadow }}
                 />
                 {/* Top bar */}
                 <div
-                  className="absolute left-0 -translate-x-1/2 w-[2px] h-[5px] rounded-full transition-all duration-75"
+                  className="absolute left-0 -translate-x-1/2 w-[2.5px] h-[6.5px] rounded-full transition-all duration-75"
                   style={{
                     bottom: `${gap}px`,
                     backgroundColor: barColor,
@@ -818,7 +962,7 @@ export function MatchHud({
                 />
                 {/* Bottom bar */}
                 <div
-                  className="absolute left-0 -translate-x-1/2 w-[2px] h-[5px] rounded-full transition-all duration-75"
+                  className="absolute left-0 -translate-x-1/2 w-[2.5px] h-[6.5px] rounded-full transition-all duration-75"
                   style={{
                     top: `${gap}px`,
                     backgroundColor: barColor,
@@ -827,7 +971,7 @@ export function MatchHud({
                 />
                 {/* Left bar */}
                 <div
-                  className="absolute top-0 -translate-y-1/2 h-[2px] w-[5px] rounded-full transition-all duration-75"
+                  className="absolute top-0 -translate-y-1/2 h-[2.5px] w-[6.5px] rounded-full transition-all duration-75"
                   style={{
                     right: `${gap}px`,
                     backgroundColor: barColor,
@@ -836,7 +980,7 @@ export function MatchHud({
                 />
                 {/* Right bar */}
                 <div
-                  className="absolute top-0 -translate-y-1/2 h-[2px] w-[5px] rounded-full transition-all duration-75"
+                  className="absolute top-0 -translate-y-1/2 h-[2.5px] w-[6.5px] rounded-full transition-all duration-75"
                   style={{
                     left: `${gap}px`,
                     backgroundColor: barColor,
@@ -882,23 +1026,16 @@ export function MatchHud({
             <span className="font-mono text-[11px] font-black">{hud.eliminations}</span>
           </div>
         </div>
-        <div
-          className="hidden md:flex items-center gap-1 rounded bg-[#0b1024]/90 border border-[#3b82f6]/35 px-1.5 py-1 text-[9px] font-mono font-bold text-[#dbeafe]"
-          title={voiceMode}
-        >
-          <Volume2 className="w-3 h-3 text-[#60a5fa]" />
-          <span>{voiceMode === 'off' ? 'OFF' : voiceMode.toUpperCase()}</span>
-        </div>
         <button
           type="button"
           onPointerDown={(e) => {
             e.stopPropagation();
             onPause();
           }}
-          className="w-6.5 h-6.5 rounded bg-[#0b1024]/92 border border-[#f59e0b]/70 flex items-center justify-center cursor-pointer hover:bg-[#1e293b]"
+          className="w-10 h-10 rounded-lg bg-[#0b1024]/92 border border-[#f59e0b]/80 flex items-center justify-center cursor-pointer hover:bg-[#1e293b] active:scale-95"
           aria-label="Pause"
         >
-          <Pause className="w-3.5 h-3.5 text-[#fbbf24]" />
+          <Pause className="w-4.5 h-4.5 text-[#fbbf24]" />
         </button>
       </div>
 
@@ -914,7 +1051,17 @@ export function MatchHud({
         </div>
       )}
 
-      {/* Spectator Banner */}
+      {/* Clean Death Overlay (zero blood) / Spectator Banner */}
+      {hud.isLocalDead && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 bg-[#0b1024]/92 border border-[#ef4444]/65 rounded-xl px-5 py-2 flex flex-col items-center gap-0.5 pointer-events-none z-[26] shadow-xl">
+          <div className="text-sm font-black tracking-wide text-[#f87171]">
+            {isAr ? 'تم إقصاؤك' : 'ELIMINATED'}
+          </div>
+          <div className="text-[10px] text-white/75 font-bold">
+            {isAr ? 'انتظر نهاية الجولة أو شاهد الفريق' : 'Waiting for next round'}
+          </div>
+        </div>
+      )}
       {hud.isSpectating && (
         <div className="fixed bottom-12 left-1/2 -translate-x-1/2 rg-panel px-5 py-3 flex items-center gap-3 pointer-events-auto z-[25]">
           <Eye className="w-5 h-5 text-[#d4af37]" />
@@ -985,11 +1132,14 @@ export function MatchHud({
               <VestIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#f2cf66]" />
             </div>
 
-            {/* Stacked AR (EP-style slim Gold bar) + HP (wide White bar) */}
+            {/* Stacked Armor (Gold bar) + HP (White bar) */}
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-2">
-                <span className="text-[10px] sm:text-[11px] font-mono font-extrabold text-white w-[74px] sm:w-[82px] text-right leading-none whitespace-nowrap">
-                  AR {hud.armor}/{hud.maxArmor}
+                <span className="text-[10px] sm:text-[11px] font-extrabold text-white w-[80px] sm:w-[90px] text-right leading-none whitespace-nowrap">
+                  {isAr ? 'درع' : 'AR'}{' '}
+                  <span className="font-mono" dir="ltr">
+                    {hud.armor}/{hud.maxArmor}
+                  </span>
                 </span>
                 <div className="w-32 sm:w-44 h-[6px] bg-black/80 border border-black overflow-hidden">
                   <div
@@ -1000,10 +1150,13 @@ export function MatchHud({
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-[10px] sm:text-[11px] font-mono font-extrabold text-white w-[74px] sm:w-[82px] text-right leading-none whitespace-nowrap">
-                  HP {hud.hp}/{hud.maxHp}
+                <span className="text-[10px] sm:text-[11px] font-extrabold text-white w-[80px] sm:w-[90px] text-right leading-none whitespace-nowrap">
+                  {isAr ? 'صحة' : 'HP'}{' '}
+                  <span className="font-mono" dir="ltr">
+                    {hud.hp}/{hud.maxHp}
+                  </span>
                   {hud.pendingHeal > 0 && (
-                    <span className="text-[#f2cf66] ml-0.5">+{hud.pendingHeal}</span>
+                    <span className="text-[#f2cf66] ml-0.5 font-mono">+{hud.pendingHeal}</span>
                   )}
                 </span>
                 <div className="w-40 sm:w-56 h-[10px] sm:h-[12px] bg-black/80 border border-black overflow-hidden relative">
@@ -1042,78 +1195,85 @@ export function MatchHud({
             className="w-[154px] sm:w-[178px] z-[30] select-none flex flex-col gap-1"
           >
             <div className="bg-[#0b1024]/92 border border-[#3b82f6]/50 text-white rounded overflow-hidden shadow-lg">
-              {/* Upper Main Active Weapon Area */}
+              {/* Upper Main Active Weapon or Unarmed/Melee Area */}
               <div className="px-2 pt-1 pb-1">
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="min-w-0 leading-none">
-                    <div className="font-mono font-black tracking-tight flex items-baseline gap-0.5">
-                      <span className="text-lg sm:text-2xl text-white">
-                        {hud.isReloading ? '..' : hud.ammoInMag}
-                      </span>
-                      <span className="text-[11px] sm:text-xs text-[#93c5fd] font-bold">
-                        /{hud.reserveAmmo}
-                      </span>
+                {hud.isUnarmed ? (
+                  <div className="flex items-center justify-between gap-1.5 min-h-[42px]">
+                    <div className="min-w-0 leading-tight">
+                      <div className="text-xs sm:text-sm font-black text-[#fbbf24] truncate">
+                        {meleeLabel}
+                      </div>
+                      <div className="text-[10px] font-extrabold text-[#34d399] leading-tight">
+                        {isAr ? '+22% سرعة' : '+22% Speed'}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        onInput({ reloadQueued: true });
-                      }}
-                      className="mt-0.5 text-[9px] sm:text-[10px] font-bold text-[#fbbf24] hover:text-white cursor-pointer leading-none whitespace-nowrap"
-                    >
-                      {hud.isReloading
-                        ? isAr ? 'جاري التلقيم...' : 'Reloading...'
-                        : isAr ? 'تلقيم سريع' : 'Quick Reload'}
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="text-base font-mono font-black text-white">∞</span>
+                      <FistIcon className="w-6 h-6 text-[#fbbf24]" />
+                    </div>
                   </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="min-w-0 leading-none">
+                        <div className="font-mono font-black tracking-tight flex items-baseline gap-0.5">
+                          <span className="text-lg sm:text-2xl text-white">
+                            {hud.isReloading ? '..' : hud.ammoInMag}
+                          </span>
+                          <span className="text-[11px] sm:text-xs text-[#93c5fd] font-bold">
+                            /{hud.reserveAmmo}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            onInput({ reloadQueued: true });
+                          }}
+                          className="mt-0.5 min-h-[26px] px-2 py-0.5 rounded bg-[#f59e0b]/15 border border-[#f59e0b]/45 text-[10px] font-extrabold text-[#fbbf24] hover:text-white cursor-pointer leading-tight tracking-normal whitespace-nowrap"
+                        >
+                          {hud.isReloading
+                            ? isAr ? 'جاري التلقيم...' : 'Reloading...'
+                            : isAr ? 'تلقيم سريع' : 'Quick Reload'}
+                        </button>
+                      </div>
 
-                  <WeaponGlyph
-                    weaponId={weapon.id}
-                    className="w-[66px] sm:w-[86px] h-6 sm:h-7 text-white shrink-0"
-                  />
-                </div>
+                      <WeaponGlyph
+                        weaponId={weapon.id}
+                        className="w-[66px] sm:w-[86px] h-6 sm:h-7 text-white shrink-0"
+                      />
+                    </div>
 
-                {/* Crisp solid White magazine fill bar */}
-                <div className="mt-1 h-[3.5px] sm:h-[4px] w-full bg-[#070916]/90 overflow-hidden rounded-full">
-                  <div
-                    className="h-full bg-white transition-[width] duration-100"
-                    style={{ width: `${magPct}%` }}
-                  />
-                </div>
+                    {/* Crisp solid White magazine fill bar */}
+                    <div className="mt-1 h-[3.5px] sm:h-[4px] w-full bg-[#070916]/90 overflow-hidden rounded-full">
+                      <div
+                        className="h-full bg-white transition-[width] duration-100"
+                        style={{ width: `${magPct}%` }}
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
-              {/* Bottom 3 Clickable Weapon Mini-Slots */}
+              {/* EXACTLY 3 Clickable Slots: 2 Switchable Guns + 1 Fist/Melee Speed Slot */}
               <div className="grid grid-cols-3 border-t border-white/25">
-                {[0, 1, 2].map((slotPos) => {
+                {[0, 1].map((slotPos) => {
                   const slot = slotsData[slotPos];
                   if (!slot) {
                     return (
                       <button
-                        key={`empty-slot-${slotPos}`}
+                        key={`empty-gun-${slotPos}`}
                         type="button"
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          e.preventDefault();
-                          onInput({ switchWeaponQueued: true });
-                        }}
-                        className={`h-[34px] sm:h-[40px] px-1 pt-1 pb-1 flex flex-col justify-between cursor-pointer ${
-                          slotPos < 2 ? 'border-r border-white/20' : ''
-                        } bg-[#070916]/65 hover:bg-white/10`}
+                        disabled
+                        className="h-[34px] sm:h-[40px] px-1 pt-1 pb-1 flex items-center justify-center border-r border-white/20 bg-[#070916]/45 text-white/30 text-[10px]"
                       >
-                        <div className="flex-1 flex items-center justify-center">
-                          <FistIcon className="w-5 h-5 text-white" />
-                        </div>
-                        <div className="flex items-center justify-between text-[9px] font-mono font-bold text-white leading-none">
-                          <span>∞</span>
-                        </div>
+                        —
                       </button>
                     );
                   }
-
                   const wDef = WEAPON_CATALOG[slot.index] ?? WEAPON_CATALOG[0];
-                  const isActive = slot.index === hud.weaponIndex;
+                  const isActive = !hud.isUnarmed && slot.index === hud.weaponIndex;
                   const fillPct =
                     slot.magSize > 0 ? Math.min(100, (slot.ammoInMag / slot.magSize) * 100) : 0;
 
@@ -1127,9 +1287,7 @@ export function MatchHud({
                         e.preventDefault();
                         onInput({ selectWeaponIndex: slot.index });
                       }}
-                      className={`h-[34px] sm:h-[40px] px-1 pt-0.5 pb-1 flex flex-col justify-between cursor-pointer relative ${
-                        slotPos < 2 ? 'border-r border-white/20' : ''
-                      } ${
+                      className={`h-[34px] sm:h-[40px] px-1 pt-0.5 pb-1 flex flex-col justify-between cursor-pointer relative border-r border-white/20 ${
                         isActive
                           ? 'bg-[#1e1b4b]/95 shadow-[inset_0_0_0_1px_#fbbf24]'
                           : 'bg-[#070916]/65 hover:bg-white/10'
@@ -1155,6 +1313,36 @@ export function MatchHud({
                     </button>
                   );
                 })}
+
+                {/* Dedicated Slot 3: Fist / Melee (+22% Fast Sprint) */}
+                <button
+                  key="slot-fist-melee"
+                  type="button"
+                  data-testid="hud-slot-fist"
+                  aria-label={meleeLabel}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onInput({ selectUnarmed: true });
+                  }}
+                  className={`h-[34px] sm:h-[40px] px-1 pt-0.5 pb-1 flex flex-col justify-between cursor-pointer relative ${
+                    hud.isUnarmed
+                      ? 'bg-[#064e3b]/95 shadow-[inset_0_0_0_1.5px_#34d399]'
+                      : 'bg-[#070916]/65 hover:bg-white/10'
+                  }`}
+                >
+                  <div className="flex-1 flex items-center justify-center">
+                    <FistIcon
+                      className={`w-5 h-5 ${hud.isUnarmed ? 'text-[#34d399]' : 'text-white'}`}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[8px] font-mono font-bold leading-none">
+                    <span className="text-white">∞</span>
+                    <span className={hud.isUnarmed ? 'text-[#6ee7b7]' : 'text-[#34d399]/80'}>
+                      +22%
+                    </span>
+                  </div>
+                </button>
               </div>
             </div>
 
@@ -1409,7 +1597,7 @@ export function MatchHud({
               e.preventDefault();
               setEmoteMenuOpen((v) => !v);
             }}
-            className={`w-9.5 h-9.5 rounded-full flex items-center justify-center cursor-pointer touch-none z-[30] border-2 shadow-md ${
+            className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer touch-none z-[30] border-2 shadow-md ${
               emoteMenuOpen || hud.activeEmoteId
                 ? 'bg-[#fbbf24] text-[#070916] border-white'
                 : 'bg-[#0b1024]/90 text-[#fbbf24] border-[#3b82f6]/70'
@@ -1469,11 +1657,12 @@ export function MatchHud({
               {hud.unlimitedGloo ? '∞' : hud.glooCharges}
             </span>
             <span
-              className={`text-[8px] font-mono font-bold leading-none ${
+              className={`text-[8px] font-bold leading-none whitespace-nowrap ${
                 hud.isGlooPreviewing ? 'text-[#070916]/85' : 'text-[#fbbf24]'
               }`}
+              title={isAr ? 'الجدران النشطة على الأرض (الحد 4)' : 'Active walls (max 4)'}
             >
-              {hud.activeGlooCount}/4
+              {isAr ? `نشط ${hud.activeGlooCount}/4` : `${hud.activeGlooCount}/4`}
             </span>
           </button>
 

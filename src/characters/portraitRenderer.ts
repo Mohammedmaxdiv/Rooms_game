@@ -73,6 +73,16 @@ function readStoredPortrait(key: string): string | null {
 function saveStoredPortrait(key: string, dataUrl: string): void {
   memoryCache.set(key, dataUrl);
   try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(CACHE_KEY_PREFIX)) keys.push(k);
+    }
+    const maxEntries = 16;
+    while (keys.length >= maxEntries) {
+      const oldest = keys.shift();
+      if (oldest) localStorage.removeItem(oldest);
+    }
     localStorage.setItem(CACHE_KEY_PREFIX + key, dataUrl);
   } catch {
     // Quota reached — keep in memory only

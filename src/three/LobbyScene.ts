@@ -126,7 +126,8 @@ export class LobbySceneController {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private isSoftwareGl: boolean;
-  private clock = new THREE.Clock();
+  private lastFrameMs = performance.now();
+  private elapsedSec = 0;
   private frameId = 0;
   private disposed = false;
   private paused = false;
@@ -515,8 +516,11 @@ export class LobbySceneController {
 
     const tick = () => {
       if (this.disposed || this.paused) return;
-      const delta = Math.min(this.clock.getDelta(), 0.08);
-      const elapsed = this.clock.getElapsedTime();
+      const nowMs = performance.now();
+      const delta = Math.min(Math.max(0.0001, (nowMs - this.lastFrameMs) / 1000), 0.08);
+      this.lastFrameMs = nowMs;
+      this.elapsedSec += delta;
+      const elapsed = this.elapsedSec;
 
       if (this.autoRotate) {
         this.targetYaw += delta * 0.32;
@@ -562,7 +566,7 @@ export class LobbySceneController {
       if (this.disposed || this.paused) return;
       cancelAnimationFrame(this.frameId);
       window.clearTimeout(this.frameId);
-      this.clock.getDelta();
+      this.lastFrameMs = performance.now();
       if (this.isSoftwareGl) {
         this.frameId = window.setTimeout(tick, 16);
       } else {

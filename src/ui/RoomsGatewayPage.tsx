@@ -122,7 +122,7 @@ export function RoomsGatewayPage({
                 </h2>
                 <p className="text-[11px] sm:text-xs text-[#cbd5e1] leading-snug">
                   {isAr
-                    ? 'عرض جميع الغرف المتاحة على الشبكة والدخول بكلمة المرور أو عبر IP.'
+                    ? 'عرض جميع الغرف المتاحة على الشبكة والدخول بكلمة المرور أو بعنوان الشبكة'
                     : 'Discover all LAN rooms on the network and join via password or IP.'}
                 </p>
               </div>
@@ -137,11 +137,11 @@ export function RoomsGatewayPage({
               <span>
                 {networkInfo.udpDiscoveryActive
                   ? isAr
-                    ? `بث اكتشاف UDP نشط على المنفذ ${networkInfo.udpPort}`
-                    : `UDP Discovery active on port ${networkInfo.udpPort}`
+                    ? 'البحث التلقائي عن الغرف على الشبكة نشط'
+                    : 'Auto room discovery is active on LAN'
                   : isAr
-                    ? `استضافة الشبكة المحلية نشطة على ${networkInfo.primaryIp}:${networkInfo.port}`
-                    : `LAN host discovery active on ${networkInfo.primaryIp}:${networkInfo.port}`}
+                    ? 'وضع الشبكة المحلية جاهز للانضمام أو الإنشاء'
+                    : 'Local network hosting is ready'}
               </span>
               <span className="font-mono font-bold text-[#fbbf24]">
                 {isAr ? 'الغرف النشطة' : 'Active rooms'}: {networkInfo.activeRoomCount}

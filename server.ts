@@ -806,6 +806,19 @@ async function startServer(): Promise<void> {
         ) {
           return;
         }
+        if (kind === 'damage') {
+          const dmg = Number(raw.amount ?? raw.damage ?? 0);
+          if (!Number.isFinite(dmg) || dmg < 0 || dmg > 250) return;
+          raw.amount = Math.round(dmg);
+        }
+        const nowEv = Date.now();
+        const sockAny = socket as unknown as { __rgLastEvMs?: number; __rgEvCount?: number };
+        if (!sockAny.__rgLastEvMs || nowEv - sockAny.__rgLastEvMs > 1000) {
+          sockAny.__rgLastEvMs = nowEv;
+          sockAny.__rgEvCount = 0;
+        }
+        sockAny.__rgEvCount = (sockAny.__rgEvCount ?? 0) + 1;
+        if (sockAny.__rgEvCount > 60) return;
         const relayPayload = {
           type: 'match_event',
           senderId: member.playerId,

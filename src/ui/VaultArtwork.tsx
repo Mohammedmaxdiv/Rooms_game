@@ -119,12 +119,27 @@ export function VaultItemArtwork({
           </g>
         </svg>
       );
+    case 'melee_knife':
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+          <g transform="rotate(-40 32 32)">
+            <path d="M29 5l5 10v21h-6V15z" fill="#e2e8f0" stroke="#38bdf8" strokeWidth="1.4" />
+            <path d="M32 6l2 9v21h-2z" fill="#94a3b8" />
+            <rect x="24" y="36" width="16" height="3.5" rx="1.2" fill="#f59e0b" />
+            <rect x="28.5" y="39.5" width="7" height="17" rx="2" fill="#0f172a" stroke="#64748b" strokeWidth="1.4" />
+            <line x1="29.5" y1="44" x2="34.5" y2="44" stroke="#475569" strokeWidth="1.2" />
+            <line x1="29.5" y1="48" x2="34.5" y2="48" stroke="#475569" strokeWidth="1.2" />
+            <line x1="29.5" y1="52" x2="34.5" y2="52" stroke="#475569" strokeWidth="1.2" />
+          </g>
+        </svg>
+      );
     case 'melee_scythe':
       return (
         <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-          <rect x="29" y="13" width="4.5" height="45" rx="2" transform="rotate(-22 32 35)" fill="#1e293b" stroke="#60a5fa" strokeWidth="1.4" />
-          <path d="M22 14C34 6 50 11 54 24c-8-6-18-6-29-1z" fill="#2563eb" stroke="#93c5fd" strokeWidth="1.8" />
-          <circle cx="24" cy="18" r="3.5" fill="#e0f2fe" />
+          <rect x="29" y="13" width="4.5" height="45" rx="2" transform="rotate(-22 32 35)" fill="#18181b" stroke="#f59e0b" strokeWidth="1.5" />
+          <path d="M20 14C34 4 52 10 56 26c-8-7-19-8-32-2z" fill="#0f172a" stroke="#fbbf24" strokeWidth="2" />
+          <path d="M26 12C37 6 49 11 54 24c-7-5-16-6-26-2z" fill="#38bdf8" opacity="0.85" />
+          <circle cx="23" cy="17" r="4" fill="#fbbf24" stroke="#fef08a" strokeWidth="1.2" />
         </svg>
       );
     case 'melee_pan':

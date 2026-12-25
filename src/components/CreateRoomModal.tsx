@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, Eye, Loader2, Lock, MapPin, Mic, Shield, Users } from 'lucide-react';
+import { Bot, Eye, Loader2, Lock, MapPin, Shield, Users } from 'lucide-react';
 import { PageHeader } from './PageHeader';
 import { MAPS_CATALOG } from '../data/characters';
 import { BotDifficulty, GameMode, Language, MapId, VoiceMode } from '../types/lobby';
@@ -67,7 +67,7 @@ export function CreateRoomModal({
   const [fillBots, setFillBots] = useState(true);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('medium');
   const [allowSpectators, setAllowSpectators] = useState(true);
-  const [voiceMode, setVoiceMode] = useState<VoiceMode>('off');
+  const [voiceMode] = useState<VoiceMode>('off');
 
   const selectedModeObj = MODES.find((m) => m.id === mode) ?? MODES[1];
   const resolvedRounds = parseLocalizedRounds(roundsInput) ?? 3;
@@ -146,7 +146,7 @@ export function CreateRoomModal({
               </div>
             </div>
 
-            <div className="rg-card rounded-xl p-2.5 sm:p-3 space-y-2">
+            <div className="rg-card rounded-xl p-2 sm:p-2.5 space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1 text-[11px] font-bold text-white">
                   <Users className="w-3 h-3 text-[#3b82f6]" />
@@ -175,7 +175,7 @@ export function CreateRoomModal({
               </div>
             </div>
 
-            <div className="rg-card rounded-xl p-2.5 sm:p-3 space-y-2">
+            <div className="rg-card rounded-xl p-2 sm:p-2.5 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1 text-[11px] font-bold text-white">
                   <Shield className="w-3 h-3 text-[#fbbf24]" />
@@ -217,9 +217,9 @@ export function CreateRoomModal({
             </div>
           </div>
 
-          {/* Column 2: Map, Toggles & Voice */}
-          <div className="space-y-2.5">
-            <div className="rg-card rounded-xl p-2.5 sm:p-3 space-y-2">
+          {/* Column 2: Map & Toggles */}
+          <div className="space-y-2">
+            <div className="rg-card rounded-xl p-2 sm:p-2.5 space-y-1.5">
               <div className="flex items-center gap-1 text-[11px] font-bold text-white">
                 <MapPin className="w-3 h-3 text-[#fbbf24]" />
                 {isAr ? 'الخريطة' : 'Arena Map'}
@@ -309,23 +309,6 @@ export function CreateRoomModal({
                 </span>
               </button>
             </div>
-
-            <div className="rg-card rounded-xl p-2.5 sm:p-3 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold text-white">
-                <Mic className="w-3.5 h-3.5 text-[#8b5cf6]" />
-                {isAr ? 'الصوت' : 'Voice'}
-              </span>
-              <select
-                value={voiceMode}
-                onChange={(e) => setVoiceMode(e.target.value as VoiceMode)}
-                className="h-7 rounded-lg bg-[#070916] border border-[#3b82f6]/50 px-2 text-[11px] font-bold text-white focus:outline-none"
-              >
-                <option value="off">{isAr ? 'مغلق' : 'Off'}</option>
-                <option value="listen">{isAr ? 'استماع فقط' : 'Listen'}</option>
-                <option value="talk">{isAr ? 'تحدث' : 'Talk'}</option>
-                <option value="both">{isAr ? 'استماع وتحدث' : 'Both'}</option>
-              </select>
-            </div>
           </div>
 
           {errorMessage && (
@@ -336,20 +319,12 @@ export function CreateRoomModal({
         </div>
       </main>
 
-      <footer className="px-3 sm:px-5 py-2 border-t border-[#3b82f6]/30 bg-[#0b1024] flex items-center justify-between gap-3 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={isSubmitting}
-          className="rg-btn-dark h-9 px-4 rounded-xl text-xs font-extrabold cursor-pointer disabled:opacity-50"
-        >
-          {isAr ? 'رجوع' : 'Back'}
-        </button>
+      <footer className="px-3 sm:px-5 py-2 border-t border-[#3b82f6]/30 bg-[#0b1024] flex items-center justify-end gap-3 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <button
           type="submit"
           data-testid="btn-confirm-create-room"
           disabled={isSubmitting}
-          className="rg-btn-gold h-9 px-6 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
+          className="rg-btn-gold h-10 px-6 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
         >
           {isSubmitting ? (
             <>

@@ -59,7 +59,7 @@ export type CurrencyType = 'coins' | 'gems';
 export type ItemRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
 export type BackpackId = 'pack_scout' | 'pack_cobalt' | 'pack_dragon' | 'pack_phantom';
-export type MeleeId = 'melee_katana' | 'melee_scythe' | 'melee_baton' | 'melee_pan';
+export type MeleeId = 'melee_katana' | 'melee_scythe' | 'melee_knife' | 'melee_baton' | 'melee_pan';
 export type SurfboardId = 'board_indigo' | 'board_flame' | 'board_cyber' | 'board_wing';
 export type EmoteId = 'emote_salute' | 'emote_victory' | 'emote_taunt' | 'emote_throne';
 
@@ -262,6 +262,7 @@ export interface RoomParticipant {
   isHost: boolean;
   isReady: boolean;
   isBot?: boolean;
+  customization?: Partial<CharacterCustomization>;
   joinedAt: number;
 }
 

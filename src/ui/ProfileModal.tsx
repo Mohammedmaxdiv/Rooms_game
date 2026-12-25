@@ -72,7 +72,7 @@ export function ProfileModal({
               <div className="flex-1 min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-[10px] font-bold text-[#93c5fd]">
-                    {isAr ? 'اسم اللاعب (يُحفظ تلقائياً)' : 'Player Name (Auto-saved)'}
+                    {isAr ? 'اسم اللاعب' : 'Player Name'}
                   </label>
                   <span className="text-xs font-mono font-extrabold text-[#fbbf24]">
                     Lv.{lvl.level} · {lvl.totalXp} XP

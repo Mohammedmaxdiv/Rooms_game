@@ -1,17 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, RotateCw } from 'lucide-react';
 import { playUiTone } from './audio/uiAudio';
 import { CharactersPage } from './components/CharactersPage';
 import { CreateRoomModal } from './components/CreateRoomModal';
-import { CustomizeCharacterModal } from './components/CustomizeCharacterModal';
-import { InventoryModal } from './components/InventoryModal';
 import { JoinRoomsScreen } from './components/JoinRoomsScreen';
 import { LobbyViewport } from './components/LobbyViewport';
 import { MainLobbyOverlay } from './components/MainLobbyOverlay';
 import { RoomLobbyScreen } from './components/RoomLobbyScreen';
-import { SettingsModal } from './components/SettingsModal';
-import { StatsModal } from './components/StatsModal';
-import { StoreModal } from './components/StoreModal';
+const CustomizeCharacterModal = lazy(() =>
+  import('./components/CustomizeCharacterModal').then((m) => ({
+    default: m.CustomizeCharacterModal,
+  })),
+);
+const InventoryModal = lazy(() =>
+  import('./components/InventoryModal').then((m) => ({ default: m.InventoryModal })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+);
+const StatsModal = lazy(() =>
+  import('./components/StatsModal').then((m) => ({ default: m.StatsModal })),
+);
+const StoreModal = lazy(() =>
+  import('./components/StoreModal').then((m) => ({ default: m.StoreModal })),
+);
 import { CHARACTERS, CHARACTER_MAP } from './data/characters';
 import { TRANSLATIONS } from './data/i18n';
 import { startBackgroundAssetPreload } from './game/assetPreloader';
@@ -158,11 +170,21 @@ export default function App() {
     [activeCustomization, profile.equippedBackpackId, profile.equippedMeleeId],
   );
 
+  const toastTimerRef = useRef<number | null>(null);
   const showToast = useCallback((kind: 'info' | 'error', text: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToast({ kind, text });
-    window.setTimeout(() => {
+    toastTimerRef.current = window.setTimeout(() => {
       setToast((prev) => (prev?.text === text ? null : prev));
+      toastTimerRef.current = null;
     }, 3200);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
   }, []);
 
   const handleUpdateHudLayout = useCallback((next: HudLayoutState) => {
@@ -201,7 +223,8 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
-    startBackgroundAssetPreload();
+    startBackgroundAssetPreload(effectiveCustomization.weaponId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Enforce Landscape-Only mode across Web, Mobile Browsers & Android WebView
@@ -272,7 +295,9 @@ export default function App() {
       isLocalPractice: activeMatchRoom.participants.length <= 1,
       onHudUpdate: (snap) => setMatchHud(snap),
       onMatchEnd: (summary) => {
-        store.recordMatchResult(summary);
+        if (activeMatchRoom.code !== 'TRN0') {
+          store.recordMatchResult(summary);
+        }
         setMatchResult(summary);
         if (hostToken && socketRef.current) {
           socketRef.current.send({ type: 'match_end', hostToken });
@@ -778,7 +803,8 @@ export default function App() {
       )}
 
       {screen === 'customize' && (
-        <CustomizeCharacterModal
+        <Suspense fallback={null}>
+          <CustomizeCharacterModal
           profile={profile}
           lang={lang}
           cameraPreset={cameraPreset}
@@ -802,6 +828,7 @@ export default function App() {
           onPlayEmote={(id) => setEmoteSignal((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))}
           onResetCustomization={(id) => store.resetCharacterCustomization(id)}
         />
+        </Suspense>
       )}
 
       {screen === 'create_room' && (
@@ -880,7 +907,8 @@ export default function App() {
       )}
 
       {screen === 'inventory' && (
-        <InventoryModal
+        <Suspense fallback={null}>
+          <InventoryModal
           profile={profile}
           customization={effectiveCustomization}
           lang={lang}
@@ -925,18 +953,22 @@ export default function App() {
           }}
           onClose={() => setScreen('main')}
         />
+        </Suspense>
       )}
 
       {screen === 'stats' && (
-        <StatsModal
-          profile={profile}
-          lang={lang}
-          onClose={() => setScreen('main')}
-        />
+        <Suspense fallback={null}>
+          <StatsModal
+            profile={profile}
+            lang={lang}
+            onClose={() => setScreen('main')}
+          />
+        </Suspense>
       )}
 
       {screen === 'settings' && (
-        <SettingsModal
+        <Suspense fallback={null}>
+          <SettingsModal
           settings={settings}
           networkInfo={networkInfo}
           layoutState={hudLayoutState}
@@ -986,10 +1018,12 @@ export default function App() {
           onResetAllData={() => store.resetAll()}
           onClose={() => setScreen('main')}
         />
+        </Suspense>
       )}
 
       {screen === 'store' && (
-        <StoreModal
+        <Suspense fallback={null}>
+          <StoreModal
           profile={profile}
           customization={effectiveCustomization}
           lang={lang}
@@ -1044,6 +1078,7 @@ export default function App() {
           }}
           onClose={() => setScreen('main')}
         />
+        </Suspense>
       )}
 
       {/* Toast Notification */}

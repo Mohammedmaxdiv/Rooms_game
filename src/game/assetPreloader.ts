@@ -1,5 +1,6 @@
 import { preloadCoreAnimations, preloadWeaponGlb } from '../characters/rigController';
-import { SELECTABLE_WEAPONS } from '../data/characters';
+import { SELECTABLE_WEAPON_MAP } from '../data/characters';
+import { WeaponSlotId } from '../types/lobby';
 
 let preloadStarted = false;
 
@@ -15,28 +16,26 @@ function runWhenIdle(fn: () => void, fallbackMs: number): void {
 }
 
 /**
- * Gently warms Mixamo combat animations and local weapon GLBs during idle time
- * after the lobby mounts so Customize, Inventory, Store, and Match open instantaneously.
+ * Lightweight idle warmup: preloads only core combat animations and the player's
+ * currently equipped weapon so 3–4 GB RAM phones stay responsive on startup.
  */
-export function startBackgroundAssetPreload(): void {
+export function startBackgroundAssetPreload(equippedWeaponId?: WeaponSlotId): void {
   if (preloadStarted || typeof window === 'undefined') return;
   preloadStarted = true;
 
   runWhenIdle(() => {
     void preloadCoreAnimations();
-  }, 600);
+  }, 800);
 
-  const uniqueUrls = Array.from(
-    new Set(
-      SELECTABLE_WEAPONS.map((w) => w.modelUrl).filter((u): u is string => Boolean(u)),
-    ),
-  );
-
-  uniqueUrls.forEach((url, index) => {
+  const equippedUrl =
+    equippedWeaponId && equippedWeaponId !== 'none'
+      ? SELECTABLE_WEAPON_MAP[equippedWeaponId]?.modelUrl
+      : undefined;
+  if (equippedUrl) {
     window.setTimeout(() => {
       runWhenIdle(() => {
-        void preloadWeaponGlb(url);
-      }, 120);
-    }, 1000 + index * 180);
-  });
+        void preloadWeaponGlb(equippedUrl);
+      }, 200);
+    }, 1400);
+  }
 }

@@ -113,16 +113,66 @@ export function playGunshotSfx(
   }
 }
 
-export function playHitConfirmSfx(isHeadshot: boolean, enabled: boolean): void {
+export function playHitConfirmSfx(
+  isHeadshot: boolean,
+  enabled: boolean,
+  weaponId?: WeaponDef['id'] | 'melee_scythe' | 'melee_knife' | 'fist',
+): void {
   if (!enabled) return;
   const ctx = ensureContext();
   if (!ctx) return;
   if (isHeadshot) {
-    // Crisp high double-ping for satisfying headshot feedback
-    playTone(ctx, 'sine', 1320, 1980, 0.085, 0.22);
-    playTone(ctx, 'triangle', 1760, 2400, 0.11, 0.14, 0.03);
+    // Free-Fire-style crisp sharp snap/crack + lingering metallic ringing chime
+    playNoiseBurst(ctx, 0.055, 'bandpass', 4600, 1450, 0.28);
+    playTone(ctx, 'square', 2180, 1480, 0.045, 0.16);
+    playTone(ctx, 'sine', 1680, 2460, 0.11, 0.26, 0.012);
+    // High metallic ring tail ("ting")
+    playTone(ctx, 'sine', 2920, 2760, 0.26, 0.13, 0.025);
+    playTone(ctx, 'sine', 4380, 4120, 0.22, 0.065, 0.032);
+    return;
+  }
+
+  // Distinct per-weapon body hit confirmation
+  if (weaponId === 'sniper' || weaponId === 'awm' || weaponId === 'm24') {
+    playNoiseBurst(ctx, 0.065, 'lowpass', 1400, 280, 0.22);
+    playTone(ctx, 'triangle', 260, 95, 0.09, 0.22);
+    playTone(ctx, 'sine', 880, 420, 0.045, 0.09);
+  } else if (weaponId === 'shotgun') {
+    playNoiseBurst(ctx, 0.085, 'bandpass', 1200, 220, 0.25);
+    playTone(ctx, 'triangle', 320, 110, 0.08, 0.19);
+  } else if (weaponId === 'melee_scythe' || weaponId === 'melee_knife') {
+    playNoiseBurst(ctx, 0.075, 'highpass', 1900, 620, 0.2);
+    playTone(ctx, 'sawtooth', weaponId === 'melee_scythe' ? 420 : 620, 180, 0.065, 0.14);
+  } else if (weaponId === 'fist') {
+    playNoiseBurst(ctx, 0.055, 'lowpass', 950, 160, 0.22);
+    playTone(ctx, 'sine', 190, 65, 0.075, 0.24);
+  } else if (weaponId === 'tactical_smg' || weaponId === 'mp5a5') {
+    playTone(ctx, 'triangle', 920, 460, 0.042, 0.13);
+    playNoiseBurst(ctx, 0.025, 'highpass', 2600, 1400, 0.07);
+  } else if (weaponId === 'pistol' || weaponId === 'm1911') {
+    playTone(ctx, 'triangle', 760, 360, 0.05, 0.14);
   } else {
-    playTone(ctx, 'triangle', 680, 310, 0.055, 0.14);
+    // Assault rifles crisp body tick
+    playTone(ctx, 'triangle', 700, 320, 0.052, 0.15);
+    playNoiseBurst(ctx, 0.028, 'bandpass', 2400, 1100, 0.08);
+  }
+}
+
+export function playMeleeSwingSfx(
+  kind: 'scythe' | 'knife' | 'fist',
+  enabled: boolean,
+): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  if (kind === 'scythe') {
+    playNoiseBurst(ctx, 0.22, 'bandpass', 420, 2100, 0.22);
+    playTone(ctx, 'sawtooth', 240, 88, 0.16, 0.08);
+  } else if (kind === 'knife') {
+    playNoiseBurst(ctx, 0.1, 'highpass', 1800, 4200, 0.18);
+    playTone(ctx, 'sine', 640, 280, 0.07, 0.06);
+  } else {
+    playNoiseBurst(ctx, 0.09, 'lowpass', 980, 240, 0.16);
   }
 }
 
@@ -158,11 +208,22 @@ export function playLootOpenSfx(enabled: boolean): void {
   playTone(ctx, 'triangle', 780, 1040, 0.12, 0.12, 0.07);
 }
 
-export function playFootstepSfx(enabled: boolean): void {
+export function playFootstepSfx(
+  enabled: boolean,
+  volumeScale = 1,
+  isEnemy = false,
+): void {
   if (!enabled) return;
   const ctx = ensureContext();
   if (!ctx) return;
-  playNoiseBurst(ctx, 0.045, 'lowpass', 650, 180, 0.05);
+  const v = Math.max(0.03, Math.min(1, volumeScale));
+  if (isEnemy) {
+    // Slightly punchier low-mid crunch so approaching enemies are readable
+    playNoiseBurst(ctx, 0.055, 'bandpass', 580, 190, 0.12 * v);
+    playTone(ctx, 'sine', 115, 58, 0.045, 0.06 * v);
+  } else {
+    playNoiseBurst(ctx, 0.046, 'lowpass', 690, 175, 0.075 * v);
+  }
 }
 
 export function playRoundEndSfx(won: boolean, enabled: boolean): void {

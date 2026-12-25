@@ -380,7 +380,7 @@ export function StoreModal({
             ? isAr ? 'درع تكتيكي منحني (190 HP)' : 'CURVED SHIELD (190 HP)'
             : isVaultCategory && selectedVaultItem
               ? `${isAr ? RARITY_LABEL_AR[selectedVaultItem.rarity] : selectedVaultItem.rarity.toUpperCase()} · ${isAr ? selectedVaultItem.descAr : selectedVaultItem.descEn}`
-              : `${isAr ? selectedChar.roleAr : selectedChar.roleEn} · 200 HP`;
+              : `${isAr ? selectedChar.roleAr : selectedChar.roleEn} · 100 HP`;
 
   return (
     <div
@@ -428,10 +428,10 @@ export function StoreModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 flex items-center justify-center text-white/85 hover:text-[#fbbf24] cursor-pointer"
+            className="w-10 h-10 flex items-center justify-center rounded text-white/85 hover:text-[#fbbf24] hover:bg-white/10 cursor-pointer"
             aria-label="Close"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
       </header>
@@ -439,7 +439,7 @@ export function StoreModal({
       {/* Main 3-Zone Landscape Body */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Zone 1: Vertical Category Rail */}
-        <aside className="w-[108px] sm:w-[138px] bg-[#0b1024] border-e border-[#3b82f6]/25 flex flex-col py-1.5 shrink-0 overflow-y-auto">
+        <aside className="w-[132px] sm:w-[162px] bg-[#0b1024] border-e border-[#3b82f6]/25 flex flex-col py-1.5 shrink-0 overflow-y-auto">
           {categories.map((item) => {
             const active = category === item.id;
             return (
@@ -913,11 +913,8 @@ export function StoreModal({
                 </div>
                 <div>
                   <div className="text-[#94a3b8]">{isAr ? 'المدى' : 'RNG'}</div>
-                  <div className="text-[#60a5fa] font-bold whitespace-nowrap">
-                    {selectedWeapon.rangeScore}{' '}
-                    <span className="text-[8px] text-[#94a3b8]" dir="ltr">
-                      ({selectedWeapon.optimalRangeM}m)
-                    </span>
+                  <div className="text-[#60a5fa] font-bold whitespace-nowrap" dir="ltr">
+                    {selectedWeapon.optimalRangeM}m
                   </div>
                 </div>
                 <div>

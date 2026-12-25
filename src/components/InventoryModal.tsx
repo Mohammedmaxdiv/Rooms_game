@@ -260,7 +260,7 @@ export function InventoryModal({
                   key={p}
                   type="button"
                   onClick={() => setCamPreset(p)}
-                  className={`h-5 px-1.5 rounded text-[9px] font-extrabold cursor-pointer ${
+                  className={`h-7 px-2.5 rounded text-[10px] font-extrabold cursor-pointer ${
                     camPreset === p
                       ? 'bg-[#fbbf24] text-[#070916]'
                       : 'bg-[#070916]/85 text-white border border-white/15'
@@ -298,7 +298,7 @@ export function InventoryModal({
               {isAr ? activeChar.nameAr : activeChar.nameEn}
             </div>
             <div className="text-[9px] font-bold text-[#93c5fd] truncate">
-              {isAr ? activeChar.roleAr : activeChar.roleEn} · 200 HP
+              {isAr ? activeChar.roleAr : activeChar.roleEn} · 100 HP
             </div>
           </div>
         </aside>
