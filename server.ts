@@ -825,9 +825,14 @@ async function startServer(): Promise<void> {
           kind !== 'weapon_switch' &&
           kind !== 'door_toggle' &&
           kind !== 'revive_start' &&
-          kind !== 'revive_complete'
+          kind !== 'revive_complete' &&
+          kind !== 'team_ping' &&
+          kind !== 'explosion'
         ) {
           return;
+        }
+        if (kind === 'team_ping' && typeof raw.msg === 'string') {
+          raw.msg = raw.msg.slice(0, 48);
         }
         if (kind === 'damage') {
           const dmg = Number(raw.amount ?? raw.damage ?? 0);

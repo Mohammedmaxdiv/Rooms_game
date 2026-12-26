@@ -22,8 +22,12 @@ import {
 } from '../types/lobby';
 import { intersectRayAabbDistance, ThirdPersonCameraController } from './ThirdPersonCameraController';
 import { NavGrid, NavPoint } from './NavGrid';
+import { VfxSystem } from './VfxSystem';
 import { ZoneSystem } from './ZoneSystem';
 import {
+  playAmbientTickSfx,
+  playBotCalloutSfx,
+  playExplosionSfx,
   playFootstepSfx,
   playGlooBreakSfx,
   playGlooDeploySfx,
@@ -31,8 +35,10 @@ import {
   playHitConfirmSfx,
   playLootOpenSfx,
   playMeleeSwingSfx,
+  playRecoilClickSfx,
   playReloadSfx,
   playRoundEndSfx,
+  playTeamPingSfx,
 } from '../audio/matchAudio';
 import {
   GLOO_WALL_HEIGHT,
@@ -159,7 +165,15 @@ export interface MatchHudSnapshot {
   activeEmoteId: EmoteId | null;
   isEnemyTargetLocked: boolean;
   glooCharges: number;
+  grenades: number;
   unlimitedGloo: boolean;
+  nearDownedTeammateId: string | null;
+  nearDownedTeammateName: string;
+  isLocalDowned: boolean;
+  reviveProgress01: number;
+  isRevivingTeammate: boolean;
+  teamPingText: string;
+  teamPingSender: string;
   activeGlooCount: number;
   isGlooPreviewing: boolean;
   roundNumber: number;
@@ -214,6 +228,9 @@ export interface MatchInputState {
   healQueued?: boolean;
   selectConsumable?: ConsumableType;
   reviveQueued?: boolean;
+  isRevivingHold?: boolean;
+  grenadeQueued?: boolean;
+  teamPingMsg?: string;
   sprintToggleQueued?: boolean;
   doorInteractQueued?: boolean;
   emoteId?: EmoteId;
@@ -365,6 +382,12 @@ interface ActorEntity {
   reviveState: ReviveState;
   reviveProgress01: number;
   zoneDamageAccum: number;
+  fallStartY: number;
+  wasGroundedPrev: boolean;
+  grenades: number;
+  prevSpeed: number;
+  hurtCalloutCooldown: number;
+  alertedOnce: boolean;
   slotIndex?: number;
   corpseTimer: number;
   preJumpTimer: number;
@@ -589,8 +612,17 @@ export class MatchEngine {
   private builtMap: BuiltMap;
   private navGrid: NavGrid;
   private zoneSystem: ZoneSystem;
+  private vfxSystem: VfxSystem;
   private lastRecoilKick = 0;
   private zoneTickTimer = 0;
+  private ambientTimer = 3.2;
+  private teamPingText = '';
+  private teamPingSender = '';
+  private teamPingTimer = 0;
+  private lastFallDamage = 0;
+  private lastExplosionDmg = 0;
+  private activeReviveTargetId: string | null = null;
+  private isLocalReviving = false;
   private envTarget: THREE.WebGLRenderTarget | null = null;
   private lastFrameMs = performance.now();
   private elapsedSec = 0;
@@ -767,6 +799,7 @@ export class MatchEngine {
     const navHalfZ = mapDef.arenaHalfZ ?? mapDef.arenaHalfSize;
     this.navGrid = new NavGrid(cfg.mapId, navHalfX, navHalfZ, this.builtMap.colliders);
     this.zoneSystem = new ZoneSystem(this.scene, cfg.mapId, mapDef.arenaHalfSize);
+    this.vfxSystem = new VfxSystem(this.scene);
 
     // Precompute static architectural minimap wall rects once on map load (zero per-frame GC!)
     this.staticMinimapWalls = this.builtMap.colliders
@@ -1019,6 +1052,7 @@ export class MatchEngine {
     if (!actor.unarmed) {
       actor.rig.applyCustomization(actor.customization);
     }
+    actor.rig.triggerWeaponSwap?.();
     if (actor.isLocal) {
       this.sendLocalTransformSnapshot();
     }
@@ -1181,6 +1215,12 @@ export class MatchEngine {
         reviveState: 'alive',
         reviveProgress01: 0,
         zoneDamageAccum: 0,
+        fallStartY: spawn.y,
+        wasGroundedPrev: true,
+        grenades: 2,
+        prevSpeed: 0,
+        hurtCalloutCooldown: 0,
+        alertedOnce: false,
         slotIndex: p.slotIndex,
         corpseTimer: 0,
         preJumpTimer: 0,
@@ -2198,8 +2238,14 @@ export class MatchEngine {
       shooter.rig?.stopEmote();
     }
     shooter.rig?.setAnimState('fire');
+    const recStrength =
+      weapon.category === 'sniper' ? 1.45 : weapon.category === 'shotgun' ? 1.25 : weapon.category === 'pistol' || weapon.category === 'smg' ? 0.68 : 1.0;
+    shooter.rig?.triggerRecoilKick?.(recStrength);
 
     playGunshotSfx(weapon.id, this.cfg.settings.sfxEnabled, shooter.isLocal ? 1.0 : 0.42);
+    if (shooter.isLocal) {
+      playRecoilClickSfx(this.cfg.settings.sfxEnabled, 0.55);
+    }
 
     // Raycast hitscan origin from eye/shoulder line + visual muzzle start from actual barrel socket
     const origin = _v1.set(shooter.x, shooter.y + (shooter.crouching ? 1.12 : 1.48), shooter.z);
@@ -2214,6 +2260,7 @@ export class MatchEngine {
       Math.sin(shooter.pitch),
       Math.cos(shooter.yaw) * Math.cos(shooter.pitch),
     );
+    this.vfxSystem.spawnMuzzleSmoke(_muzzlePos.x, _muzzlePos.y, _muzzlePos.z, baseDir.x, baseDir.z);
 
     const obstacles = this.fillObstacleMeshes();
     const enemyProxies = this.actors
@@ -2337,6 +2384,14 @@ export class MatchEngine {
         endPoint.copy(first.point);
         didHitSurface = true;
         maxAllowedDist = first.distance;
+        // Sniper bullet drop past 150m
+        if (weapon.category === 'sniper' && first.distance > 150) {
+          const over = first.distance - 150;
+          endPoint.y -= Math.min(3.2, 0.00045 * over * over);
+        }
+        if (!first.object.userData.actorId) {
+          this.vfxSystem.spawnWallImpact(first.point.x, first.point.y, first.point.z);
+        }
 
         const glooId = first.object.userData.glooId as string | undefined;
         if (glooId) {
@@ -2498,6 +2553,13 @@ export class MatchEngine {
     }
     victim.hp = Math.max(0, victim.hp - remaining);
     victim.lastDamagedTimer = 2.0;
+    if (victim.isBot && victim.hurtCalloutCooldown <= 0 && remaining > 0) {
+      victim.hurtCalloutCooldown = 2.2;
+      const distToLocal = this.localActor ? Math.hypot(victim.x - this.localActor.x, victim.z - this.localActor.z) : 99;
+      if (distToLocal < 38) {
+        playBotCalloutSfx('hurt', this.cfg.settings.sfxEnabled, Math.max(0.2, 1 - distToLocal / 40));
+      }
+    }
 
     // Show floating damage numbers above enemy head (Red = Headshot, White = Body)
     if (!victim.isLocal) {
@@ -2570,6 +2632,26 @@ export class MatchEngine {
     }
 
     if (victim.hp <= 0 && victim.alive) {
+      const hasStandingTeammate = this.actors.some(
+        (m) => m.team === victim.team && m.id !== victim.id && m.alive && m.reviveState === 'alive',
+      );
+      if (hasStandingTeammate && victim.reviveState === 'alive') {
+        // Enter Downed state so teammate can revive for 10s (returns with 40% HP)
+        victim.hp = 1;
+        victim.reviveState = 'downed';
+        victim.reviveProgress01 = 0;
+        victim.vx = 0;
+        victim.vz = 0;
+        victim.healActive = false;
+        victim.healChannelTimer = 0;
+        victim.activeEmoteId = null;
+        victim.rig?.setAnimState('downed');
+        if (victim.isLocal) {
+          this.sendLocalTransformSnapshot();
+        }
+        return;
+      }
+
       victim.alive = false;
       victim.reviveState = 'dead';
       victim.reviveProgress01 = 0;
@@ -2608,6 +2690,55 @@ export class MatchEngine {
     }
   }
 
+  private detonateExplosion(
+    x: number,
+    y: number,
+    z: number,
+    maxDmg = 95,
+    attacker?: ActorEntity | null,
+    broadcast = true,
+  ): void {
+    const BLAST_RADIUS = 4.0;
+    this.vfxSystem.spawnExplosion(x, y, z, BLAST_RADIUS);
+    const localDist = this.localActor ? Math.hypot(x - this.localActor.x, z - this.localActor.z) : 0;
+    const sfxVol = Math.max(0.15, Math.min(1, 1 - localDist / 65));
+    playExplosionSfx(this.cfg.settings.sfxEnabled, sfxVol);
+    if (localDist < 18) {
+      this.cameraController.addShake(Math.max(0.05, 0.24 * (1 - localDist / 18)));
+    }
+    if (broadcast) {
+      this.cfg.onSendMatchEvent?.({
+        kind: 'explosion',
+        x,
+        y,
+        z,
+        maxDmg,
+        attackerId: attacker?.id ?? '',
+      });
+    }
+    for (let i = 0; i < this.actors.length; i++) {
+      const target = this.actors[i];
+      if (!target.alive) continue;
+      const d = Math.hypot(target.x - x, target.y - y, target.z - z);
+      if (d <= BLAST_RADIUS) {
+        const falloff = Math.max(0.15, 1 - d / BLAST_RADIUS);
+        const dmg = Math.max(1, Math.round(maxDmg * falloff));
+        if (target.isLocal) this.lastExplosionDmg = dmg;
+        this.applyDamage(attacker ?? target, target, dmg, false, Boolean(attacker?.isLocal));
+      }
+    }
+  }
+
+  private throwGrenade(actor: ActorEntity): void {
+    if (!actor.alive || actor.reviveState !== 'alive' || actor.grenades <= 0) return;
+    actor.grenades -= 1;
+    const throwDist = 11.5;
+    const tx = actor.x + Math.sin(actor.yaw) * throwDist;
+    const tz = actor.z + Math.cos(actor.yaw) * throwDist;
+    const ty = this.groundHeightAt(tx, tz, actor.y);
+    this.detonateExplosion(tx, ty, tz, 95, actor, actor.isLocal);
+  }
+
   private finishRound(winner: 'alpha' | 'bravo', broadcast = true): void {
     if (this.roundResetTimer > 0 || this.matchFinished) return;
     if (winner === 'alpha') this.alphaScore += 1;
@@ -2642,11 +2773,11 @@ export class MatchEngine {
 
   private checkRoundEnd(): void {
     if (this.roundResetTimer > 0 || this.matchFinished) return;
-    const alphaAlive = this.actors.filter((a) => a.team === 'alpha' && a.alive).length;
-    const bravoAlive = this.actors.filter((a) => a.team === 'bravo' && a.alive).length;
+    const alphaStanding = this.actors.filter((a) => a.team === 'alpha' && a.alive && a.reviveState === 'alive').length;
+    const bravoStanding = this.actors.filter((a) => a.team === 'bravo' && a.alive && a.reviveState === 'alive').length;
 
-    if (alphaAlive === 0 || bravoAlive === 0) {
-      const winner: 'alpha' | 'bravo' = alphaAlive > 0 ? 'alpha' : 'bravo';
+    if (alphaStanding === 0 || bravoStanding === 0) {
+      const winner: 'alpha' | 'bravo' = alphaStanding > 0 ? 'alpha' : 'bravo';
       this.finishRound(winner, true);
     }
   }
@@ -2741,6 +2872,12 @@ export class MatchEngine {
       a.energyDrinks = 1;
       a.energyBuffTimer = 0;
       a.zoneDamageAccum = 0;
+      a.fallStartY = a.y;
+      a.wasGroundedPrev = true;
+      a.grenades = 2;
+      a.prevSpeed = 0;
+      a.hurtCalloutCooldown = 0;
+      a.alertedOnce = false;
       a.navPath = [];
       a.navPathTimer = Math.random() * 0.6;
       a.hearingTimer = 0;
@@ -2926,6 +3063,45 @@ export class MatchEngine {
       hasLos = _raycaster.intersectObjects(blockers, false).length === 0;
     }
 
+    // Ally Bot prioritizes reviving a nearby downed teammate for 10s
+    const downedAlly = this.actors.find(
+      (m) => m.team === bot.team && m.id !== bot.id && m.alive && m.reviveState !== 'alive',
+    );
+    if (downedAlly) {
+      const allyDist = Math.hypot(downedAlly.x - bot.x, downedAlly.z - bot.z);
+      if (allyDist <= 2.6) {
+        bot.vx = 0;
+        bot.vz = 0;
+        bot.yaw = Math.atan2(downedAlly.x - bot.x, downedAlly.z - bot.z);
+        if (downedAlly.reviveState !== 'reviving') {
+          downedAlly.reviveState = 'reviving';
+        }
+        downedAlly.reviveProgress01 = Math.min(1, downedAlly.reviveProgress01 + dt / 10.0);
+        bot.rig?.setAnimState('reviving');
+        if (downedAlly.reviveProgress01 >= 1) {
+          downedAlly.reviveState = 'alive';
+          downedAlly.reviveProgress01 = 0;
+          downedAlly.hp = Math.round(downedAlly.maxHp * 0.4);
+          downedAlly.rig?.setAnimState('idle');
+          this.cfg.onSendMatchEvent?.({ kind: 'revive_complete', targetId: downedAlly.id });
+        }
+        return;
+      }
+    }
+
+    // Tactical radio alert chirp when bot first spots an enemy
+    if (hasLos && !bot.alertedOnce) {
+      bot.alertedOnce = true;
+      if (bot.team === this.localActor?.team) {
+        playBotCalloutSfx('alert', this.cfg.settings.sfxEnabled, 0.65);
+        this.teamPingSender = bot.name;
+        this.teamPingText = this.cfg.settings.language === 'ar' ? 'عدو أمامي' : 'Enemy ahead';
+        this.teamPingTimer = 3.5;
+      }
+    } else if (!hasLos && dist > 35) {
+      bot.alertedOnce = false;
+    }
+
     // Decide tactical action based on Shrinking Zone, archetype, HP, LOS & hearing
     const outsideZone = this.zoneSystem.isOutside(bot.x, bot.z);
     if (outsideZone) {
@@ -3021,7 +3197,7 @@ export class MatchEngine {
     const botSlopeDeg = botOnFloor ? 0 : bSlope.slopeDeg;
     const botSlopeMult = botSlopeDeg > 30 ? 0.6 : botSlopeDeg > 15 ? 0.8 : 1.0;
     const roleSpeedMult = bot.botRole === 'sniper' ? 0.72 : bot.botRole === 'defensive' ? 0.86 : bot.botRole === 'aggressive' ? 1.06 : 0.92;
-    const legSlowMult = bot.legSlowTimer > 0 ? 0.78 : 1.0;
+    const legSlowMult = bot.legSlowTimer > 0 ? 0.8 : 1.0;
     const botMoveSpeed = diffCfg.speed * roleSpeedMult * botSlopeMult * legSlowMult;
 
     const mx = bot.aiTargetX - bot.x;
@@ -3254,6 +3430,7 @@ export class MatchEngine {
       if (a.lastDamagedTimer > 0) a.lastDamagedTimer = Math.max(0, a.lastDamagedTimer - dt);
       if (a.legSlowTimer > 0) a.legSlowTimer = Math.max(0, a.legSlowTimer - dt);
       if (a.energyBuffTimer > 0) a.energyBuffTimer = Math.max(0, a.energyBuffTimer - dt);
+      if (a.hurtCalloutCooldown > 0) a.hurtCalloutCooldown = Math.max(0, a.hurtCalloutCooldown - dt);
 
       if (applyZoneTick && a.alive && (a.isLocal || a.isBot) && this.zoneSystem.isOutside(a.x, a.z)) {
         const dmg = this.zoneSystem.damagePerSec * 0.5;
@@ -3332,6 +3509,94 @@ export class MatchEngine {
       }
 
       if (a.isLocal) {
+        if (this.teamPingTimer > 0) {
+          this.teamPingTimer = Math.max(0, this.teamPingTimer - dt);
+          if (this.teamPingTimer === 0) {
+            this.teamPingText = '';
+            this.teamPingSender = '';
+          }
+        }
+        if (this.input.teamPingMsg) {
+          const msg = this.input.teamPingMsg.slice(0, 48);
+          this.input.teamPingMsg = undefined;
+          this.teamPingSender = a.name;
+          this.teamPingText = msg;
+          this.teamPingTimer = 4.0;
+          playTeamPingSfx(this.cfg.settings.sfxEnabled);
+          this.cfg.onSendMatchEvent?.({ kind: 'team_ping', senderName: a.name, msg });
+        }
+        if (this.input.grenadeQueued) {
+          this.input.grenadeQueued = false;
+          this.throwGrenade(a);
+        }
+
+        // Ambient biome ticks (mountain wind, coastal waves, forest birds, city hum)
+        this.ambientTimer -= dt;
+        if (this.ambientTimer <= 0) {
+          this.ambientTimer = 4.8 + Math.random() * 2.4;
+          const zKey =
+            this.localTerrainZone === 'mountain' ||
+            this.localTerrainZone === 'coast' ||
+            this.localTerrainZone === 'hills'
+              ? this.localTerrainZone
+              : 'city';
+          playAmbientTickSfx(zKey, this.cfg.settings.sfxEnabled);
+        }
+
+        // Downed players stay immobile while waiting for 10s teammate revive
+        if (a.reviveState !== 'alive') {
+          a.vx = 0;
+          a.vz = 0;
+          a.rig?.setAnimState('downed');
+          this.input.isFiring = false;
+          this.input.jumpQueued = false;
+          this.activeReviveTargetId = null;
+          this.isLocalReviving = false;
+          continue;
+        }
+
+        // Check nearby downed teammate for 10s revive hold (cannot fire while reviving)
+        const nearDowned = this.actors.find(
+          (m) =>
+            m.team === a.team &&
+            m.id !== a.id &&
+            m.alive &&
+            m.reviveState !== 'alive' &&
+            Math.hypot(m.x - a.x, m.z - a.z) <= 2.6,
+        );
+        if (nearDowned && this.input.isRevivingHold) {
+          this.isLocalReviving = true;
+          this.activeReviveTargetId = nearDowned.id;
+          a.vx = 0;
+          a.vz = 0;
+          if (nearDowned.reviveState !== 'reviving') {
+            nearDowned.reviveState = 'reviving';
+            this.cfg.onSendMatchEvent?.({ kind: 'revive_start', targetId: nearDowned.id });
+          }
+          nearDowned.reviveProgress01 = Math.min(1, nearDowned.reviveProgress01 + dt / 10.0);
+          a.rig?.setAnimState('reviving');
+          if (nearDowned.reviveProgress01 >= 1) {
+            nearDowned.reviveState = 'alive';
+            nearDowned.reviveProgress01 = 0;
+            nearDowned.hp = Math.round(nearDowned.maxHp * 0.4);
+            nearDowned.rig?.setAnimState('idle');
+            this.isLocalReviving = false;
+            this.activeReviveTargetId = null;
+            this.cfg.onSendMatchEvent?.({ kind: 'revive_complete', targetId: nearDowned.id });
+          }
+          continue;
+        } else {
+          if (this.activeReviveTargetId) {
+            const prevTarget = this.actors.find((m) => m.id === this.activeReviveTargetId);
+            if (prevTarget && prevTarget.reviveState === 'reviving') {
+              prevTarget.reviveState = 'downed';
+              prevTarget.reviveProgress01 = 0;
+            }
+          }
+          this.isLocalReviving = false;
+          this.activeReviveTargetId = null;
+        }
+
         this.applyAimAssist(dt, a);
 
         // Apply frame-rate-independent fire-stick edge pan velocity inside fixed step
@@ -3414,7 +3679,7 @@ export class MatchEngine {
           effectiveSlopeDeg > 30 ? 0.6 : effectiveSlopeDeg > 15 ? 0.8 : 1.0;
         const unarmedBoost = a.unarmed ? 1.22 : 1.0;
         const energyBoost = a.energyBuffTimer > 0 ? 1.10 : 1.0; // Energy Drink +10% run speed
-        const legSlowMult = a.legSlowTimer > 0 ? 0.78 : 1.0;    // Leg hit slow penalty
+        const legSlowMult = a.legSlowTimer > 0 ? 0.8 : 1.0;    // Leg hit 20% slow penalty
         const baseTierSpeed = a.crouching
           ? 4.3
           : this.input.isAiming && !a.unarmed
@@ -3466,7 +3731,10 @@ export class MatchEngine {
           const targetVx = ndx * maxTierSpeed;
           const targetVz = ndz * maxTierSpeed;
 
-          const velLambda = len > 0.04 ? 26 : 30;
+          // Surface & slope-dependent friction (wet coastal slip, higher bite on steep slopes)
+          const isWetCoast = !onStructuralFloor && slopeInfo.zone === 'coast';
+          const isSteep = !onStructuralFloor && effectiveSlopeDeg > 20;
+          const velLambda = len > 0.04 ? (isWetCoast ? 16 : 26) : isWetCoast ? 14 : isSteep ? 36 : 30;
           const alphaVel = 1 - Math.exp(-velLambda * dt);
           a.vx += (targetVx - a.vx) * alphaVel;
           a.vz += (targetVz - a.vz) * alphaVel;
@@ -3502,6 +3770,9 @@ export class MatchEngine {
         }
 
         const actualSpeed = a.vaultTimer > 0 ? 7.5 : Math.hypot(a.vx, a.vz);
+        const decelRate = (a.prevSpeed - actualSpeed) / Math.max(dt, 0.001);
+        a.prevSpeed = actualSpeed;
+        a.rig?.setDecelLean?.(decelRate > 16 ? Math.min(1, (decelRate - 16) / 24) : 0);
         if (a.vaultTimer <= 0) {
           a.rig?.setMoveSpeed?.(actualSpeed);
           a.rig?.setLocomotionContext?.(
@@ -3759,14 +4030,33 @@ export class MatchEngine {
                     : isHoldingRun
                       ? 0.28
                       : 0.35;
-            playFootstepSfx(this.cfg.settings.sfxEnabled, 0.92, false);
+            const footSurf: 'dirt' | 'wood' | 'metal' | 'sand' | 'grass' | 'asphalt' | 'rock' =
+              onStructuralFloor
+                ? 'wood'
+                : slopeInfo.surface === 'sand' ||
+                    slopeInfo.surface === 'grass' ||
+                    slopeInfo.surface === 'rock' ||
+                    slopeInfo.surface === 'asphalt'
+                  ? slopeInfo.surface
+                  : 'dirt';
+            const runningNow = isHoldingRun || this.sprintLocked;
+            playFootstepSfx(this.cfg.settings.sfxEnabled, 0.92, false, footSurf, runningNow);
+            if (runningNow && !onStructuralFloor && (footSurf === 'dirt' || footSurf === 'sand' || footSurf === 'grass')) {
+              this.vfxSystem.spawnFootDust(a.x, a.y, a.z, effectiveSlopeDeg > 18 && slopeForwardDot < -0.15);
+            }
           }
         } else {
           this.footstepTimer = 0.06;
         }
       } else if (a.isBot) {
-        this.updateBotAI(a, dt);
-        a.visualYaw = dampAngle(a.visualYaw, a.yaw, 9.5, dt);
+        if (a.reviveState !== 'alive') {
+          a.vx = 0;
+          a.vz = 0;
+          a.rig?.setAnimState('downed');
+        } else {
+          this.updateBotAI(a, dt);
+          a.visualYaw = dampAngle(a.visualYaw, a.yaw, 9.5, dt);
+        }
       }
 
       // Distance-attenuated 3D footsteps for nearby moving enemies & allies (<= 28m)
@@ -3782,7 +4072,17 @@ export class MatchEngine {
             if (dist < 28) {
               const atten = Math.pow(1 - dist / 28, 1.45);
               const isEnemy = a.team !== this.localActor.team;
-              playFootstepSfx(this.cfg.settings.sfxEnabled, atten * (isEnemy ? 0.95 : 0.55), isEnemy);
+              const botSurfInfo = getTerrainSlopeInfo(this.cfg.mapId, a.x, a.z, this.slopeScratch);
+              const bSurf: 'dirt' | 'wood' | 'metal' | 'sand' | 'grass' | 'asphalt' | 'rock' =
+                a.y > botSurfInfo.height + 0.14
+                  ? 'wood'
+                  : botSurfInfo.surface === 'sand' ||
+                      botSurfInfo.surface === 'grass' ||
+                      botSurfInfo.surface === 'rock' ||
+                      botSurfInfo.surface === 'asphalt'
+                    ? botSurfInfo.surface
+                    : 'dirt';
+              playFootstepSfx(this.cfg.settings.sfxEnabled, atten * (isEnemy ? 0.95 : 0.55), isEnemy, bSurf, horizSpeed > 7.5);
             }
           }
         } else {
@@ -3810,13 +4110,28 @@ export class MatchEngine {
             a.y = groundY;
             if (wasAirborne && prevVy < -2.6) {
               a.landingImpact01 = Math.min(1, Math.abs(prevVy) / 9.5);
+              // Fall damage thresholds: 3m light (12), 6m medium (32), 10m+ high (65)
+              const dropM = a.fallStartY - a.y;
+              if (dropM >= 3.0 && a.alive) {
+                const fDmg = dropM >= 10 ? 65 : dropM >= 6 ? 32 : 12;
+                if (a.isLocal) this.lastFallDamage = fDmg;
+                this.applyDamage(a, a, fDmg, false, a.isLocal);
+              }
             }
             a.vy = 0;
             a.grounded = true;
+            a.wasGroundedPrev = true;
+            a.fallStartY = a.y;
             if (a.preJumpTimer <= 0) {
               a.rig?.setJumpPhase?.('none');
             }
           } else if (a.y - groundY > 0.24) {
+            if (a.wasGroundedPrev) {
+              a.fallStartY = a.y;
+              a.wasGroundedPrev = false;
+            } else if (a.y > a.fallStartY) {
+              a.fallStartY = a.y;
+            }
             a.grounded = false;
           }
         }
@@ -4508,10 +4823,30 @@ export class MatchEngine {
         target.reviveState = 'alive';
         target.reviveProgress01 = 0;
         target.alive = true;
-        target.hp = Math.max(40, target.hp);
+        target.hp = Math.round(target.maxHp * 0.4);
         target.hitProxy.visible = true;
         target.rig?.setAnimState('idle');
       }
+      return;
+    }
+    if (kind === 'team_ping') {
+      const msg = String(event.msg ?? '').slice(0, 48);
+      const senderName = String(event.senderName ?? '');
+      if (msg) {
+        this.teamPingSender = senderName;
+        this.teamPingText = msg;
+        this.teamPingTimer = 4.0;
+        playTeamPingSfx(this.cfg.settings.sfxEnabled);
+      }
+      return;
+    }
+    if (kind === 'explosion') {
+      const ex = Number(event.x ?? 0);
+      const ey = Number(event.y ?? 0);
+      const ez = Number(event.z ?? 0);
+      const maxDmg = Number(event.maxDmg ?? 95);
+      const attacker = this.actors.find((a) => a.id === String(event.attackerId ?? '')) ?? null;
+      this.detonateExplosion(ex, ey, ez, maxDmg, attacker, false);
       return;
     }
     if (kind === 'loot_open') {
@@ -4835,7 +5170,33 @@ export class MatchEngine {
       activeEmoteId: this.localActor.activeEmoteId,
       isEnemyTargetLocked,
       glooCharges: this.localActor.glooCharges,
+      grenades: this.localActor.grenades,
       unlimitedGloo: !this.localActor.isBot,
+      ...(() => {
+        const nearDown = this.localActor!.alive && this.localActor!.reviveState === 'alive'
+          ? this.actors.find(
+              (m) =>
+                m.team === this.localActor!.team &&
+                m.id !== this.localActor!.id &&
+                m.alive &&
+                m.reviveState !== 'alive' &&
+                Math.hypot(m.x - this.localActor!.x, m.z - this.localActor!.z) <= 2.6,
+            ) ?? null
+          : null;
+        return {
+          nearDownedTeammateId: nearDown ? nearDown.id : null,
+          nearDownedTeammateName: nearDown ? nearDown.name : '',
+          isLocalDowned: this.localActor!.alive && this.localActor!.reviveState !== 'alive',
+          reviveProgress01: nearDown
+            ? nearDown.reviveProgress01
+            : this.localActor!.reviveState !== 'alive'
+              ? this.localActor!.reviveProgress01
+              : 0,
+          isRevivingTeammate: this.isLocalReviving,
+          teamPingText: this.teamPingText,
+          teamPingSender: this.teamPingSender,
+        };
+      })(),
       activeGlooCount: this.glooWalls.filter((g) => g.ownerId === this.localActor?.id).length,
       isGlooPreviewing: this.glooPreviewActive,
       roundNumber: this.roundNumber,
@@ -4927,6 +5288,13 @@ export class MatchEngine {
           energyBuffSec: Number((this.localActor?.energyBuffTimer ?? 0).toFixed(1)),
           legSlowActive: (this.localActor?.legSlowTimer ?? 0) > 0 ? 1 : 0,
           lastRecoilKick: Number(this.lastRecoilKick.toFixed(4)),
+          grenades: this.localActor?.grenades ?? 0,
+          lastFallDamage: this.lastFallDamage,
+          lastExplosionDmg: this.lastExplosionDmg,
+          downedCount: this.actors.filter((a) => a.alive && a.reviveState !== 'alive').length,
+          isLocalDowned: this.localActor && this.localActor.alive && this.localActor.reviveState !== 'alive' ? 1 : 0,
+          reviveProgress01: Number((this.localActor?.reviveProgress01 ?? 0).toFixed(2)),
+          teamPingText: this.teamPingText,
         };
         this.perfFrames = 0;
         this.perfTimeAccum = 0;
@@ -4937,6 +5305,7 @@ export class MatchEngine {
         this.stepSimulation(FIXED_DT);
         this.simAccum -= FIXED_DT;
       }
+      this.vfxSystem.update(dt);
 
       const alpha = this.paused ? 1 : Math.min(1, this.simAccum / FIXED_DT);
 
@@ -5305,6 +5674,7 @@ export class MatchEngine {
     this.impactSparkMat.dispose();
     this.clearGlooWalls();
     this.zoneSystem.dispose();
+    this.vfxSystem.dispose();
     this.scene.remove(this.glooPreviewGroup);
     this.scene.remove(this.muzzleFlashLight);
     this.glooPreviewBodyMat.dispose();

@@ -362,11 +362,14 @@ export default function App() {
         if (e.code === 'KeyE') engine.setInputState({ lootQueued: true });
         if (e.code === 'KeyF') engine.setInputState({ doorInteractQueued: true });
         if (e.code === 'KeyQ') engine.setInputState({ switchWeaponQueued: true });
+        if (e.code === 'KeyV') engine.setInputState({ grenadeQueued: true });
+        if (e.code === 'KeyB') engine.setInputState({ isRevivingHold: true });
       }
       syncKeys();
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keys.delete(e.code);
+      if (e.code === 'KeyB') engine.setInputState({ isRevivingHold: false });
       syncKeys();
     };
     window.addEventListener('keydown', onKeyDown);

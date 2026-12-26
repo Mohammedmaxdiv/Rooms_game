@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Bomb,
   Cross,
   Crosshair,
   DoorOpen,
   Eye,
   Footprints,
   Heart,
+  HeartHandshake,
+  MessageSquare,
   PackageOpen,
   Pause,
   RefreshCw,
@@ -318,6 +321,7 @@ export function MatchHud({
 }: MatchHudProps) {
   const isAr = lang === 'ar';
   const [emoteMenuOpen, setEmoteMenuOpen] = useState(false);
+  const [quickChatOpen, setQuickChatOpen] = useState(false);
   const joystickRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
   const lookRef = useRef<{ id: number; lastX: number; lastY: number } | null>(null);
   const knobRef = useRef<HTMLDivElement | null>(null);
@@ -1105,6 +1109,41 @@ export function MatchHud({
         </div>
       )}
 
+      {/* Team Quick-Chat Toast Banner */}
+      {hud.teamPingText && (
+        <div
+          data-testid="hud-team-ping-toast"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="fixed top-[5.95rem] left-1/2 -translate-x-1/2 bg-[#0b1024]/92 border border-[#22d3ee]/80 rounded-lg px-3 py-1 flex items-center gap-1.5 text-[10px] font-extrabold text-[#e0f2fe] pointer-events-none z-[24] shadow-lg whitespace-nowrap"
+        >
+          <MessageSquare className="w-3 h-3 text-[#22d3ee] shrink-0" />
+          {hud.teamPingSender && <span dir="ltr" className="text-[#fbbf24]">{hud.teamPingSender}</span>}
+          {hud.teamPingSender && <span className="text-white/50">•</span>}
+          <span>{hud.teamPingText}</span>
+        </div>
+      )}
+
+      {/* Local Downed Overlay (waiting for 10s teammate revive) */}
+      {hud.isLocalDowned && !hud.isLocalDead && (
+        <div
+          data-testid="hud-downed-banner"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="fixed top-14 left-1/2 -translate-x-1/2 bg-[#450a0a]/92 border border-[#fb923c] rounded-xl px-4 py-2 flex flex-col items-center gap-1 pointer-events-none z-[26] shadow-xl"
+        >
+          <div className="text-xs font-black text-[#fdba74]">
+            {isAr ? 'مصاب — بانتظار الإحياء' : 'DOWNED — AWAITING REVIVE'}
+          </div>
+          {hud.reviveProgress01 > 0 && (
+            <div className="w-36 h-2 rounded bg-black/70 overflow-hidden border border-white/25">
+              <div
+                className="h-full bg-[#34d399]"
+                style={{ width: `${Math.round(hud.reviveProgress01 * 100)}%` }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Clean Death Overlay (zero blood) / Spectator Banner */}
       {hud.isLocalDead && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 bg-[#0b1024]/92 border border-[#ef4444]/65 rounded-xl px-5 py-2 flex flex-col items-center gap-0.5 pointer-events-none z-[26] shadow-xl">
@@ -1859,12 +1898,106 @@ export function MatchHud({
               </button>
             </div>
           )}
-          {/* Contextual Interact Prompts (Door [F] & Loot [E]) */}
-          {(hud.nearbyDoorOpen !== null || hud.hasNearbyLoot) && (
+          {/* Compact Team Quick-Chat & Frag Grenade Action Pair (clear of weapon card & score bar) */}
+          <div className="fixed right-[156px] sm:right-[188px] top-[52px] flex items-center gap-1 z-[32] pointer-events-auto">
+            <button
+              type="button"
+              data-testid="hud-quickchat-btn"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                setQuickChatOpen((v) => !v);
+                setEmoteMenuOpen(false);
+              }}
+              className={`w-9 h-9 rounded-lg flex items-center justify-center border shadow-md cursor-pointer ${
+                quickChatOpen
+                  ? 'bg-[#22d3ee] text-[#070916] border-white'
+                  : 'bg-[#0b1024]/90 text-[#67e8f9] border-[#22d3ee]/70'
+              }`}
+              aria-label={isAr ? 'رسائل الفريق' : 'Team Quick-Chat'}
+            >
+              <MessageSquare className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              data-testid="hud-grenade-btn"
+              disabled={hud.grenades <= 0}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                if (hud.grenades > 0) onInput({ grenadeQueued: true });
+              }}
+              className={`relative w-9 h-9 rounded-lg flex items-center justify-center border shadow-md cursor-pointer ${
+                hud.grenades > 0
+                  ? 'bg-[#0b1024]/90 text-[#fb923c] border-[#fb923c]/80 active:scale-95'
+                  : 'bg-[#0b1024]/55 text-white/35 border-white/20 cursor-not-allowed'
+              }`}
+              aria-label={isAr ? 'قنبلة' : 'Grenade'}
+            >
+              <Bomb className="w-4 h-4" />
+              <span className="absolute -bottom-1 -right-1 px-1 rounded bg-[#7c2d12] text-[8px] font-mono font-black text-[#fed7aa] leading-tight">
+                {hud.grenades}
+              </span>
+            </button>
+          </div>
+
+          {quickChatOpen && (
+            <div
+              data-testid="hud-quickchat-picker"
+              dir={isAr ? 'rtl' : 'ltr'}
+              className="fixed left-1/2 top-[5.8rem] -translate-x-1/2 rg-panel px-2 py-1.5 rounded-xl border border-[#22d3ee] flex items-center gap-1.5 z-[38] pointer-events-auto shadow-xl"
+            >
+              {[
+                { ar: 'عدو أمامي', en: 'Enemy ahead' },
+                { ar: 'أحتاج علاج', en: 'Need heal' },
+                { ar: 'لوت هنا', en: 'Loot here' },
+                { ar: 'غادر المنطقة', en: 'Leave zone' },
+              ].map((item, idx) => (
+                <button
+                  key={item.en}
+                  type="button"
+                  data-testid={`hud-quickchat-msg-${idx}`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onInput({ teamPingMsg: isAr ? item.ar : item.en });
+                    setQuickChatOpen(false);
+                  }}
+                  className="px-2 py-1 rounded-lg bg-[#0c1b30] hover:bg-[#22d3ee] hover:text-[#070916] border border-[#22d3ee]/45 text-[10px] font-extrabold text-white cursor-pointer whitespace-nowrap"
+                >
+                  {isAr ? item.ar : item.en}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Contextual Interact Prompts (Door [F], Loot [E], Revive [B]) */}
+          {(hud.nearbyDoorOpen !== null || hud.hasNearbyLoot || Boolean(hud.nearDownedTeammateId)) && (
             <div
               dir={isAr ? 'rtl' : 'ltr'}
               className="fixed left-1/2 bottom-[20%] -translate-x-1/2 flex items-center gap-2 z-[34] pointer-events-auto"
             >
+              {hud.nearDownedTeammateId && (
+                <button
+                  type="button"
+                  data-testid="hud-revive-btn"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onInput({ isRevivingHold: true });
+                  }}
+                  onPointerUp={() => onInput({ isRevivingHold: false })}
+                  onPointerCancel={() => onInput({ isRevivingHold: false })}
+                  onPointerLeave={() => onInput({ isRevivingHold: false })}
+                  className="px-3 h-9 rounded-lg bg-[#064e3b]/95 border-2 border-[#34d399] text-white flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
+                >
+                  <HeartHandshake className="w-4 h-4 text-[#6ee7b7] shrink-0" />
+                  <span className="text-[11px] font-extrabold">
+                    {isAr ? `إحياء ${hud.nearDownedTeammateName}` : `Revive ${hud.nearDownedTeammateName}`}
+                    {hud.reviveProgress01 > 0 && ` ${Math.round(hud.reviveProgress01 * 100)}%`}
+                  </span>
+                </button>
+              )}
               {hud.nearbyDoorOpen !== null && (
                 <button
                   type="button"

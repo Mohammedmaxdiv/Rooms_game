@@ -212,18 +212,101 @@ export function playFootstepSfx(
   enabled: boolean,
   volumeScale = 1,
   isEnemy = false,
+  surface: 'dirt' | 'wood' | 'metal' | 'sand' | 'grass' | 'asphalt' | 'rock' = 'dirt',
+  isRunning = false,
 ): void {
   if (!enabled) return;
   const ctx = ensureContext();
   if (!ctx) return;
-  const v = Math.max(0.03, Math.min(1, volumeScale));
-  if (isEnemy) {
-    // Slightly punchier low-mid crunch so approaching enemies are readable
+  const runMult = isRunning ? 1.38 : 1.0;
+  const v = Math.max(0.03, Math.min(1, volumeScale * runMult));
+
+  if (surface === 'metal') {
+    // High crisp metallic ring tap
+    playNoiseBurst(ctx, 0.042, 'highpass', 1800, 900, 0.14 * v);
+    playTone(ctx, 'triangle', isEnemy ? 620 : 780, 320, 0.055, 0.1 * v);
+  } else if (surface === 'wood') {
+    // Clear hollow wooden knock
+    playNoiseBurst(ctx, 0.05, 'bandpass', 920, 360, 0.13 * v);
+    playTone(ctx, 'triangle', isEnemy ? 210 : 250, 120, 0.06, 0.11 * v);
+  } else if (surface === 'asphalt' || surface === 'rock') {
+    playNoiseBurst(ctx, 0.048, 'bandpass', 1100, 320, 0.1 * v);
+    playTone(ctx, 'sine', 160, 82, 0.04, 0.06 * v);
+  } else if (isEnemy) {
+    // Muffled dirt/sand/grass with slightly heavier crunch for enemy readability
     playNoiseBurst(ctx, 0.055, 'bandpass', 580, 190, 0.12 * v);
     playTone(ctx, 'sine', 115, 58, 0.045, 0.06 * v);
   } else {
-    playNoiseBurst(ctx, 0.046, 'lowpass', 690, 175, 0.075 * v);
+    playNoiseBurst(ctx, 0.046, 'lowpass', 640, 165, 0.078 * v);
   }
+}
+
+export function playRecoilClickSfx(enabled: boolean, volumeScale = 0.6): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  const v = Math.max(0.05, Math.min(1, volumeScale));
+  playTone(ctx, 'square', 980, 420, 0.022, 0.045 * v, 0.025);
+}
+
+export function playExplosionSfx(enabled: boolean, volumeScale = 1): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  const v = Math.max(0.1, Math.min(1, volumeScale));
+  playNoiseBurst(ctx, 0.68, 'lowpass', 1400, 95, 0.42 * v);
+  playTone(ctx, 'sawtooth', 110, 28, 0.52, 0.34 * v);
+  playNoiseBurst(ctx, 0.32, 'bandpass', 2200, 380, 0.18 * v, 0.04);
+}
+
+export function playAmbientTickSfx(
+  zone: 'mountain' | 'coast' | 'hills' | 'city',
+  enabled: boolean,
+): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  if (zone === 'mountain') {
+    // Soft mountain wind breeze
+    playNoiseBurst(ctx, 1.8, 'bandpass', 380, 620, 0.032);
+  } else if (zone === 'coast') {
+    // Gentle rolling sea waves
+    playNoiseBurst(ctx, 2.1, 'lowpass', 520, 180, 0.042);
+  } else if (zone === 'hills') {
+    // Occasional distant forest bird chirp
+    playTone(ctx, 'sine', 2480, 3120, 0.11, 0.025);
+    playTone(ctx, 'sine', 2840, 2240, 0.14, 0.02, 0.14);
+  } else {
+    // Faint urban low air hum
+    playNoiseBurst(ctx, 1.5, 'lowpass', 240, 140, 0.018);
+  }
+}
+
+export function playBotCalloutSfx(
+  kind: 'hurt' | 'alert',
+  enabled: boolean,
+  volumeScale = 0.7,
+): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  const v = Math.max(0.08, Math.min(1, volumeScale));
+  if (kind === 'hurt') {
+    playTone(ctx, 'sawtooth', 260, 145, 0.14, 0.075 * v);
+    playNoiseBurst(ctx, 0.09, 'bandpass', 900, 420, 0.055 * v);
+  } else {
+    // Crisp tactical radio chirp
+    playTone(ctx, 'sine', 1320, 1760, 0.06, 0.05 * v);
+    playTone(ctx, 'sine', 1760, 1540, 0.05, 0.045 * v, 0.07);
+  }
+}
+
+export function playTeamPingSfx(enabled: boolean): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  playTone(ctx, 'sine', 880, 1320, 0.07, 0.085);
+  playTone(ctx, 'triangle', 1320, 1760, 0.09, 0.06, 0.075);
 }
 
 export function playRoundEndSfx(won: boolean, enabled: boolean): void {

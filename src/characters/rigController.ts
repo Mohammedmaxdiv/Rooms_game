@@ -27,6 +27,8 @@ export type AnimState =
   | 'reload'
   | 'heal'
   | 'emote'
+  | 'downed'
+  | 'reviving'
   | 'death';
 
 const gltfLoader = new GLTFLoader();
@@ -910,6 +912,9 @@ export interface RigInstance {
   setAnimState: (next: AnimState) => void;
   setMoveSpeed?: (speed: number) => void;
   setLocomotionContext?: (slopeDeg: number, slopeForwardDot: number, landingImpact01: number, isRunningHold?: boolean) => void;
+  setDecelLean?: (decel01: number) => void;
+  triggerRecoilKick?: (strength?: number) => void;
+  triggerWeaponSwap?: () => void;
   setWeaponVisible: (visible: boolean) => void;
   setUnarmedMode?: (unarmed: boolean, meleeId?: MeleeId) => void;
   triggerMeleeSwing?: (kind: 'scythe' | 'knife' | 'fist') => void;
@@ -1374,6 +1379,10 @@ export async function createCharacterRigInstance(
   let runningHoldFlag = false;
   let smoothedSlopeLean = 0;
   let smoothedLandingDip = 0;
+  let decelLeanTarget = 0;
+  let smoothedDecelLean = 0;
+  let weaponSwapTimer = 0;
+  const WEAPON_SWAP_SEC = 0.36;
 
   // Scratch vectors & quaternions for world-accurate bone & weapon orientation
   const _deltaQ = new THREE.Quaternion();
@@ -1703,54 +1712,96 @@ export async function createCharacterRigInstance(
       footGroundOffsetSmoothed +
       vaultTuckY;
 
-    const slopeIntensity = THREE.MathUtils.clamp((terrainSlopeDeg - 10) / 32, 0, 1);
+    const slopeIntensity = THREE.MathUtils.clamp((terrainSlopeDeg - 8) / 30, 0, 1);
     const isMoving = currentState === 'walk' || currentState === 'run' || currentState === 'crouch';
+    // Exact spec: Uphill = 10° (0.1745 rad) forward lean | Downhill = 5° (0.087 rad) backward lean
     const rawSlopeLean =
       isMoving && jumpPhase === 'none'
-        ? slopeIntensity * (terrainSlopeForwardDot > 0.12 ? 0.28 : terrainSlopeForwardDot < -0.12 ? -0.12 : 0)
+        ? slopeIntensity * (terrainSlopeForwardDot > 0.12 ? 0.175 : terrainSlopeForwardDot < -0.12 ? -0.087 : 0)
         : 0;
     smoothedSlopeLean = THREE.MathUtils.damp(smoothedSlopeLean, rawSlopeLean, 10, delta);
+    smoothedDecelLean = THREE.MathUtils.damp(smoothedDecelLean, decelLeanTarget, 14, delta);
+    decelLeanTarget = Math.max(0, decelLeanTarget - delta * 4.5);
 
     const isCombatAimState = isAimingFlag || currentState === 'aim' || currentState === 'fire' || fireKick > 0.02;
     const targetTilt =
       currentState === 'death' && !actions.death
         ? Math.PI * 0.48
-        : jumpPhase === 'vault'
-          ? 0.48 * Math.sin(jumpVaultT * Math.PI)
-          : jumpPhase === 'prejump'
-            ? 0.22
-            : currentState === 'run' && !isCombatAimState
-              ? -0.16 + smoothedSlopeLean
-              : crouchBlend * 0.2 + smoothedSlopeLean + smoothedLandingDip * 0.14;
+        : currentState === 'downed'
+          ? 0.42
+          : currentState === 'reviving'
+            ? 0.36
+            : jumpPhase === 'vault'
+              ? 0.48 * Math.sin(jumpVaultT * Math.PI)
+              : jumpPhase === 'prejump'
+                ? 0.22
+                : currentState === 'run' && !isCombatAimState
+                  ? -0.16 + smoothedSlopeLean + smoothedDecelLean * 0.18
+                  : crouchBlend * 0.2 + smoothedSlopeLean + smoothedDecelLean * 0.18 + smoothedLandingDip * 0.14;
     modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 16, delta);
 
-    // 0.5 Procedural Slope Leg IK (uphill knee lift / downhill extension) + Landing Shock Knee Flexion
-    if (jumpPhase === 'none' && currentState !== 'death') {
-      const uphillFactor =
-        isMoving && terrainSlopeForwardDot > 0.12 ? slopeIntensity * terrainSlopeForwardDot : 0;
-      const downhillFactor =
-        isMoving && terrainSlopeForwardDot < -0.12 ? slopeIntensity * -terrainSlopeForwardDot : 0;
-      if (uphillFactor > 0.04) {
-        const strideSin = Math.sin(elapsed * (runningHoldFlag || currentState === 'run' ? 14.5 : 10.2));
-        const liftL = Math.max(0, strideSin) * uphillFactor * 0.34;
-        const liftR = Math.max(0, -strideSin) * uphillFactor * 0.34;
-        applyLocalOffset(leftUpLegBone, -liftL, 0, 0);
-        applyLocalOffset(leftLegBone, liftL * 0.9, 0, 0);
-        applyLocalOffset(rightUpLegBone, -liftR, 0, 0);
-        applyLocalOffset(rightLegBone, liftR * 0.9, 0, 0);
-      } else if (downhillFactor > 0.04) {
-        const ext = downhillFactor * 0.16;
-        applyLocalOffset(leftUpLegBone, ext, 0, 0);
-        applyLocalOffset(leftLegBone, -ext * 0.45, 0, 0);
-        applyLocalOffset(rightUpLegBone, ext, 0, 0);
-        applyLocalOffset(rightLegBone, -ext * 0.45, 0, 0);
-      }
-      if (smoothedLandingDip > 0.025) {
-        const flex = smoothedLandingDip * 0.42;
-        applyLocalOffset(leftUpLegBone, -flex * 0.65, 0, 0);
-        applyLocalOffset(leftLegBone, flex * 1.15, 0, 0);
-        applyLocalOffset(rightUpLegBone, -flex * 0.65, 0, 0);
-        applyLocalOffset(rightLegBone, flex * 1.15, 0, 0);
+    // 0.5 Exact Procedural Leg IK:
+    // - Takeoff (prejump): 30° (0.52 rad) knee bend
+    // - Airborne: extended legs
+    // - Landing: 45° (0.785 rad) knee bend shock absorption
+    // - Uphill: high knee lift | Downhill: extended front leg | Cross-slope: upper leg lifted, lower extended
+    if (currentState !== 'death') {
+      if (jumpPhase === 'prejump') {
+        applyLocalOffset(leftUpLegBone, -0.34, 0, 0);
+        applyLocalOffset(leftLegBone, 0.52, 0, 0); // 30° knee bend
+        applyLocalOffset(rightUpLegBone, -0.34, 0, 0);
+        applyLocalOffset(rightLegBone, 0.52, 0, 0);
+      } else if (jumpPhase === 'airborne') {
+        applyLocalOffset(leftUpLegBone, 0.16, 0, 0);
+        applyLocalOffset(leftLegBone, -0.12, 0, 0);
+        applyLocalOffset(rightUpLegBone, 0.22, 0, 0);
+        applyLocalOffset(rightLegBone, -0.15, 0, 0);
+      } else if (currentState === 'downed') {
+        applyLocalOffset(leftUpLegBone, -0.95, 0, 0);
+        applyLocalOffset(leftLegBone, 1.35, 0, 0);
+        applyLocalOffset(rightUpLegBone, -0.45, 0, 0);
+        applyLocalOffset(rightLegBone, 1.15, 0, 0);
+      } else if (currentState === 'reviving') {
+        applyLocalOffset(leftUpLegBone, -0.82, 0, 0);
+        applyLocalOffset(leftLegBone, 1.12, 0, 0);
+        applyLocalOffset(rightUpLegBone, -0.68, 0, 0);
+        applyLocalOffset(rightLegBone, 0.98, 0, 0);
+      } else {
+        const uphillFactor =
+          isMoving && terrainSlopeForwardDot > 0.12 ? slopeIntensity * terrainSlopeForwardDot : 0;
+        const downhillFactor =
+          isMoving && terrainSlopeForwardDot < -0.12 ? slopeIntensity * -terrainSlopeForwardDot : 0;
+        if (uphillFactor > 0.04) {
+          const strideSin = Math.sin(elapsed * (runningHoldFlag || currentState === 'run' ? 14.5 : 10.2));
+          const liftL = Math.max(0, strideSin) * uphillFactor * 0.44;
+          const liftR = Math.max(0, -strideSin) * uphillFactor * 0.44;
+          applyLocalOffset(leftUpLegBone, -liftL, 0, 0);
+          applyLocalOffset(leftLegBone, liftL * 1.05, 0, 0);
+          applyLocalOffset(rightUpLegBone, -liftR, 0, 0);
+          applyLocalOffset(rightLegBone, liftR * 1.05, 0, 0);
+        } else if (downhillFactor > 0.04) {
+          const ext = downhillFactor * 0.22;
+          applyLocalOffset(leftUpLegBone, ext, 0, 0);
+          applyLocalOffset(leftLegBone, -ext * 0.55, 0, 0);
+          applyLocalOffset(rightUpLegBone, ext, 0, 0);
+          applyLocalOffset(rightLegBone, -ext * 0.55, 0, 0);
+        }
+        // Cross-slope differential foot leveling (raise upper foot, extend lower foot)
+        const crossSlope = slopeIntensity * Math.max(0, 1 - Math.abs(terrainSlopeForwardDot));
+        if (crossSlope > 0.1 && terrainSlopeDeg > 12) {
+          applyLocalOffset(leftUpLegBone, -crossSlope * 0.24, 0, 0);
+          applyLocalOffset(leftLegBone, crossSlope * 0.32, 0, 0);
+          applyLocalOffset(rightUpLegBone, crossSlope * 0.1, 0, 0);
+          applyLocalOffset(rightLegBone, -crossSlope * 0.14, 0, 0);
+        }
+        // Landing shock absorption: up to 45° (0.785 rad) knee bend
+        if (smoothedLandingDip > 0.025) {
+          const flex = smoothedLandingDip * 0.785;
+          applyLocalOffset(leftUpLegBone, -flex * 0.55, 0, 0);
+          applyLocalOffset(leftLegBone, flex, 0, 0);
+          applyLocalOffset(rightUpLegBone, -flex * 0.55, 0, 0);
+          applyLocalOffset(rightLegBone, flex, 0, 0);
+        }
       }
     }
 
@@ -1859,41 +1910,62 @@ export async function createCharacterRigInstance(
       applyLocalOffset(spine2Bone, 0.09, 0, 0);
       rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.28, -0.62, -0.38, 0.75);
       rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.28, -0.62, -0.38, 0.75);
+    } else if (currentState === 'reviving') {
+      // Crouching forward hands-extended revive posture
+      const pulse = Math.sin(elapsed * 5.0) * 0.06;
+      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.28, -0.42 + pulse, 0.86, 0.9);
+      rotateBoneSegmentToward(rightForeArmBone, handBone, -0.05, -0.32, 0.94, 0.92);
+      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.28, -0.42 - pulse, 0.86, 0.9);
+      rotateBoneSegmentToward(leftForeArmBone, leftHandBone, 0.05, -0.32, 0.94, 0.92);
+    } else if (weaponSwapTimer > 0 && !unarmedMode) {
+      // Weapon draw/swap reach from back/belt
+      weaponSwapTimer = Math.max(0, weaponSwapTimer - delta);
+      const sw = Math.sin((weaponSwapTimer / WEAPON_SWAP_SEC) * Math.PI);
+      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.45, 0.42 * sw - 0.18, 0.72 - sw * 0.5, 0.86);
+      rotateBoneSegmentToward(rightForeArmBone, handBone, -0.25, 0.65 * sw, 0.75, 0.88);
+    } else if (currentState === 'reload' && !unarmedMode) {
+      // Realistic mag-remove / insert reload hand articulation
+      const rp = Math.sin(elapsed * 6.5);
+      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.32, -0.34, 0.88, 0.85);
+      rotateBoneSegmentToward(rightForeArmBone, handBone, -0.05, 0.06, 0.98, 0.88);
+      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.24 + rp * 0.18, -0.62 + rp * 0.22, 0.72, 0.92);
+      rotateBoneSegmentToward(leftForeArmBone, leftHandBone, -0.42, 0.28 + rp * 0.26, 0.78, 0.94);
     } else if (isCombatAimState && !unarmedMode) {
-      // Combat Aim & Fire posture: keep torso nearly upright & bring both arms cleanly forward to grip/support rifle
+      // Combat Aim & Fire posture with shoulder/arm recoil kick
       const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.48, 0.48);
-      applyLocalOffset(spine2Bone, pitchClamp * 0.2, 0, 0);
+      const recShoulder = fireKick * 0.18;
+      applyLocalOffset(spine2Bone, pitchClamp * 0.2 - recShoulder * 0.35, 0, 0);
       rotateBoneSegmentToward(
         rightArmBone,
         rightForeArmBone,
         -0.34,
-        -0.28 + Math.sin(pitchClamp) * 0.45,
+        -0.28 + Math.sin(pitchClamp) * 0.45 + recShoulder * 0.45,
         0.9,
-        0.72,
+        0.74,
       );
       rotateBoneSegmentToward(
         rightForeArmBone,
         handBone,
         -0.06,
-        0.12 + Math.sin(pitchClamp) * 0.72,
+        0.12 + Math.sin(pitchClamp) * 0.72 + recShoulder * 0.6,
         0.98,
-        0.86,
+        0.88,
       );
       rotateBoneSegmentToward(
         leftArmBone,
         leftForeArmBone,
         0.38,
-        -0.36 + Math.sin(pitchClamp) * 0.35,
+        -0.36 + Math.sin(pitchClamp) * 0.35 + recShoulder * 0.35,
         0.86,
-        0.62,
+        0.64,
       );
       rotateBoneSegmentToward(
         leftForeArmBone,
         leftHandBone,
         -0.54,
-        0.12 + Math.sin(pitchClamp) * 0.65,
+        0.12 + Math.sin(pitchClamp) * 0.65 + recShoulder * 0.5,
         0.83,
-        0.74,
+        0.76,
       );
     } else if (currentState === 'run' && !unarmedMode && wantsWeaponVisible && handBone) {
       // Hold rifle firmly across chest/forward while running instead of swinging arms empty-handed
@@ -2023,6 +2095,15 @@ export async function createCharacterRigInstance(
     setAnimState,
     setMoveSpeed,
     setLocomotionContext,
+    setDecelLean: (decel01: number) => {
+      decelLeanTarget = THREE.MathUtils.clamp(decel01, 0, 1);
+    },
+    triggerRecoilKick: (strength = 1.0) => {
+      fireKick = Math.min(1.35, fireKick + Math.max(0.35, strength));
+    },
+    triggerWeaponSwap: () => {
+      weaponSwapTimer = WEAPON_SWAP_SEC;
+    },
     setWeaponVisible: (v: boolean) => {
       wantsWeaponVisible = v;
       if (weaponPivot) weaponPivot.visible = !unarmedMode && v && currentState !== 'heal' && currentState !== 'emote';
