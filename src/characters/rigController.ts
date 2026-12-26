@@ -452,6 +452,62 @@ function buildHeadgearProp(
   return g;
 }
 
+const backpackTexCache = new Map<string, THREE.CanvasTexture>();
+
+function getBackpackFabricTex(baseHex: string, stitchHex: string): THREE.CanvasTexture {
+  const key = `${baseHex}_${stitchHex}`;
+  const cached = backpackTexCache.get(key);
+  if (cached) return cached;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 128, 128);
+  // Subtle ballistic nylon crosshatch weave
+  ctx.fillStyle = 'rgba(255,255,255,0.045)';
+  for (let y = 0; y < 128; y += 4) {
+    ctx.fillRect(0, y, 128, 1);
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  for (let x = 0; x < 128; x += 4) {
+    ctx.fillRect(x, 0, 1, 128);
+  }
+  // Tactical seam stitching bands
+  ctx.strokeStyle = stitchHex;
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 3]);
+  ctx.strokeRect(8, 8, 112, 112);
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  backpackTexCache.set(key, tex);
+  return tex;
+}
+
+function makeRoundedPackShape(w: number, h: number, rTop: number, rBot: number): THREE.Shape {
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const s = new THREE.Shape();
+  s.moveTo(-hw + rBot, -hh);
+  s.lineTo(hw - rBot, -hh);
+  s.quadraticCurveTo(hw, -hh, hw, -hh + rBot);
+  s.lineTo(hw * 0.92, hh - rTop);
+  s.quadraticCurveTo(hw * 0.92, hh, hw * 0.92 - rTop, hh);
+  s.lineTo(-hw * 0.92 + rTop, hh);
+  s.quadraticCurveTo(-hw * 0.92, hh, -hw * 0.92, hh - rTop);
+  s.lineTo(-hw, -hh + rBot);
+  s.quadraticCurveTo(-hw, -hh, -hw + rBot, -hh);
+  s.closePath();
+  return s;
+}
+
 function buildBackpackProp(packId?: BackpackId): THREE.Group {
   const g = new THREE.Group();
   if (!packId) return g;
@@ -461,19 +517,19 @@ function buildBackpackProp(packId?: BackpackId): THREE.Group {
   const isPhantom = packId === 'pack_phantom';
 
   const baseColor = isPhantom
-    ? '#14161d'
+    ? '#171923'
     : isDragon
-      ? '#211238'
+      ? '#24143e'
       : isCobalt
-        ? '#142642'
-        : '#374133';
+        ? '#162b4a'
+        : '#3c4737';
   const leatherColor = isPhantom
-    ? '#272019'
+    ? '#2b231b'
     : isDragon
-      ? '#160d26'
+      ? '#190e2b'
       : isCobalt
-        ? '#0f1b2e'
-        : '#242921';
+        ? '#101e33'
+        : '#272c23';
   const accentColor = isPhantom
     ? '#fbbf24'
     : isDragon
@@ -483,146 +539,207 @@ function buildBackpackProp(packId?: BackpackId): THREE.Group {
         : '#d4a373';
   const metalColor = isPhantom ? '#fde047' : isDragon ? '#e879f9' : isCobalt ? '#93c5fd' : '#cbd5e1';
 
+  const fabricTex = getBackpackFabricTex(baseColor, accentColor);
   const shellMat = new THREE.MeshStandardMaterial({
-    color: baseColor,
-    roughness: isPhantom || isDragon ? 0.3 : 0.56,
-    metalness: isPhantom || isDragon ? 0.62 : 0.25,
+    map: fabricTex,
+    color: '#ffffff',
+    roughness: isPhantom || isDragon ? 0.36 : 0.62,
+    metalness: isPhantom || isDragon ? 0.42 : 0.16,
   });
   const pouchMat = new THREE.MeshStandardMaterial({
     color: leatherColor,
-    roughness: 0.68,
-    metalness: 0.16,
+    roughness: 0.72,
+    metalness: 0.12,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: accentColor,
-    roughness: 0.22,
-    metalness: 0.85,
+    roughness: 0.24,
+    metalness: 0.82,
     emissive: isPhantom || isDragon || isCobalt ? accentColor : '#000000',
-    emissiveIntensity: isPhantom ? 0.45 : isDragon ? 0.48 : isCobalt ? 0.32 : 0,
+    emissiveIntensity: isPhantom ? 0.38 : isDragon ? 0.42 : isCobalt ? 0.28 : 0,
   });
   const metalMat = new THREE.MeshStandardMaterial({
     color: metalColor,
-    roughness: 0.2,
-    metalness: 0.92,
+    roughness: 0.22,
+    metalness: 0.9,
   });
 
-  // Main contoured tactical shell with top & bottom armor caps
-  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.135), shellMat);
-  mainBody.position.set(0, -0.015, -0.178);
+  // 1. Contoured anatomical sculpted main compartment (beveled ExtrudeGeometry curving snugly to the spine)
+  const mainShape = makeRoundedPackShape(0.245, 0.31, 0.065, 0.055);
+  const mainGeo = new THREE.ExtrudeGeometry(mainShape, {
+    depth: 0.105,
+    bevelEnabled: true,
+    bevelThickness: 0.028,
+    bevelSize: 0.024,
+    bevelSegments: 3,
+    curveSegments: 10,
+  });
+  mainGeo.translate(0, -0.015, -0.222);
+  const mainBody = new THREE.Mesh(mainGeo, shellMat);
   g.add(mainBody);
 
-  // Back frame plate resting snugly against spine
-  const backPlate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.03), pouchMat);
-  backPlate.position.set(0, -0.01, -0.11);
-  g.add(backPlate);
+  // Breathable quilted spine lumbar pad resting cleanly against torso
+  const padGeo = new THREE.ExtrudeGeometry(makeRoundedPackShape(0.20, 0.27, 0.04, 0.04), {
+    depth: 0.022,
+    bevelEnabled: true,
+    bevelThickness: 0.01,
+    bevelSize: 0.01,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  padGeo.translate(0, -0.015, -0.122);
+  g.add(new THREE.Mesh(padGeo, pouchMat));
 
-  // Sculpted upper hood flap + front overhang
-  const topFlap = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.085, 0.16), shellMat);
-  topFlap.position.set(0, 0.155, -0.188);
-  topFlap.rotation.x = 0.08;
-  g.add(topFlap);
+  // 2. Sculpted dome top hood overlapping main compartment
+  const domeGeo = new THREE.SphereGeometry(0.145, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const dome = new THREE.Mesh(domeGeo, shellMat);
+  dome.scale.set(1.06, 0.58, 0.62);
+  dome.position.set(0, 0.125, -0.185);
+  g.add(dome);
 
-  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(0.298, 0.022, 0.164), trimMat);
-  topTrim.position.set(0, 0.195, -0.188);
-  g.add(topTrim);
+  // Piped curved accent trim arch on top hood
+  const hoodRim = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.01, 6, 18, Math.PI), trimMat);
+  hoodRim.rotation.x = Math.PI * 0.38;
+  hoodRim.scale.set(1.02, 0.72, 1);
+  hoodRim.position.set(0, 0.145, -0.205);
+  g.add(hoodRim);
 
-  // Rolled tactical bedroll / power tube above top flap
-  const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.27, 12), pouchMat);
+  // Top tactical sleeping roll / canvas bedroll
+  const bedroll = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.20, 6, 12), pouchMat);
   bedroll.rotation.z = Math.PI / 2;
-  bedroll.position.set(0, 0.228, -0.182);
+  bedroll.position.set(0, 0.215, -0.182);
   g.add(bedroll);
   for (const side of [-1, 1]) {
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.039, 0.022, 12), metalMat);
-    cap.rotation.z = Math.PI / 2;
-    cap.position.set(side * 0.125, 0.228, -0.182);
+    const cap = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.008, 6, 12), trimMat);
+    cap.rotation.y = Math.PI / 2;
+    cap.position.set(side * 0.075, 0.215, -0.182);
     g.add(cap);
   }
 
-  // Front armored pocket + vertical compression straps & gold buckles
-  const lowerPocket = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.145, 0.075), pouchMat);
-  lowerPocket.position.set(0, -0.11, -0.258);
-  g.add(lowerPocket);
+  // 3. Layered beveled front zippered cargo pockets + stitched MOLLE webbing
+  const lowerPocketGeo = new THREE.ExtrudeGeometry(makeRoundedPackShape(0.195, 0.125, 0.038, 0.038), {
+    depth: 0.048,
+    bevelEnabled: true,
+    bevelThickness: 0.018,
+    bevelSize: 0.016,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  lowerPocketGeo.translate(0, -0.095, -0.285);
+  g.add(new THREE.Mesh(lowerPocketGeo, pouchMat));
 
-  const upperPocket = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.095, 0.055), shellMat);
-  upperPocket.position.set(0, 0.04, -0.255);
-  g.add(upperPocket);
+  const upperPocketGeo = new THREE.ExtrudeGeometry(makeRoundedPackShape(0.17, 0.085, 0.032, 0.025), {
+    depth: 0.036,
+    bevelEnabled: true,
+    bevelThickness: 0.014,
+    bevelSize: 0.014,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  upperPocketGeo.translate(0, 0.042, -0.278);
+  g.add(new THREE.Mesh(upperPocketGeo, shellMat));
 
-  for (const side of [-1, 1]) {
-    // Vertical tactical compression strap
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.34, 0.018), pouchMat);
-    strap.position.set(side * 0.088, 0.005, -0.292);
-    g.add(strap);
-
-    // Metallic clasp buckle
-    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.028, 0.022), metalMat);
-    buckle.position.set(side * 0.088, -0.02, -0.298);
-    g.add(buckle);
-
-    // Shoulder harness strap hugging torso
-    const shoulder = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.28, 0.025), pouchMat);
-    shoulder.position.set(side * 0.105, 0.06, -0.102);
-    shoulder.rotation.x = 0.2;
-    g.add(shoulder);
-
-    // Side beveled utility pouches
-    const sidePouch = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.18, 0.105), pouchMat);
-    sidePouch.position.set(side * 0.168, -0.045, -0.182);
-    g.add(sidePouch);
-    const sideTrim = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.018, 0.108), trimMat);
-    sideTrim.position.set(side * 0.168, 0.03, -0.182);
-    g.add(sideTrim);
+  // Zippered metallic pulls across pocket seams
+  for (const zy of [-0.04, 0.078]) {
+    const zipLine = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.008, 0.012), metalMat);
+    zipLine.position.set(0, zy, -0.296);
+    g.add(zipLine);
   }
 
-  // Center luxury diamond core crest
-  const crestFrame = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.088, 0.022), metalMat);
-  crestFrame.rotation.z = Math.PI / 4;
-  crestFrame.position.set(0, 0.045, -0.284);
+  // 4. Ergonomic curved shoulder harness straps (TubeGeometry hugging shoulders & torso) + side hydration pouches
+  for (const side of [-1, 1]) {
+    const sx = side * 0.105;
+    const strapCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.85, 0.155, -0.115),
+      new THREE.Vector3(sx * 1.05, 0.185, -0.025),
+      new THREE.Vector3(sx * 1.08, 0.06, 0.055),
+      new THREE.Vector3(sx * 1.02, -0.09, 0.035),
+      new THREE.Vector3(sx * 0.92, -0.145, -0.105),
+    ]);
+    const strapMesh = new THREE.Mesh(new THREE.TubeGeometry(strapCurve, 14, 0.017, 6, false), pouchMat);
+    strapMesh.scale.set(1.25, 1, 0.55);
+    g.add(strapMesh);
+
+    // Compression strap curving down front pocket with metallic snap buckle
+    const compCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.075, 0.155, -0.255),
+      new THREE.Vector3(side * 0.078, 0.035, -0.298),
+      new THREE.Vector3(side * 0.078, -0.145, -0.298),
+    ]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(compCurve, 8, 0.009, 5, false), pouchMat));
+
+    const buckle = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.005, 5, 10), metalMat);
+    buckle.position.set(side * 0.078, -0.025, -0.304);
+    g.add(buckle);
+
+    // Rounded cylindrical side hydration bottle / utility pouch
+    const sideCyl = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.115, 5, 10), pouchMat);
+    sideCyl.position.set(side * 0.165, -0.045, -0.178);
+    g.add(sideCyl);
+    const sideBand = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.007, 5, 12), trimMat);
+    sideBand.rotation.x = Math.PI / 2;
+    sideBand.position.set(side * 0.165, 0.005, -0.178);
+    g.add(sideBand);
+  }
+
+  // Sternum cross strap clip across chest
+  const sternum = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.16, 6), pouchMat);
+  sternum.rotation.z = Math.PI / 2;
+  sternum.position.set(0, 0.055, 0.042);
+  g.add(sternum);
+
+  // Center luxury crest medallion
+  const crestFrame = new THREE.Mesh(new THREE.OctahedronGeometry(0.038, 0), metalMat);
+  crestFrame.scale.set(0.95, 1.15, 0.42);
+  crestFrame.position.set(0, 0.042, -0.298);
   g.add(crestFrame);
-  const crestGem = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.056, 0.026), trimMat);
-  crestGem.rotation.z = Math.PI / 4;
-  crestGem.position.set(0, 0.045, -0.288);
+  const crestGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), trimMat);
+  crestGem.scale.set(0.9, 1.1, 0.55);
+  crestGem.position.set(0, 0.042, -0.306);
   g.add(crestGem);
 
   if (isDragon || isPhantom) {
-    // Multi-layered armored wings fanning heroically behind shoulders
+    // Swept sculpted feathered/armored ExtrudeGeometry wings
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, 0);
+    wingShape.quadraticCurveTo(0.14, 0.09, 0.28, 0.13);
+    wingShape.quadraticCurveTo(0.22, 0.02, 0.18, -0.02);
+    wingShape.lineTo(0.04, -0.06);
+    wingShape.closePath();
+    const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.012,
+      bevelEnabled: true,
+      bevelThickness: 0.006,
+      bevelSize: 0.006,
+      bevelSegments: 2,
+    });
     for (const side of [-1, 1]) {
-      const upperWing = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.02), shellMat);
-      upperWing.position.set(side * 0.22, 0.12, -0.215);
-      upperWing.rotation.z = side * -0.46;
-      upperWing.rotation.y = side * -0.26;
-      g.add(upperWing);
-
-      const upperEdge = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.022, 0.024), trimMat);
-      upperEdge.position.set(side * 0.23, 0.162, -0.218);
-      upperEdge.rotation.z = side * -0.46;
-      upperEdge.rotation.y = side * -0.26;
-      g.add(upperEdge);
-
-      const lowerWing = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.018), metalMat);
-      lowerWing.position.set(side * 0.2, 0.025, -0.225);
-      lowerWing.rotation.z = side * -0.24;
-      lowerWing.rotation.y = side * -0.2;
-      g.add(lowerWing);
+      const wing = new THREE.Mesh(wingGeo, trimMat);
+      wing.position.set(side * 0.095, 0.085, -0.232);
+      wing.scale.set(side, 1, 1);
+      wing.rotation.y = side * -0.24;
+      wing.rotation.z = side * 0.14;
+      g.add(wing);
     }
   } else if (isCobalt) {
-    // Dual pressurized energy canisters + radio antenna
+    // Dual pressurized energy canisters + radio whip antenna
     for (const side of [-1, 1]) {
-      const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.26, 12), trimMat);
-      canister.position.set(side * 0.17, 0.01, -0.215);
+      const canister = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.17, 5, 10), trimMat);
+      canister.position.set(side * 0.165, 0.02, -0.215);
       g.add(canister);
-      for (const ry of [-0.07, 0.09]) {
-        const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 12), metalMat);
-        ring.position.set(side * 0.17, ry, -0.215);
+      for (const ry of [-0.055, 0.085]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.006, 5, 12), metalMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(side * 0.165, ry, -0.215);
         g.add(ring);
       }
     }
-    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 0.24, 6), metalMat);
-    antenna.position.set(0.125, 0.31, -0.17);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.008, 0.22, 6), metalMat);
+    antenna.position.set(0.11, 0.28, -0.17);
     g.add(antenna);
   } else {
-    // Tactical radio whip antenna for Scout pack
-    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.008, 0.18, 6), metalMat);
-    antenna.position.set(-0.115, 0.28, -0.17);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.008, 0.16, 6), metalMat);
+    antenna.position.set(-0.105, 0.26, -0.17);
     g.add(antenna);
   }
 
@@ -787,6 +904,7 @@ export interface RigInstance {
   getMuzzleWorldPosition: (out: THREE.Vector3) => THREE.Vector3;
   setAimPitch: (pitchRad: number) => void;
   setAiming?: (aiming: boolean) => void;
+  setJumpPhase?: (phase: 'none' | 'prejump' | 'airborne' | 'vault', vaultT?: number) => void;
   playEmote: (emoteId: EmoteId, loop?: boolean) => void;
   stopEmote: () => void;
   setAnimState: (next: AnimState) => void;
@@ -1243,6 +1361,8 @@ export async function createCharacterRigInstance(
   let activeEmoteId: EmoteId | null = null;
   let emoteLoop = false;
   let emoteElapsed = 0;
+  let jumpPhase: 'none' | 'prejump' | 'airborne' | 'vault' = 'none';
+  let jumpVaultT = 0;
 
   // Scratch vectors & quaternions for world-accurate bone & weapon orientation
   const _deltaQ = new THREE.Quaternion();
@@ -1372,10 +1492,10 @@ export async function createCharacterRigInstance(
       } else if (next === 'jump') {
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
-        // Skip Mixamo jump.fbx 0.54s crouch anticipation so airborne jump feels instant & snappy
+        // Start Mixamo jump.fbx right at takeoff extension for an athletic, smooth leap to Gloo-wall height
         const dur = nextAction.getClip()?.duration ?? 0;
-        if (dur > 1.2) nextAction.time = 0.62;
-        nextAction.timeScale = 2.6;
+        if (dur > 1.2) nextAction.time = 0.28;
+        nextAction.timeScale = 1.28;
       } else if (next === 'run') {
         nextAction.timeScale = Math.max(1.08, Math.min(2.15, (currentMoveSpeed || 12.6) / 7.2));
       } else if (next === 'walk' || next === 'crouch') {
@@ -1511,11 +1631,16 @@ export async function createCharacterRigInstance(
     applyCustomization(customization);
   }
 
+  const setJumpPhase = (phase: 'none' | 'prejump' | 'airborne' | 'vault', vaultT = 0) => {
+    jumpPhase = phase;
+    jumpVaultT = vaultT;
+  };
+
   const update = (delta: number, elapsed: number) => {
     mixer.update(delta);
 
-    const targetCrouch = currentState === 'crouch' ? 1 : 0;
-    crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, 14, delta);
+    const targetCrouch = currentState === 'crouch' || jumpPhase === 'prejump' ? 1 : 0;
+    crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, jumpPhase === 'prejump' ? 28 : 14, delta);
     modelWrap.scale.y = 1;
 
     // Grounded stride anchor: keep lowest foot planted on the floor during run/walk so legs never float in mid-air
@@ -1546,16 +1671,21 @@ export async function createCharacterRigInstance(
       currentState === 'run' ? 20 : 14,
       delta,
     );
-    clonedScene.position.y = baseGroundedY - crouchBlend * 0.24 + footGroundOffsetSmoothed;
+    const vaultTuckY = jumpPhase === 'vault' ? Math.sin(jumpVaultT * Math.PI) * 0.14 : 0;
+    clonedScene.position.y = baseGroundedY - crouchBlend * 0.22 + footGroundOffsetSmoothed + vaultTuckY;
 
     const isCombatAimState = isAimingFlag || currentState === 'aim' || currentState === 'fire' || fireKick > 0.02;
     const targetTilt =
       currentState === 'death' && !actions.death
         ? Math.PI * 0.48
-        : currentState === 'run' && !isCombatAimState
-          ? -0.16
-          : crouchBlend * 0.2;
-    modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 12, delta);
+        : jumpPhase === 'vault'
+          ? 0.48 * Math.sin(jumpVaultT * Math.PI)
+          : jumpPhase === 'prejump'
+            ? 0.22
+            : currentState === 'run' && !isCombatAimState
+              ? -0.16
+              : crouchBlend * 0.2;
+    modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 16, delta);
 
     // 1. Heal procedural bandage-wrapping animation + spinning cloth bands
     if (currentState === 'heal') {
@@ -1649,6 +1779,19 @@ export async function createCharacterRigInstance(
           heldMeleeMount.rotation.set(Math.PI * 0.5, 0, -0.1 + swingSin * 0.28);
         }
       }
+    } else if (jumpPhase === 'vault') {
+      // Grab window sill cleanly with both arms & push torso through the wide window opening
+      const reach = Math.sin(jumpVaultT * Math.PI);
+      applyLocalOffset(spine2Bone, 0.16 * reach, 0, 0);
+      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.24, -0.35 * reach, 0.88, 0.9);
+      rotateBoneSegmentToward(rightForeArmBone, handBone, -0.05, -0.58 * reach, 0.72, 0.92);
+      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.24, -0.35 * reach, 0.88, 0.9);
+      rotateBoneSegmentToward(leftForeArmBone, leftHandBone, 0.05, -0.58 * reach, 0.72, 0.92);
+    } else if (jumpPhase === 'prejump') {
+      // Brief pre-jump spring coil: torso leans slightly forward & arms pull back slightly before launch
+      applyLocalOffset(spine2Bone, 0.09, 0, 0);
+      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.28, -0.62, -0.38, 0.75);
+      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.28, -0.62, -0.38, 0.75);
     } else if (isCombatAimState && !unarmedMode) {
       // Combat Aim & Fire posture: keep torso nearly upright & bring both arms cleanly forward to grip/support rifle
       const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.48, 0.48);
@@ -1807,6 +1950,7 @@ export async function createCharacterRigInstance(
     setAiming: (aiming: boolean) => {
       isAimingFlag = aiming;
     },
+    setJumpPhase,
     playEmote,
     stopEmote,
     setAnimState,

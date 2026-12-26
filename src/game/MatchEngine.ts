@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { createCharacterRigInstance, RigInstance } from '../characters/rigController';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createCharacterRigInstance, loadGltfCached, RigInstance } from '../characters/rigController';
 import { buildArenaMap, BuiltMap } from '../maps/mapBuilder';
-import { AabbCollider, MAP_DEFS } from '../maps/mapDefs';
+import { AabbCollider, MAP_DEFS, WindowOpening } from '../maps/mapDefs';
+import { getGpuProfile, tryBuildSafeRoomEnv } from '../three/webglUtils';
+import { prepareWeaponHierarchy } from '../weapons/weaponMaterials';
 import {
   AppSettings,
   BotDifficulty,
@@ -40,6 +42,10 @@ import {
 
 const MAX_GLOO_WALLS_PER_ACTOR = 4;
 const ROUND_DURATION_SEC = 90;
+const PRE_JUMP_CROUCH_SEC = 0.085;
+const JUMP_LAUNCH_VY = 12.2;
+const JUMP_GRAVITY = 32.0; // Apex = 12.2^2 / (2 * 32) = 2.325m (matches GLOO_WALL_HEIGHT 2.3m smoothly!)
+const VAULT_DURATION_SEC = 0.4;
 
 export interface MinimapActor {
   id: string;
@@ -312,6 +318,15 @@ interface ActorEntity {
   aiTargetZ: number;
   slotIndex?: number;
   corpseTimer: number;
+  preJumpTimer: number;
+  vaultTimer: number;
+  vaultStartX: number;
+  vaultStartY: number;
+  vaultStartZ: number;
+  vaultEndX: number;
+  vaultEndY: number;
+  vaultEndZ: number;
+  vaultSillY: number;
   hasRemoteState: boolean;
   remoteTargetX: number;
   remoteTargetY: number;
@@ -342,11 +357,11 @@ interface LootItem {
   weaponPicked: boolean;
   ammoPicked: boolean;
   utilityPicked: boolean;
-  openProgress: number;
   mesh: THREE.Group;
-  lidPivot: THREE.Object3D;
-  beacon: THREE.Mesh;
-  collider: AabbCollider;
+  weaponGroup: THREE.Group;
+  ammoGroup: THREE.Group;
+  utilityGroup: THREE.Group;
+  ringMat: THREE.MeshBasicMaterial;
 }
 
 interface PlacedGlooWall {
@@ -412,20 +427,7 @@ const _centerNdc = new THREE.Vector2(0, 0);
 const _upAxis = new THREE.Vector3(0, 1, 0);
 const _targetQuat = new THREE.Quaternion();
 const _bulletForward = new THREE.Vector3(0, 0, 1);
-
-function detectSoftwareWebGL(): boolean {
-  try {
-    const c = document.createElement('canvas');
-    const gl = c.getContext('webgl2') || c.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
+const _tracerStartScratch = new THREE.Vector3();
 
 function dampAngle(from: number, to: number, lambda: number, dt: number): number {
   let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -647,7 +649,8 @@ export class MatchEngine {
     this.cfg = cfg;
     this.botDifficulty = cfg.botDifficulty ?? 'medium';
     this.glooSkinId = cfg.localCustomization.glooSkinId ?? 'gloo_obsidian';
-    this.isSoftwareGl = detectSoftwareWebGL();
+    const gpu = getGpuProfile();
+    this.isSoftwareGl = gpu.isSoftwareGl;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl && cfg.settings.graphicsTier !== 'low',
@@ -659,12 +662,13 @@ export class MatchEngine {
     this.renderer.shadowMap.enabled =
       !this.isSoftwareGl && cfg.settings.graphicsTier !== 'low' && cfg.settings.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    const maxDpr =
+    const tierDpr =
       cfg.settings.graphicsTier === 'high'
         ? 1.75
         : cfg.settings.graphicsTier === 'medium'
           ? 1.25
           : 1.0;
+    const maxDpr = Math.min(tierDpr, gpu.recommendedMaxDpr);
     this.renderer.setPixelRatio(
       this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr),
     );
@@ -695,24 +699,36 @@ export class MatchEngine {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.renderer.setSize(width, height, false);
-    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 500);
+    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 950);
 
-    if (cfg.settings.graphicsTier !== 'low') {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      const roomEnv = new RoomEnvironment();
-      this.envTarget = pmrem.fromScene(roomEnv, 0.04);
-      this.scene.environment = this.envTarget.texture;
-      roomEnv.dispose();
-      pmrem.dispose();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const w = Math.round(entry.contentRect.width);
+        const h = Math.round(entry.contentRect.height);
+        if (w > 0 && h > 0) this.updateSize(w, h);
+      });
+      ro.observe(this.container);
+      this.disposables.push({ dispose: () => ro.disconnect() });
     }
 
-    const hemi = new THREE.HemisphereLight('#e8f1ff', '#3b4454', 0.96);
+    if (cfg.settings.graphicsTier !== 'low') {
+      this.envTarget = tryBuildSafeRoomEnv(this.renderer);
+      if (this.envTarget) {
+        this.scene.environment = this.envTarget.texture;
+      }
+    }
+
+    // Safe Ambient + Hemisphere + Sun directional lighting so PBR weapons/buildings never go dark on mobile GPUs without float PMREM
+    const amb = new THREE.AmbientLight('#ffffff', this.envTarget ? 0.38 : 0.84);
+    const hemi = new THREE.HemisphereLight('#e8f1ff', '#4b5563', this.envTarget ? 0.88 : 1.05);
     const sun = new THREE.DirectionalLight('#fff2d6', 2.0);
     this.sunLight = sun;
-    sun.position.set(22, 36, 18);
+    sun.position.set(28, 44, 22);
     sun.castShadow = this.renderer.shadowMap.enabled;
     const shadowSize = cfg.settings.graphicsTier === 'low' ? 512 : 1024;
-    const shadowExtent = cfg.mapId === 'white_room' ? 66 : 36;
+    const shadowExtent = cfg.mapId === 'white_room' || cfg.mapId === 'small_island' ? 68 : 36;
     sun.shadow.mapSize.width = shadowSize;
     sun.shadow.mapSize.height = shadowSize;
     sun.shadow.camera.left = -shadowExtent;
@@ -720,7 +736,7 @@ export class MatchEngine {
     sun.shadow.camera.top = shadowExtent;
     sun.shadow.camera.bottom = -shadowExtent;
     sun.shadow.bias = -0.0005;
-    this.scene.add(hemi, sun);
+    this.scene.add(amb, hemi, sun);
 
     // Muzzle flash point light for crisp gunshot feedback
     this.muzzleFlashLight = new THREE.PointLight('#f2cf66', 0, 12, 2);
@@ -887,7 +903,7 @@ export class MatchEngine {
     this.scene.add(this.muzzleBurstMesh);
 
     this.spawnParticipants();
-    this.spawnLootCrates();
+    this.spawnFloorLoot();
     this.attachKeyboardListeners();
     this.startLoop();
   }
@@ -1052,6 +1068,15 @@ export class MatchEngine {
         aiTargetZ: 0,
         slotIndex: p.slotIndex,
         corpseTimer: 0,
+        preJumpTimer: 0,
+        vaultTimer: 0,
+        vaultStartX: 0,
+        vaultStartY: 0,
+        vaultStartZ: 0,
+        vaultEndX: 0,
+        vaultEndY: 0,
+        vaultEndZ: 0,
+        vaultSillY: 0,
         hasRemoteState: false,
         remoteTargetX: spawn.x,
         remoteTargetY: spawn.y,
@@ -1089,144 +1114,230 @@ export class MatchEngine {
     }
   }
 
-  private spawnLootCrates(): void {
-    // Clear previous loot crates
-    for (const l of this.lootItems) this.scene.remove(l.mesh);
+  private spawnFloorLoot(): void {
+    for (const l of this.lootItems) {
+      this.scene.remove(l.mesh);
+      l.ringMat.dispose();
+    }
     this.lootItems = [];
 
     const def = MAP_DEFS[this.cfg.mapId];
-    // Guaranteed rich variety of weapons inside crates (heavy AR, sniper, shotgun, gold UZI, etc.)
-    const crateWeapons = [1, 5, 4, 3, 0, 2, 6];
+    const dropWeapons = [1, 5, 4, 3, 0, 2, 6, 8, 9, 10, 7, 11];
     const bonusKinds: LootItem['bonusKind'][] = ['medkit', 'armor', 'gloo'];
 
-    const crateMat = new THREE.MeshStandardMaterial({
-      color: '#1b1b20',
-      roughness: 0.42,
-      metalness: 0.52,
+    const cabinetSteelMat = new THREE.MeshStandardMaterial({
+      color: '#202630',
+      roughness: 0.45,
+      metalness: 0.58,
     });
-    const trimMat = new THREE.MeshStandardMaterial({
+    const cabinetOliveMat = new THREE.MeshStandardMaterial({
+      color: '#3f5233',
+      roughness: 0.62,
+      metalness: 0.25,
+    });
+    const brassAmmoMat = new THREE.MeshStandardMaterial({
       color: '#d4af37',
-      emissive: '#6e5415',
-      emissiveIntensity: 0.55,
-      roughness: 0.25,
+      emissive: '#59420e',
+      emissiveIntensity: 0.35,
+      roughness: 0.28,
       metalness: 0.85,
     });
-    const insideMat = new THREE.MeshStandardMaterial({
-      color: '#0e0e12',
-      roughness: 0.65,
+    const darkMetalMat = new THREE.MeshStandardMaterial({
+      color: '#171b22',
+      roughness: 0.38,
+      metalness: 0.72,
+    });
+    const placeholderGunMat = new THREE.MeshStandardMaterial({
+      color: '#465060',
+      roughness: 0.38,
+      metalness: 0.65,
+    });
+    const medWhiteMat = new THREE.MeshStandardMaterial({
+      color: '#f1f5f9',
+      roughness: 0.45,
+      metalness: 0.1,
+    });
+    const medCrossMat = new THREE.MeshStandardMaterial({
+      color: '#10b981',
+      emissive: '#064e3b',
+      emissiveIntensity: 0.35,
+      roughness: 0.35,
+      metalness: 0.12,
+    });
+    const vestSlateMat = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      roughness: 0.68,
+      metalness: 0.2,
+    });
+    const vestTrimMat = new THREE.MeshStandardMaterial({
+      color: '#334155',
+      roughness: 0.55,
       metalness: 0.3,
     });
-    const handleMat = new THREE.MeshStandardMaterial({
-      color: '#e5e5e5',
-      roughness: 0.35,
-      metalness: 0.75,
+    const glooObsidianMat = new THREE.MeshStandardMaterial({
+      color: '#18181b',
+      emissive: '#422006',
+      emissiveIntensity: 0.25,
+      roughness: 0.28,
+      metalness: 0.55,
     });
-    this.disposables.push(crateMat, trimMat, insideMat, handleMat);
+
+    const bakePart = (
+      geo: THREE.BufferGeometry,
+      px: number,
+      py: number,
+      pz: number,
+      rx = 0,
+      ry = 0,
+      rz = 0,
+    ) => {
+      const g = geo.index ? geo.toNonIndexed() : geo.clone();
+      for (const attr of Object.keys(g.attributes)) {
+        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+          g.deleteAttribute(attr);
+        }
+      }
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+      const m = new THREE.Matrix4().compose(
+        new THREE.Vector3(px, py, pz),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+        new THREE.Vector3(1, 1, 1),
+      );
+      g.applyMatrix4(m);
+      return g;
+    };
+
+    const mergeBakedParts = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+      const merged = mergeGeometries(parts, false);
+      for (const p of parts) p.dispose();
+      return merged ?? new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    };
+
+    const ringGeo = new THREE.RingGeometry(0.42, 0.54, 18);
+    const placeholderBodyGeo = new THREE.BoxGeometry(0.76, 0.08, 0.06);
+    const placeholderMagGeo = new THREE.BoxGeometry(0.08, 0.14, 0.045);
+
+    const cabBackGeo = new THREE.BoxGeometry(0.56, 0.92, 0.05);
+    const cabSideGeo = new THREE.BoxGeometry(0.05, 0.92, 0.34);
+    const cabShelfGeo = new THREE.BoxGeometry(0.52, 0.04, 0.32);
+    const ammoCrateGeo = new THREE.BoxGeometry(0.32, 0.2, 0.22);
+    const ammoStripGeo = new THREE.BoxGeometry(0.33, 0.04, 0.23);
+    const magClipGeo = new THREE.BoxGeometry(0.07, 0.16, 0.05);
+
+    // Pre-merge cabinet frame + brass trim/mags once across all floor loot spawns
+    const cabSteelMergedGeo = mergeBakedParts([
+      bakePart(cabBackGeo, 0, 0.46, -0.15),
+      bakePart(cabSideGeo, -0.26, 0.46, 0),
+      bakePart(cabSideGeo, 0.26, 0.46, 0),
+      bakePart(cabShelfGeo, 0, 0.04, 0),
+      bakePart(cabShelfGeo, 0, 0.44, 0),
+      bakePart(cabShelfGeo, 0, 0.9, 0),
+    ]);
+    const cabBrassMergedGeo = mergeBakedParts([
+      bakePart(ammoStripGeo, 0, 0.18, 0.02),
+      bakePart(magClipGeo, -0.14, 0.54, 0.03, 0, 0, -0.12),
+      bakePart(magClipGeo, 0.14, 0.54, 0.03, 0, 0, 0.12),
+    ]);
+    cabBackGeo.dispose();
+    cabSideGeo.dispose();
+    cabShelfGeo.dispose();
+    ammoStripGeo.dispose();
+
+    const medCaseGeo = new THREE.BoxGeometry(0.4, 0.14, 0.3);
+    const medCrossHGeo = new THREE.BoxGeometry(0.18, 0.025, 0.055);
+    const medCrossVGeo = new THREE.BoxGeometry(0.055, 0.025, 0.18);
+    const medHandleGeo = new THREE.BoxGeometry(0.14, 0.04, 0.04);
+    const medCrossMergedGeo = mergeBakedParts([
+      bakePart(medCrossHGeo, 0, 0.165, 0),
+      bakePart(medCrossVGeo, 0, 0.165, 0),
+      bakePart(medHandleGeo, 0, 0.09, 0.16),
+    ]);
+    medCrossHGeo.dispose();
+    medCrossVGeo.dispose();
+    medHandleGeo.dispose();
+
+    const vestChestGeo = new THREE.BoxGeometry(0.4, 0.38, 0.22);
+    const vestStrapGeo = new THREE.BoxGeometry(0.09, 0.14, 0.24);
+    const vestBuckleGeo = new THREE.BoxGeometry(0.14, 0.06, 0.24);
+    const vestStrapsMergedGeo = mergeBakedParts([
+      bakePart(vestStrapGeo, -0.12, 0.36, -0.06, -0.35),
+      bakePart(vestStrapGeo, 0.12, 0.36, -0.06, -0.35),
+    ]);
+    vestStrapGeo.dispose();
+
+    const glooCoreGeo = new THREE.OctahedronGeometry(0.22, 0);
+    const glooBeltGeo = new THREE.TorusGeometry(0.24, 0.032, 6, 12);
+
+    this.disposables.push(
+      cabinetSteelMat,
+      cabinetOliveMat,
+      brassAmmoMat,
+      darkMetalMat,
+      placeholderGunMat,
+      medWhiteMat,
+      medCrossMat,
+      vestSlateMat,
+      vestTrimMat,
+      glooObsidianMat,
+      ringGeo,
+      placeholderBodyGeo,
+      placeholderMagGeo,
+      cabSteelMergedGeo,
+      cabBrassMergedGeo,
+      ammoCrateGeo,
+      magClipGeo,
+      medCaseGeo,
+      medCrossMergedGeo,
+      vestChestGeo,
+      vestStrapsMergedGeo,
+      vestBuckleGeo,
+      glooCoreGeo,
+      glooBeltGeo,
+    );
 
     def.lootSpawns.forEach((sp, idx) => {
-      const weaponIndex = crateWeapons[idx % crateWeapons.length];
+      const weaponIndex = dropWeapons[idx % dropWeapons.length];
       const wDef = WEAPON_CATALOG[weaponIndex];
       const bonusKind = bonusKinds[idx % bonusKinds.length];
       const ammoBonus = wDef.magSize * 2;
+      const groundY = this.groundHeightAt(sp.x, sp.z, sp.y + 0.65);
 
       const group = new THREE.Group();
-
-      // Solid armored chest base (grounded flush on sp.y)
-      const baseGeo = new THREE.BoxGeometry(1.18, 0.52, 0.74);
-      const base = new THREE.Mesh(baseGeo, crateMat);
-      base.position.y = 0.26;
-      base.castShadow = true;
-      base.receiveShadow = true;
-
-      // Dark recessed interior tray (visible when lid flips open!)
-      const trayGeo = new THREE.BoxGeometry(1.04, 0.08, 0.6);
-      const tray = new THREE.Mesh(trayGeo, insideMat);
-      tray.position.y = 0.5;
-
-      // Subtle glowing ammo pack & weapon silhouette inside crate
-      const ammoPackGeo = new THREE.BoxGeometry(0.28, 0.12, 0.22);
-      const ammoPack = new THREE.Mesh(ammoPackGeo, trimMat);
-      ammoPack.position.set(0.26, 0.55, 0.04);
-
-      const gunSilhouetteGeo = new THREE.BoxGeometry(0.56, 0.08, 0.1);
-      const gunSilhouette = new THREE.Mesh(gunSilhouetteGeo, handleMat);
-      gunSilhouette.position.set(-0.14, 0.54, -0.06);
-
-      // Base gold rim reinforcement & front latches
-      const rimGeo = new THREE.BoxGeometry(1.22, 0.07, 0.78);
-      const rim = new THREE.Mesh(rimGeo, trimMat);
-      rim.position.y = 0.49;
-
-      const latchGeo = new THREE.BoxGeometry(0.14, 0.16, 0.06);
-      const latchL = new THREE.Mesh(latchGeo, trimMat);
-      latchL.position.set(-0.32, 0.48, 0.38);
-      const latchR = new THREE.Mesh(latchGeo, trimMat);
-      latchR.position.set(0.32, 0.48, 0.38);
-
-      // Side carrying handles
-      const sideHandleGeo = new THREE.BoxGeometry(0.06, 0.1, 0.28);
-      const handleL = new THREE.Mesh(sideHandleGeo, handleMat);
-      handleL.position.set(-0.62, 0.32, 0);
-      const handleR = new THREE.Mesh(sideHandleGeo, handleMat);
-      handleR.position.set(0.62, 0.32, 0);
-
-      // Corner armored brackets
-      const cornerGeo = new THREE.BoxGeometry(0.1, 0.54, 0.1);
-      const corners = [
-        [-0.56, 0.27, -0.34],
-        [0.56, 0.27, -0.34],
-        [-0.56, 0.27, 0.34],
-        [0.56, 0.27, 0.34],
-      ].map(([cx, cy, cz]) => {
-        const cm = new THREE.Mesh(cornerGeo, trimMat);
-        cm.position.set(cx, cy, cz);
-        return cm;
-      });
-
-      // Hinged lid pivoted at the back edge (-Z)
-      const lidPivot = new THREE.Group();
-      lidPivot.position.set(0, 0.52, -0.37);
-      const lidGeo = new THREE.BoxGeometry(1.2, 0.16, 0.76);
-      const lidMesh = new THREE.Mesh(lidGeo, crateMat);
-      lidMesh.position.set(0, 0.08, 0.37);
-      lidMesh.castShadow = true;
-      const lidStripeGeo = new THREE.BoxGeometry(0.92, 0.04, 0.14);
-      const lidStripe = new THREE.Mesh(lidStripeGeo, trimMat);
-      lidStripe.position.set(0, 0.17, 0.37);
-      lidPivot.add(lidMesh, lidStripe);
-
-      // Subtle floating gold diamond beacon above closed crate
-      const beaconGeo = new THREE.OctahedronGeometry(0.16, 0);
-      const beacon = new THREE.Mesh(beaconGeo, trimMat);
-      beacon.position.y = 1.18;
-
-      const groundY = this.groundHeightAt(sp.x, sp.z, sp.y + 1.0);
-      group.add(base, tray, ammoPack, gunSilhouette, rim, latchL, latchR, handleL, handleR, ...corners, lidPivot, beacon);
       group.position.set(sp.x, groundY, sp.z);
-      const yaw = (idx % 2 === 0 ? 0 : Math.PI / 2) + (idx % 3 === 1 ? 0.3 : 0);
+      const yaw = (idx * 0.72) % (Math.PI * 2);
       group.rotation.y = yaw;
-      this.scene.add(group);
 
-      const cos = Math.abs(Math.cos(yaw));
-      const sin = Math.abs(Math.sin(yaw));
-      const cHalfX = 0.58 * cos + 0.36 * sin;
-      const cHalfZ = 0.58 * sin + 0.36 * cos;
+      // Ground highlight ring beneath dropped weapon
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#f2cf66',
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = -Math.PI / 2;
+      ringMesh.position.y = 0.025;
+      ringMesh.castShadow = false;
+      ringMesh.receiveShadow = false;
+      group.add(ringMesh);
 
-      this.disposables.push(
-        baseGeo,
-        trayGeo,
-        ammoPackGeo,
-        gunSilhouetteGeo,
-        rimGeo,
-        latchGeo,
-        sideHandleGeo,
-        cornerGeo,
-        lidGeo,
-        lidStripeGeo,
-        beaconGeo,
-      );
+      // 1. Real 3D Weapon lying directly on the ground (visible without chest)
+      const weaponGroup = new THREE.Group();
+      const phBody = new THREE.Mesh(placeholderBodyGeo, placeholderGunMat);
+      phBody.position.set(0, 0.09, 0);
+      phBody.rotation.z = Math.PI * 0.5;
+      phBody.rotation.x = Math.PI * 0.44;
+      const phMag = new THREE.Mesh(placeholderMagGeo, brassAmmoMat);
+      phMag.position.set(0.02, 0.06, 0.06);
+      phMag.rotation.x = Math.PI * 0.44;
+      weaponGroup.add(phBody, phMag);
+      group.add(weaponGroup);
 
-      this.lootItems.push({
+      const lootItem: LootItem = {
         id: `loot-${this.roundNumber}-${idx}`,
         weaponIndex,
         bonusKind,
@@ -1238,22 +1349,133 @@ export class MatchEngine {
         weaponPicked: false,
         ammoPicked: false,
         utilityPicked: false,
-        openProgress: 0,
         mesh: group,
-        lidPivot,
-        beacon,
-        collider: {
-          id: `crate-${this.roundNumber}-${idx}`,
-          minX: sp.x - cHalfX,
-          maxX: sp.x + cHalfX,
-          minY: groundY,
-          maxY: groundY + 0.72,
-          minZ: sp.z - cHalfZ,
-          maxZ: sp.z + cHalfZ,
-          isWalkableTop: true,
-          blocksBullets: false,
-        },
-      });
+        weaponGroup,
+        ammoGroup: new THREE.Group(),
+        utilityGroup: new THREE.Group(),
+        ringMat,
+      };
+
+      void loadGltfCached(wDef.modelUrl)
+        .then((gltf) => {
+          if (this.disposed) return;
+          while (weaponGroup.children.length > 0) {
+            weaponGroup.remove(weaponGroup.children[0]);
+          }
+          const prep = prepareWeaponHierarchy(gltf.scene, WEAPON_TO_SLOT_ID[wDef.id], 0.94);
+          for (const m of prep.materials) this.disposables.push(m);
+          for (const g of prep.extraGeometries) this.disposables.push(g);
+          prep.root.rotation.set(Math.PI * 0.44, 0.14, 0);
+          prep.root.position.set(-0.22, 0.095, 0);
+          prep.root.updateMatrixWorld(true);
+
+          // Batch static dropped-weapon sub-meshes sharing the same material to minimize draw calls
+          const matBuckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+          const rootInv = new THREE.Matrix4().copy(prep.root.matrixWorld).invert();
+          prep.root.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh) || !obj.geometry || Array.isArray(obj.material)) return;
+            const g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+            for (const attr of Object.keys(g.attributes)) {
+              if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+                g.deleteAttribute(attr);
+              }
+            }
+            if (!g.attributes.normal) g.computeVertexNormals();
+            if (!g.attributes.uv) {
+              g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+            }
+            const relMat = new THREE.Matrix4().multiplyMatrices(rootInv, obj.matrixWorld);
+            g.applyMatrix4(relMat);
+            const bucket = matBuckets.get(obj.material) ?? [];
+            bucket.push(g);
+            matBuckets.set(obj.material, bucket);
+          });
+
+          if (matBuckets.size > 0) {
+            const batchedRoot = new THREE.Group();
+            batchedRoot.rotation.copy(prep.root.rotation);
+            batchedRoot.position.copy(prep.root.position);
+            for (const [mat, bGeos] of matBuckets.entries()) {
+              const merged = bGeos.length === 1 ? bGeos[0] : mergeGeometries(bGeos, false);
+              if (bGeos.length > 1) {
+                for (const bg of bGeos) bg.dispose();
+              }
+              if (!merged) continue;
+              this.disposables.push(merged);
+              const mesh = new THREE.Mesh(merged, mat);
+              mesh.castShadow = false;
+              mesh.receiveShadow = false;
+              batchedRoot.add(mesh);
+            }
+            weaponGroup.add(batchedRoot);
+          } else {
+            prep.root.traverse((obj) => {
+              if (obj instanceof THREE.Mesh) {
+                obj.castShadow = false;
+                obj.receiveShadow = false;
+              }
+            });
+            weaponGroup.add(prep.root);
+          }
+        })
+        .catch(() => {
+          // Keep placeholder mesh cleanly visible if model load fails
+        });
+
+      // 2. Open upright Weapon & Ammo Rack Cabinet (خزانة أسلحة وذخيرة — merged to 4 meshes)
+      const ammoGroup = lootItem.ammoGroup;
+      ammoGroup.position.set(0.76, 0, -0.2);
+      ammoGroup.rotation.y = -0.35;
+
+      const cabSteel = new THREE.Mesh(cabSteelMergedGeo, cabinetSteelMat);
+      cabSteel.castShadow = false;
+      const cabBrass = new THREE.Mesh(cabBrassMergedGeo, brassAmmoMat);
+      cabBrass.castShadow = false;
+      const ammoBox = new THREE.Mesh(ammoCrateGeo, cabinetOliveMat);
+      ammoBox.position.set(0, 0.16, 0.02);
+      ammoBox.castShadow = false;
+      const centerMag = new THREE.Mesh(magClipGeo, darkMetalMat);
+      centerMag.position.set(0, 0.54, 0.03);
+      centerMag.castShadow = false;
+      ammoGroup.add(cabSteel, cabBrass, ammoBox, centerMag);
+      group.add(ammoGroup);
+
+      // 3. Ground Tactical Utility Item (Medkit / Armor Vest / Gloo Core — merged 2-3 meshes, zero shadow overhead)
+      const utilityGroup = lootItem.utilityGroup;
+      utilityGroup.position.set(-0.68, 0, 0.26);
+      if (bonusKind === 'medkit') {
+        const box = new THREE.Mesh(medCaseGeo, medWhiteMat);
+        box.position.y = 0.09;
+        box.castShadow = false;
+        const cross = new THREE.Mesh(medCrossMergedGeo, medCrossMat);
+        cross.castShadow = false;
+        utilityGroup.add(box, cross);
+      } else if (bonusKind === 'armor') {
+        const chest = new THREE.Mesh(vestChestGeo, vestSlateMat);
+        chest.position.y = 0.2;
+        chest.rotation.x = -0.35;
+        chest.castShadow = false;
+        const straps = new THREE.Mesh(vestStrapsMergedGeo, vestTrimMat);
+        straps.castShadow = false;
+        const buckle = new THREE.Mesh(vestBuckleGeo, brassAmmoMat);
+        buckle.position.set(0, 0.2, -0.01);
+        buckle.rotation.x = -0.35;
+        buckle.castShadow = false;
+        utilityGroup.add(chest, straps, buckle);
+      } else {
+        const core = new THREE.Mesh(glooCoreGeo, glooObsidianMat);
+        core.position.y = 0.24;
+        core.castShadow = false;
+        const belt = new THREE.Mesh(glooBeltGeo, brassAmmoMat);
+        belt.position.y = 0.24;
+        belt.rotation.x = Math.PI * 0.35;
+        belt.castShadow = false;
+        utilityGroup.add(core, belt);
+      }
+      group.add(utilityGroup);
+
+      this.scene.add(group);
+      this.lootItems.push(lootItem);
     });
   }
 
@@ -1296,7 +1518,6 @@ export class MatchEngine {
     const mapCols = this.builtMap.colliders;
     for (let i = 0; i < mapCols.length; i++) out.push(mapCols[i]);
     for (let i = 0; i < this.glooWalls.length; i++) out.push(this.glooWalls[i].collider);
-    for (let i = 0; i < this.lootItems.length; i++) out.push(this.lootItems[i].collider);
     return out;
   }
 
@@ -1324,6 +1545,7 @@ export class MatchEngine {
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < colliders.length; i++) {
         const c = colliders[i];
+        if (c.stepClimbable && c.maxY <= actor.y + 0.62 && c.maxY >= actor.y - 0.15) continue;
         if (actor.y >= c.maxY - 0.18) continue;
         if (actor.y + 1.6 <= c.minY) continue;
 
@@ -1380,6 +1602,78 @@ export class MatchEngine {
       }
     }
     return h;
+  }
+
+  private tryStartWindowVault(
+    actor: ActorEntity,
+    moveDirX: number,
+    moveDirZ: number,
+  ): boolean {
+    if (!actor.grounded || actor.vaultTimer > 0 || actor.preJumpTimer > 0) return false;
+    const wins: WindowOpening[] = this.builtMap.windows;
+    if (!wins || wins.length === 0) return false;
+
+    const fwdX = Math.sin(actor.yaw);
+    const fwdZ = Math.cos(actor.yaw);
+
+    for (let i = 0; i < wins.length; i++) {
+      const w = wins[i];
+      if (actor.y < w.floorY - 0.35 || actor.y > w.sillY + 0.45) continue;
+
+      const dx = actor.x - w.x;
+      const dz = actor.z - w.z;
+      const perpSigned = w.crossAxis === 'z' ? dz : dx;
+      const alongOffset = w.crossAxis === 'z' ? dx : dz;
+
+      if (Math.abs(alongOffset) > w.width * 0.5 - 0.32) continue;
+      if (Math.abs(perpSigned) > w.wallHalfThickness + 1.55) continue;
+
+      const crossSign = perpSigned >= 0 ? -1 : 1;
+      const nx = w.crossAxis === 'z' ? 0 : crossSign;
+      const nz = w.crossAxis === 'z' ? crossSign : 0;
+
+      const facingDot = fwdX * nx + fwdZ * nz;
+      const moveDot = moveDirX * nx + moveDirZ * nz;
+      if (facingDot <= 0.32 && moveDot <= 0.32) continue;
+
+      const clearDist = w.wallHalfThickness + 0.96;
+      const clampedAlong = Math.max(
+        -(w.width * 0.5 - 0.42),
+        Math.min(w.width * 0.5 - 0.42, alongOffset),
+      );
+      const endX = w.crossAxis === 'z' ? w.x + clampedAlong : w.x + crossSign * clearDist;
+      const endZ = w.crossAxis === 'z' ? w.z + crossSign * clearDist : w.z + clampedAlong;
+      const endY = this.groundHeightAt(endX, endZ, Math.max(actor.y, w.floorY) + 0.45);
+
+      actor.vaultTimer = VAULT_DURATION_SEC;
+      actor.preJumpTimer = 0;
+      actor.grounded = false;
+      actor.vy = 0;
+      actor.crouching = false;
+      actor.vaultStartX = actor.x;
+      actor.vaultStartY = actor.y;
+      actor.vaultStartZ = actor.z;
+      actor.vaultEndX = endX;
+      actor.vaultEndY = endY;
+      actor.vaultEndZ = endZ;
+      actor.vaultSillY = w.sillY;
+      actor.visualYaw = Math.atan2(nx, nz);
+
+      if (actor.healActive) {
+        actor.healActive = false;
+        actor.healChannelTimer = 0;
+        if (actor.isLocal) this.showHealBlocked();
+      }
+      if (actor.activeEmoteId) {
+        actor.activeEmoteId = null;
+        actor.emoteTimer = 0;
+        actor.rig?.stopEmote();
+      }
+      actor.rig?.setJumpPhase?.('vault', 0);
+      actor.rig?.setAnimState('jump');
+      return true;
+    }
+    return false;
   }
 
   private computeGlooPlacement(actor: ActorEntity): {
@@ -1783,6 +2077,29 @@ export class MatchEngine {
 
     // Align local player shots precisely with center crosshair / telescopic reticle
     if (shooter.isLocal) {
+      if (this.input.isAiming) {
+        // Force-sync ADS camera pose, FOV, and matrixWorld right before raycast so shots never drift on turn/move!
+        if (Math.abs(this.camera.fov - weapon.scopeFov) > 0.05) {
+          this.camera.fov = weapon.scopeFov;
+          this.camera.updateProjectionMatrix();
+        }
+        const eyeH = shooter.crouching ? 1.18 : 1.54;
+        this.camera.position.set(shooter.x, shooter.y + eyeH, shooter.z);
+        const fx = Math.sin(shooter.yaw) * Math.cos(shooter.pitch);
+        const fy = Math.sin(shooter.pitch);
+        const fz = Math.cos(shooter.yaw) * Math.cos(shooter.pitch);
+        this.camera.lookAt(
+          shooter.x + fx * 30,
+          shooter.y + eyeH + fy * 30,
+          shooter.z + fz * 30,
+        );
+        this.camera.updateMatrixWorld(true);
+        origin.set(shooter.x, shooter.y + eyeH, shooter.z);
+        _muzzlePos.copy(origin);
+      } else {
+        this.camera.updateMatrixWorld(true);
+      }
+
       _raycaster.setFromCamera(_centerNdc, this.camera);
       _raycaster.far = weapon.range;
       const aimHits = _raycaster.intersectObjects([...obstacles, ...enemyProxies], false);
@@ -1957,7 +2274,23 @@ export class MatchEngine {
       }
 
       lastEnd.copy(endPoint);
-      this.spawnTracer(_muzzlePos, endPoint, shooter.isLocal, didHitSurface);
+      if (shooter.isLocal && this.input.isAiming) {
+        const shotDist = _muzzlePos.distanceTo(endPoint);
+        if (shotDist > 4.6) {
+          // Offset slightly below optical sight axis & downrange so bullet glow never obscures the center scope reticle
+          const rightX = Math.cos(shooter.yaw);
+          const rightZ = -Math.sin(shooter.yaw);
+          _tracerStartScratch.copy(_muzzlePos).addScaledVector(pDir, 4.2);
+          _tracerStartScratch.x += rightX * 0.08;
+          _tracerStartScratch.y -= 0.14;
+          _tracerStartScratch.z += rightZ * 0.08;
+          this.spawnTracer(_tracerStartScratch, endPoint, shooter.isLocal, didHitSurface);
+        } else if (didHitSurface) {
+          this.spawnImpactSpark(endPoint);
+        }
+      } else {
+        this.spawnTracer(_muzzlePos, endPoint, shooter.isLocal, didHitSurface);
+      }
     }
 
     for (const [victimId, tally] of hitTallies) {
@@ -2161,7 +2494,7 @@ export class MatchEngine {
     this.bloodDecayTimer = 0;
     this.hitFlashTimer = 0;
     this.clearGlooWalls();
-    this.spawnLootCrates();
+    this.spawnFloorLoot();
 
     this.sprintLocked = false;
     this.healBlockedReason = '';
@@ -2231,6 +2564,8 @@ export class MatchEngine {
       a.armor = 50;
       a.alive = true;
       a.corpseTimer = 0;
+      a.preJumpTimer = 0;
+      a.vaultTimer = 0;
       a.glooCharges = a.isBot ? diffCfg.glooCharges : 99;
       a.glooCooldown = 0;
       a.lastDamagedTimer = 0;
@@ -2248,6 +2583,7 @@ export class MatchEngine {
         a.rig.root.visible = true;
         a.rig.root.position.set(a.x, a.y, a.z);
         a.rig.stopEmote();
+        a.rig.setJumpPhase?.('none');
         a.rig.setAnimState('idle');
       }
     }
@@ -2350,11 +2686,14 @@ export class MatchEngine {
     }
 
     if (!didAny) return;
-    item.openProgress = Math.max(item.openProgress, 0.05);
+
+    item.weaponGroup.visible = !item.weaponPicked;
+    item.ammoGroup.visible = !item.ammoPicked;
+    item.utilityGroup.visible = !item.utilityPicked;
 
     if (item.weaponPicked && item.ammoPicked && item.utilityPicked) {
       item.collected = true;
-      item.beacon.visible = false;
+      item.ringMat.opacity = 0;
     }
 
     if (actor.isLocal) playLootOpenSfx(this.cfg.settings.sfxEnabled);
@@ -2675,32 +3014,55 @@ export class MatchEngine {
         const rightX = -Math.cos(a.yaw);
         const rightZ = Math.sin(a.yaw);
 
-        const dirX = forwardX * my + rightX * mx;
-        const dirZ = forwardZ * my + rightZ * mx;
-        // Immediate full run/sprint velocity with zero sluggish ramp-up!
-        const targetVx = len > 0.03 ? (dirX / Math.max(len, 1e-4)) * maxTierSpeed : 0;
-        const targetVz = len > 0.03 ? (dirZ / Math.max(len, 1e-4)) * maxTierSpeed : 0;
+        // Active Window Vault trajectory OR standard pre-jump/run physics
+        let dirX = 0;
+        let dirZ = 0;
+        if (a.vaultTimer > 0) {
+          a.vaultTimer = Math.max(0, a.vaultTimer - dt);
+          const vt = 1 - a.vaultTimer / VAULT_DURATION_SEC;
+          const easeVt = vt < 0.5 ? 2 * vt * vt : 1 - Math.pow(-2 * vt + 2, 2) * 0.5;
+          a.x = a.vaultStartX + (a.vaultEndX - a.vaultStartX) * easeVt;
+          a.z = a.vaultStartZ + (a.vaultEndZ - a.vaultStartZ) * easeVt;
+          const arcPeak = a.vaultSillY + 0.28;
+          const baseLerpY = a.vaultStartY + (a.vaultEndY - a.vaultStartY) * vt;
+          a.y = Math.max(baseLerpY, baseLerpY + Math.sin(vt * Math.PI) * Math.max(0.55, arcPeak - baseLerpY));
+          a.vy = 0;
+          a.grounded = a.vaultTimer === 0;
+          a.rig?.setMoveSpeed?.(7.5);
+          a.rig?.setJumpPhase?.(a.vaultTimer > 0 ? 'vault' : 'none', vt);
+          if (a.vaultTimer === 0) {
+            this.resolveMovementWithCollisions(a, a.x, a.z);
+          }
+          this.input.jumpQueued = false;
+        } else {
+          dirX = forwardX * my + rightX * mx;
+          dirZ = forwardZ * my + rightZ * mx;
+          const targetVx = len > 0.03 ? (dirX / Math.max(len, 1e-4)) * maxTierSpeed : 0;
+          const targetVz = len > 0.03 ? (dirZ / Math.max(len, 1e-4)) * maxTierSpeed : 0;
 
-        const velLambda = len > 0.04 ? 26 : 30;
-        const alphaVel = 1 - Math.exp(-velLambda * dt);
-        a.vx += (targetVx - a.vx) * alphaVel;
-        a.vz += (targetVz - a.vz) * alphaVel;
-        if (len <= 0.03 && Math.hypot(a.vx, a.vz) < 0.1) {
-          a.vx = 0;
-          a.vz = 0;
+          const velLambda = len > 0.04 ? 26 : 30;
+          const alphaVel = 1 - Math.exp(-velLambda * dt);
+          a.vx += (targetVx - a.vx) * alphaVel;
+          a.vz += (targetVz - a.vz) * alphaVel;
+          if (len <= 0.03 && Math.hypot(a.vx, a.vz) < 0.1) {
+            a.vx = 0;
+            a.vz = 0;
+          }
+
+          this.resolveMovementWithCollisions(a, a.x + a.vx * dt, a.z + a.vz * dt);
         }
 
-        this.resolveMovementWithCollisions(a, a.x + a.vx * dt, a.z + a.vz * dt);
+        const actualSpeed = a.vaultTimer > 0 ? 7.5 : Math.hypot(a.vx, a.vz);
+        if (a.vaultTimer <= 0) {
+          a.rig?.setMoveSpeed?.(actualSpeed);
 
-        const actualSpeed = Math.hypot(a.vx, a.vz);
-        a.rig?.setMoveSpeed?.(actualSpeed);
-
-        // Smooth facing alignment toward movement direction when running free, or camera forward when shooting/ADS
-        if (actualSpeed > 0.45 && !this.input.isFiring && !this.input.isAiming) {
-          const moveYaw = Math.atan2(a.vx, a.vz);
-          a.visualYaw = dampAngle(a.visualYaw, moveYaw, 16, dt);
-        } else {
-          a.visualYaw = dampAngle(a.visualYaw, a.yaw, 20, dt);
+          // Smooth facing alignment toward movement direction when running free, or camera forward when shooting/ADS
+          if (actualSpeed > 0.45 && !this.input.isFiring && !this.input.isAiming) {
+            const moveYaw = Math.atan2(a.vx, a.vz);
+            a.visualYaw = dampAngle(a.visualYaw, moveYaw, 16, dt);
+          } else {
+            a.visualYaw = dampAngle(a.visualYaw, a.yaw, 20, dt);
+          }
         }
 
         // Heal activation & move/fire interruption rule
@@ -2759,14 +3121,33 @@ export class MatchEngine {
           }
         }
 
-        if (this.input.jumpQueued && a.grounded) {
-          // Ultra-snappy ~0.24s combat dodge jump (vy=11.5, g=96 -> apex ~0.69m, moves forward if stick held)
-          a.vy = 11.5;
-          a.grounded = false;
-          this.input.jumpQueued = false;
-          this.sendLocalTransformSnapshot();
-        } else if (this.input.jumpQueued) {
-          this.input.jumpQueued = false;
+        // Window Vault or Athletic Crouch-Anticipation Gloo-Height Jump
+        if (a.vaultTimer <= 0) {
+          if (this.input.jumpQueued && a.grounded && a.preJumpTimer <= 0) {
+            this.input.jumpQueued = false;
+            const normDirX = len > 0.05 ? dirX / len : 0;
+            const normDirZ = len > 0.05 ? dirZ / len : 0;
+            if (!this.tryStartWindowVault(a, normDirX, normDirZ)) {
+              a.preJumpTimer = PRE_JUMP_CROUCH_SEC;
+              a.rig?.setJumpPhase?.('prejump');
+            } else {
+              this.sendLocalTransformSnapshot();
+            }
+          } else if (this.input.jumpQueued) {
+            this.input.jumpQueued = false;
+          }
+
+          if (a.preJumpTimer > 0) {
+            a.preJumpTimer -= dt;
+            a.rig?.setJumpPhase?.('prejump');
+            if (a.preJumpTimer <= 0) {
+              a.preJumpTimer = 0;
+              a.vy = JUMP_LAUNCH_VY;
+              a.grounded = false;
+              a.rig?.setJumpPhase?.('airborne');
+              this.sendLocalTransformSnapshot();
+            }
+          }
         }
 
         if (this.input.reloadQueued) {
@@ -2855,13 +3236,23 @@ export class MatchEngine {
           // preserve active 3D emote state
         } else if (a.reloadTimer > 0) {
           a.rig?.setAnimState('reload');
+        } else if (a.vaultTimer > 0) {
+          a.rig?.setJumpPhase?.('vault', 1 - a.vaultTimer / VAULT_DURATION_SEC);
+          a.rig?.setAnimState('jump');
+        } else if (a.preJumpTimer > 0) {
+          a.rig?.setJumpPhase?.('prejump');
+          a.rig?.setAnimState('crouch');
         } else if (!a.grounded) {
+          a.rig?.setJumpPhase?.('airborne');
           a.rig?.setAnimState('jump');
         } else if (a.crouching) {
+          a.rig?.setJumpPhase?.('none');
           a.rig?.setAnimState('crouch');
         } else if (actualSpeed > 0.35) {
+          a.rig?.setJumpPhase?.('none');
           a.rig?.setAnimState('run');
         } else {
+          a.rig?.setJumpPhase?.('none');
           a.rig?.setAnimState(this.input.isAiming && !a.unarmed ? 'aim' : 'idle');
         }
 
@@ -2910,15 +3301,18 @@ export class MatchEngine {
         }
       }
 
-      // Ultra-snappy Battle-Royale Dodge Gravity (~0.24s airtime with vy=11.5)
-      if (a.isLocal || a.isBot) {
+      // Smooth Athletic Gloo-Height Jump Gravity (~0.76s airtime, 2.32m apex)
+      if ((a.isLocal || a.isBot) && a.vaultTimer <= 0) {
         const groundY = this.groundHeightAt(a.x, a.z, a.y);
-        a.vy -= 96.0 * dt;
+        a.vy -= JUMP_GRAVITY * dt;
         a.y += a.vy * dt;
         if (a.y <= groundY) {
           a.y = groundY;
           a.vy = 0;
           a.grounded = true;
+          if (a.preJumpTimer <= 0) {
+            a.rig?.setJumpPhase?.('none');
+          }
         }
       }
 
@@ -3028,9 +3422,23 @@ export class MatchEngine {
     }
     if (this.input.jumpQueued) {
       this.input.jumpQueued = false;
-      if (a.grounded) {
-        a.vy = 11.5;
-        a.grounded = false;
+      if (a.grounded && a.vaultTimer <= 0 && a.preJumpTimer <= 0) {
+        const fwdX = Math.sin(a.yaw);
+        const fwdZ = Math.cos(a.yaw);
+        const rightX = -Math.cos(a.yaw);
+        const rightZ = Math.sin(a.yaw);
+        const mx = this.input.moveX;
+        const my = this.input.moveY;
+        const mLen = Math.hypot(mx, my);
+        const mdx = mLen > 0.08 ? (fwdX * my + rightX * mx) / mLen : 0;
+        const mdz = mLen > 0.08 ? (fwdZ * my + rightZ * mx) / mLen : 0;
+        if (!this.tryStartWindowVault(a, mdx, mdz)) {
+          a.preJumpTimer = PRE_JUMP_CROUCH_SEC;
+          a.rig?.setJumpPhase?.('prejump');
+          a.rig?.setAnimState('crouch');
+        } else {
+          this.sendLocalTransformSnapshot();
+        }
         if (a.healActive) {
           a.healActive = false;
           a.healChannelTimer = 0;
@@ -3528,7 +3936,13 @@ export class MatchEngine {
       const item = this.lootItems.find((l) => l.id === lootId);
       if (item && !item.collected) {
         item.collected = true;
-        item.beacon.visible = false;
+        item.weaponPicked = true;
+        item.ammoPicked = true;
+        item.utilityPicked = true;
+        item.weaponGroup.visible = false;
+        item.ammoGroup.visible = false;
+        item.utilityGroup.visible = false;
+        item.ringMat.opacity = 0;
       }
       return;
     }
@@ -3619,8 +4033,8 @@ export class MatchEngine {
     const lootLabel =
       nearby && lootNearbyItems.length > 0
         ? isAr
-          ? `فتح الصندوق: ${WEAPON_CATALOG[nearby.weaponIndex].nameAr} + ذخيرة`
-          : `Open Crate: ${WEAPON_CATALOG[nearby.weaponIndex].nameEn} + Ammo`
+          ? `التقاط من الأرض: ${WEAPON_CATALOG[nearby.weaponIndex].nameAr}`
+          : `Pick up: ${WEAPON_CATALOG[nearby.weaponIndex].nameEn}`
         : null;
 
     // Fast zero-allocation analytical reticle lock check against enemy capsules & map/gloo AABBs
@@ -3842,7 +4256,7 @@ export class MatchEngine {
 
       this.perfFrames += 1;
       this.perfTimeAccum += rawDt;
-      if (this.perfTimeAccum >= 0.5) {
+      if (this.perfTimeAccum >= 0.25) {
         const fps = this.perfFrames / this.perfTimeAccum;
         this.perfAvgFrameMs = (this.perfTimeAccum / this.perfFrames) * 1000;
         (window as unknown as { __ROOM_GAMES_PERF__?: Record<string, number> }).__ROOM_GAMES_PERF__ = {
@@ -3850,6 +4264,13 @@ export class MatchEngine {
           frameTimeMs: Number(this.perfAvgFrameMs.toFixed(2)),
           drawCalls: this.renderer.info.render.calls,
           triangles: this.renderer.info.render.triangles,
+          playerX: Number((this.localActor?.x ?? 0).toFixed(2)),
+          playerY: Number((this.localActor?.y ?? 0).toFixed(3)),
+          playerZ: Number((this.localActor?.z ?? 0).toFixed(2)),
+          playerYaw: Number((this.localActor?.yaw ?? 0).toFixed(2)),
+          grounded: this.localActor?.grounded ? 1 : 0,
+          vaulting: (this.localActor?.vaultTimer ?? 0) > 0 ? 1 : 0,
+          bloodIntensity: Number(this.bloodIntensity.toFixed(2)),
         };
         this.perfFrames = 0;
         this.perfTimeAccum = 0;
@@ -3942,11 +4363,14 @@ export class MatchEngine {
       for (let i = 0; i < this.lootItems.length; i++) {
         const l = this.lootItems[i];
         if (!l.collected) {
-          l.beacon.rotation.y = elapsed * 2.2;
-          l.beacon.position.y = 1.18 + Math.sin(elapsed * 3.0) * 0.09;
-        } else if (l.openProgress < 1) {
-          l.openProgress = Math.min(1, l.openProgress + dt * 4.5);
-          l.lidPivot.rotation.x = -l.openProgress * 1.65;
+          if (!l.weaponPicked) {
+            l.weaponGroup.position.y = Math.sin(elapsed * 2.4 + i) * 0.025;
+            l.weaponGroup.rotation.y = elapsed * 0.65 + i * 0.4;
+          }
+          if (!l.utilityPicked) {
+            l.utilityGroup.position.y = Math.sin(elapsed * 2.8 + i + 1) * 0.02;
+          }
+          l.ringMat.opacity = 0.56 + Math.sin(elapsed * 3.4 + i) * 0.16;
         }
       }
 
@@ -4102,6 +4526,7 @@ export class MatchEngine {
           },
           dt,
         );
+        this.camera.updateMatrixWorld(true);
       }
 
       // 30Hz network transform sync for responsive smooth multiplayer

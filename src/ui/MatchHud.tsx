@@ -115,7 +115,7 @@ function WeaponScopeOverlay({
   const reticleColor = isEnemyTargetLocked ? '#ef4444' : '#f2cf66';
 
   return (
-    <div className="fixed inset-0 pointer-events-none z-[1]">
+    <div className="fixed inset-0 pointer-events-none z-[1] flex items-center justify-center">
       {scopeType === 'sniper_8x' && (
         <>
           <div
@@ -125,17 +125,16 @@ function WeaponScopeOverlay({
                 'radial-gradient(circle at center, rgba(16,45,35,0.08) 0%, transparent 27.6vmin, rgba(0,0,0,0.94) 28.1vmin, #000000 29.2vmin)',
             }}
           />
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[56vmin] h-[56vmin] rounded-full overflow-hidden border-2 border-[#d4af37]/90 shadow-[0_0_0_4px_rgba(5,5,6,0.98)]">
-            <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[1.5px] bg-[#d4af37]/75" />
-            <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[1.5px] bg-[#d4af37]/75" />
-            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[14vmin] h-[14vmin] rounded-full border border-[#d4af37]/45" />
-            <div className="absolute left-1/2 top-[calc(50%+3.5vmin)] -translate-x-1/2 w-4 h-[1.5px] bg-[#d4af37]/90" />
-            <div className="absolute left-1/2 top-[calc(50%+7vmin)] -translate-x-1/2 w-6 h-[1.5px] bg-[#d4af37]/90" />
-            <div className="absolute left-1/2 top-[calc(50%+10.5vmin)] -translate-x-1/2 w-3.5 h-[1.5px] bg-[#d4af37]/90" />
-            <div
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full"
-              style={{ backgroundColor: reticleColor, boxShadow: `0 0 8px ${reticleColor}` }}
-            />
+          <div className="relative w-[56vmin] h-[56vmin] rounded-full overflow-hidden border-2 border-[#d4af37] shadow-[0_0_0_4px_rgba(5,5,6,0.98)] flex items-center justify-center">
+            <svg viewBox="0 0 100 100" className="w-full h-full block">
+              <line x1="0" y1="50" x2="100" y2="50" stroke="#d4af37" strokeOpacity="0.75" strokeWidth="0.65" />
+              <line x1="50" y1="0" x2="50" y2="100" stroke="#d4af37" strokeOpacity="0.75" strokeWidth="0.65" />
+              <circle cx="50" cy="50" r="12.5" fill="none" stroke="#d4af37" strokeOpacity="0.45" strokeWidth="0.6" />
+              <line x1="46.5" y1="56.5" x2="53.5" y2="56.5" stroke="#d4af37" strokeOpacity="0.92" strokeWidth="0.7" />
+              <line x1="44.5" y1="63" x2="55.5" y2="63" stroke="#d4af37" strokeOpacity="0.92" strokeWidth="0.7" />
+              <line x1="47" y1="69.5" x2="53" y2="69.5" stroke="#d4af37" strokeOpacity="0.92" strokeWidth="0.7" />
+              <circle cx="50" cy="50" r="1.45" fill={reticleColor} />
+            </svg>
           </div>
         </>
       )}
@@ -149,15 +148,13 @@ function WeaponScopeOverlay({
                 'radial-gradient(circle at center, transparent 23vmin, rgba(0,0,0,0.34) 23.6vmin, rgba(0,0,0,0.5) 36vmin)',
             }}
           />
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[46vmin] h-[46vmin] rounded-full overflow-hidden border-[2px] border-[#0f172a] shadow-[0_0_0_1.5px_rgba(212,175,55,0.65)]">
-            <svg
-              viewBox="0 0 100 100"
-              className="w-full h-full"
-            >
+          <div className="relative w-[46vmin] h-[46vmin] rounded-full overflow-hidden border-[2px] border-[#0f172a] shadow-[0_0_0_1.5px_rgba(212,175,55,0.65)] flex items-center justify-center">
+            <svg viewBox="0 0 100 100" className="w-full h-full block">
               <line x1="6" y1="50" x2="41" y2="50" stroke={reticleColor} strokeWidth="0.9" strokeOpacity="0.85" />
               <line x1="59" y1="50" x2="94" y2="50" stroke={reticleColor} strokeWidth="0.9" strokeOpacity="0.85" />
               <line x1="50" y1="57" x2="50" y2="92" stroke={reticleColor} strokeWidth="1.2" strokeOpacity="0.9" />
-              <path d="M46 53 L50 47.5 L54 53" fill="none" stroke={reticleColor} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M46 54.5 L50 50 L54 54.5" fill="none" stroke={reticleColor} strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="50" cy="50" r="1.2" fill={reticleColor} />
               <line x1="46.5" y1="62" x2="53.5" y2="62" stroke={reticleColor} strokeWidth="0.9" />
               <line x1="47.5" y1="70" x2="52.5" y2="70" stroke={reticleColor} strokeWidth="0.9" />
             </svg>
@@ -174,11 +171,8 @@ function WeaponScopeOverlay({
                 'radial-gradient(circle at center, transparent 18vmin, rgba(0,0,0,0.22) 18.6vmin, rgba(0,0,0,0.36) 34vmin)',
             }}
           />
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[36vmin] h-[36vmin] rounded-full overflow-hidden border-[2px] border-[#0f172a] shadow-[0_0_0_1.5px_rgba(96,165,250,0.65)]">
-            <svg
-              viewBox="0 0 100 100"
-              className="w-full h-full"
-            >
+          <div className="relative w-[36vmin] h-[36vmin] rounded-full overflow-hidden border-[2px] border-[#0f172a] shadow-[0_0_0_1.5px_rgba(96,165,250,0.65)] flex items-center justify-center">
+            <svg viewBox="0 0 100 100" className="w-full h-full block">
               <circle cx="50" cy="50" r="14" fill="none" stroke={reticleColor} strokeWidth="1.15" strokeDasharray="16 6" strokeOpacity="0.85" />
               <line x1="20" y1="50" x2="33" y2="50" stroke={reticleColor} strokeWidth="1.1" />
               <line x1="67" y1="50" x2="80" y2="50" stroke={reticleColor} strokeWidth="1.1" />
@@ -199,14 +193,15 @@ function WeaponScopeOverlay({
                 'radial-gradient(circle at center, transparent 16vmin, rgba(0,0,0,0.14) 34vmin)',
             }}
           />
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[30vmin] h-[24vmin] rounded-2xl border-[2px] border-[#0f172a]/80 shadow-[0_0_0_1px_rgba(147,197,253,0.45)]" />
-          <div
-            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full"
-            style={{
-              backgroundColor: isEnemyTargetLocked ? '#ff2d2d' : '#f87171',
-              boxShadow: `0 0 8px ${isEnemyTargetLocked ? '#ff2d2d' : '#ef4444'}`,
-            }}
-          />
+          <div className="relative w-[30vmin] h-[24vmin] rounded-2xl border-[2px] border-[#0f172a] shadow-[0_0_0_1px_rgba(147,197,253,0.45)] flex items-center justify-center">
+            <div
+              className="w-2 h-2 rounded-full"
+              style={{
+                backgroundColor: isEnemyTargetLocked ? '#ff2d2d' : '#f87171',
+                boxShadow: `0 0 6px ${isEnemyTargetLocked ? '#ff2d2d' : '#ef4444'}`,
+              }}
+            />
+          </div>
         </>
       )}
 
@@ -221,9 +216,8 @@ function WeaponScopeOverlay({
 
       <div
         dir={isAr ? 'rtl' : 'ltr'}
-        className={`absolute left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded bg-[#050506]/90 border border-[#d4af37] text-[10px] font-mono font-extrabold text-[#f2cf66] whitespace-nowrap flex items-center gap-1.5 ${
-          scopeType === 'sniper_8x' ? 'top-[calc(50%+20vmin)]' : 'top-[calc(50%+20.5vmin)]'
-        }`}
+        style={{ backgroundColor: 'rgba(5,5,6,0.9)' }}
+        className="absolute bottom-[13vh] px-2.5 py-0.5 rounded border border-[#d4af37] text-[10px] font-mono font-extrabold text-[#f2cf66] whitespace-nowrap flex items-center gap-1.5"
       >
         <bdi>{weaponName}</bdi>
         <span>•</span>
@@ -822,55 +816,48 @@ export function MatchHud({
         </div>
       )}
 
-      {/* Damage-On-Self Red Edge Vignette & Directional Blood Splatters (auto-fades after 3s, cleared on death) */}
+      {/* Lightweight GPU-Compositor Red Edge Damage Flash (zero boxShadow blur, zero full-screen SVG!) */}
       {bloodOpacity > 0.01 && (
         <div
-          className="fixed inset-0 pointer-events-none z-[12] transition-opacity duration-200 overflow-hidden"
-          style={{ opacity: bloodOpacity }}
+          className="fixed inset-0 pointer-events-none z-[12] overflow-hidden"
+          style={{ opacity: bloodOpacity, willChange: 'opacity' }}
           aria-hidden="true"
         >
-          {/* Red Screen-Edge Vignette */}
           <div
-            className="absolute inset-0"
+            className="absolute inset-y-0 left-0 w-[10%]"
             style={{
-              boxShadow: `inset 0 0 ${Math.round(58 + bloodOpacity * 72)}px rgba(185,28,28,${(0.45 + bloodOpacity * 0.4).toFixed(2)})`,
-              background:
-                'radial-gradient(ellipse at center, transparent 48%, rgba(153,27,27,0.42) 86%, rgba(127,29,29,0.72) 100%)',
+              opacity: Math.max(0.3, Math.min(1, -sinSide * 0.8 + 0.45)),
+              background: 'linear-gradient(to right, rgba(185,28,28,0.68), rgba(185,28,28,0))',
             }}
           />
-          {/* Directional Blood Splatters biased toward incoming hit side */}
-          <svg
-            viewBox="0 0 800 400"
-            preserveAspectRatio="none"
-            className="absolute inset-0 w-full h-full"
-          >
-            {/* Left edge splatter (when hit from left) */}
-            <g opacity={Math.max(0.25, Math.min(1, -sinSide * 0.9 + 0.35))} fill="#991b1b">
-              <path d="M0,45 Q38,75 18,120 Q55,150 22,198 Q46,248 0,275 Z" />
-              <circle cx="52" cy="96" r="10" />
-              <circle cx="72" cy="148" r="6" />
-              <circle cx="44" cy="212" r="8" />
-            </g>
-            {/* Right edge splatter (when hit from right) */}
-            <g opacity={Math.max(0.25, Math.min(1, sinSide * 0.9 + 0.35))} fill="#991b1b">
-              <path d="M800,55 Q760,92 782,135 Q742,175 776,225 Q754,270 800,305 Z" />
-              <circle cx="746" cy="108" r="9" />
-              <circle cx="728" cy="172" r="6" />
-              <circle cx="758" cy="236" r="8" />
-            </g>
-            {/* Top/bottom subtle splatter */}
-            <g opacity={Math.max(0.18, Math.min(0.95, cosSide * 0.7 + 0.25))} fill="#7f1d1d">
-              <circle cx="290" cy="12" r="14" />
-              <circle cx="495" cy="18" r="11" />
-              <circle cx="410" cy="390" r="16" />
-            </g>
-          </svg>
+          <div
+            className="absolute inset-y-0 right-0 w-[10%]"
+            style={{
+              opacity: Math.max(0.3, Math.min(1, sinSide * 0.8 + 0.45)),
+              background: 'linear-gradient(to left, rgba(185,28,28,0.68), rgba(185,28,28,0))',
+            }}
+          />
+          <div
+            className="absolute inset-x-0 top-0 h-[11%]"
+            style={{
+              opacity: Math.max(0.28, Math.min(0.95, cosSide * 0.55 + 0.4)),
+              background: 'linear-gradient(to bottom, rgba(153,27,27,0.62), rgba(153,27,27,0))',
+            }}
+          />
+          <div
+            className="absolute inset-x-0 bottom-0 h-[11%]"
+            style={{
+              opacity: Math.max(0.28, Math.min(0.95, -cosSide * 0.55 + 0.4)),
+              background: 'linear-gradient(to top, rgba(153,27,27,0.62), rgba(153,27,27,0))',
+            }}
+          />
         </div>
       )}
 
       {/* Red Directional Attacker Arrows orbiting center crosshair */}
       {!hud.isLocalDead && hud.damageArrows && hud.damageArrows.length > 0 && (
-        <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-[14]">
+        <div className="fixed inset-0 flex items-center justify-center pointer-events-none z-[14]">
+          <div className="relative w-0 h-0">
           {hud.damageArrows.map((ar) => (
             <div
               key={ar.id}
@@ -896,18 +883,19 @@ export function MatchHud({
               </svg>
             </div>
           ))}
+          </div>
         </div>
       )}
 
-      {/* 4-Line Dynamic Blooming Crosshair + White/Red Hitmarker */}
+      {/* 4-Line Dynamic Blooming Crosshair + White/Red Hitmarker (Flexbox center-locked) */}
       {!hud.isSpectating && !hud.isLocalDead && (
-        <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-[10]">
+        <div className="fixed inset-0 pointer-events-none z-[10] flex items-center justify-center">
           {hud.hitConfirmKind !== 'none' && (
             <svg
               viewBox="0 0 28 28"
               className={`${
                 hud.hitConfirmKind === 'head' ? 'w-11 h-11' : 'w-8 h-8'
-              } -translate-x-1/2 -translate-y-1/2 absolute left-1/2 top-1/2 drop-shadow-[0_0_6px_rgba(0,0,0,0.85)]`}
+              } absolute drop-shadow-[0_0_6px_rgba(0,0,0,0.85)]`}
               style={{ color: hitColor }}
             >
               <path
@@ -931,57 +919,61 @@ export function MatchHud({
                     ? '#fbbf24'
                     : '#ffffff';
             const barShadow = hud.isEnemyTargetLocked
-              ? '0 0 6px rgba(239,68,68,0.95), 0 0 2px rgba(0,0,0,0.95)'
-              : '0 0 3px rgba(0,0,0,0.95), 0 0 1px rgba(0,0,0,1)';
+              ? '0 0 5px rgba(239,68,68,0.95), 0 0 2px rgba(0,0,0,0.95)'
+              : '0 0 2px rgba(0,0,0,0.95)';
             return (
               <div className="relative w-0 h-0">
-                {/* Subtle outer lock ring when enemy is locked */}
                 {hud.isEnemyTargetLocked && (
                   <div
-                    className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#ef4444]/85 transition-all duration-75"
+                    className="absolute rounded-full border border-[#ef4444]"
                     style={{
                       width: `${Math.max(22, gap * 2 + 12)}px`,
                       height: `${Math.max(22, gap * 2 + 12)}px`,
-                      boxShadow: '0 0 8px rgba(239,68,68,0.45)',
+                      left: '50%',
+                      top: '50%',
+                      transform: 'translate(-50%, -50%)',
                     }}
                   />
                 )}
-                {/* Center precision dot */}
                 <div
-                  className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 w-[4px] h-[4px] rounded-full"
-                  style={{ backgroundColor: barColor, boxShadow: barShadow }}
+                  className="absolute w-[4px] h-[4px] rounded-full"
+                  style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)', backgroundColor: barColor, boxShadow: barShadow }}
                 />
-                {/* Top bar */}
                 <div
-                  className="absolute left-0 -translate-x-1/2 w-[2.5px] h-[6.5px] rounded-full transition-all duration-75"
+                  className="absolute w-[2.5px] h-[6.5px] rounded-full"
                   style={{
+                    left: '50%',
+                    transform: 'translateX(-50%)',
                     bottom: `${gap}px`,
                     backgroundColor: barColor,
                     boxShadow: barShadow,
                   }}
                 />
-                {/* Bottom bar */}
                 <div
-                  className="absolute left-0 -translate-x-1/2 w-[2.5px] h-[6.5px] rounded-full transition-all duration-75"
+                  className="absolute w-[2.5px] h-[6.5px] rounded-full"
                   style={{
+                    left: '50%',
+                    transform: 'translateX(-50%)',
                     top: `${gap}px`,
                     backgroundColor: barColor,
                     boxShadow: barShadow,
                   }}
                 />
-                {/* Left bar */}
                 <div
-                  className="absolute top-0 -translate-y-1/2 h-[2.5px] w-[6.5px] rounded-full transition-all duration-75"
+                  className="absolute h-[2.5px] w-[6.5px] rounded-full"
                   style={{
+                    top: '50%',
+                    transform: 'translateY(-50%)',
                     right: `${gap}px`,
                     backgroundColor: barColor,
                     boxShadow: barShadow,
                   }}
                 />
-                {/* Right bar */}
                 <div
-                  className="absolute top-0 -translate-y-1/2 h-[2.5px] w-[6.5px] rounded-full transition-all duration-75"
+                  className="absolute h-[2.5px] w-[6.5px] rounded-full"
                   style={{
+                    top: '50%',
+                    transform: 'translateY(-50%)',
                     left: `${gap}px`,
                     backgroundColor: barColor,
                     boxShadow: barShadow,
@@ -1003,7 +995,7 @@ export function MatchHud({
           </div>
           <div className="flex items-center gap-1 font-mono">
             <span className="text-[#fbbf24]">R{hud.roundNumber}</span>
-            <span className={hud.roundTimeLeftSec <= 15 ? 'text-[#ef4444] animate-pulse' : 'text-white'}>
+            <span className={hud.roundTimeLeftSec <= 15 ? 'text-[#ef4444]' : 'text-white'}>
               {formatTimer(hud.roundTimeLeftSec)}
             </span>
           </div>
@@ -1162,7 +1154,7 @@ export function MatchHud({
                 <div className="w-40 sm:w-56 h-[10px] sm:h-[12px] bg-black/80 border border-black overflow-hidden relative">
                   {hud.pendingHeal > 0 && (
                     <div
-                      className="h-full bg-[#d4af37]/80 absolute inset-y-0 left-0 animate-pulse"
+                      className="h-full bg-[#d4af37]/80 absolute inset-y-0 left-0"
                       style={{
                         width: `${Math.min(100, ((hud.hp + hud.pendingHeal) / hud.maxHp) * 100)}%`,
                       }}
@@ -1421,6 +1413,7 @@ export function MatchHud({
 
           {/* Primary Right Fire-Stick (compact Free-Fire proportion + smooth drag-to-aim) */}
           <div
+            data-testid="hud-fire-btn"
             style={placeStyle('fire')}
             onPointerDown={(e) => handleFireStickDown(e, 'right', 28)}
             onPointerMove={handleFireStickMove}
@@ -1461,6 +1454,7 @@ export function MatchHud({
           {/* Scope / Telescope Toggle Button */}
           <button
             type="button"
+            data-testid="hud-aim-btn"
             style={placeStyle('aim')}
             onPointerDown={(e) => {
               e.stopPropagation();
@@ -1543,7 +1537,7 @@ export function MatchHud({
             }}
             className={`w-11.5 h-11.5 sm:w-12 sm:h-12 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 shadow-md ${
               hud.isHealing
-                ? 'bg-[#059669] text-white border-[#a7f3d0] animate-pulse'
+                ? 'bg-[#059669] text-white border-[#a7f3d0]'
                 : hud.healCooldownSec > 0
                   ? 'bg-[#0b1024]/75 text-[#94a3b8] border-white/25'
                   : hud.hp < hud.maxHp

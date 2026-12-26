@@ -15,7 +15,23 @@ export interface AabbCollider {
   minZ: number;
   maxZ: number;
   isWalkableTop?: boolean;
+  stepClimbable?: boolean;
   blocksBullets?: boolean;
+}
+
+export interface WindowOpening {
+  id: string;
+  /** World center X and Z of the wall opening */
+  x: number;
+  z: number;
+  /** Wall plane normal axis: 'z' means wall runs along X (you cross along Z); 'x' means wall runs along Z (you cross along X) */
+  crossAxis: 'x' | 'z';
+  width: number;
+  wallHalfThickness: number;
+  /** Floor Y on the lower/ground side of this window (both sides share floorY on houses) */
+  floorY: number;
+  sillY: number;
+  topY: number;
 }
 
 export interface MapDefinition {
@@ -41,71 +57,81 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
     id: 'white_room',
     nameAr: 'الغرفة البيضاء',
     nameEn: 'WHITE ROOM',
-    subtitleAr: 'ساحة بيضاء مفتوحة مضاعفة المساحة (129×46م) بدون سقف مع غرفتين عاليتين (4.4م)',
-    subtitleEn: 'Open-sky 129m×46m doubled white arena with two high (4.4m) roofless opposing bases',
+    subtitleAr: 'أرض مفتوحة بالكامل (129×46م) بدون عوائق داخلية وبسماء مفتوحة',
+    subtitleEn: 'Completely open 129m×46m white ground arena with zero interior obstacles',
     arenaHalfSize: 66,
     arenaHalfX: 64.5,
     arenaHalfZ: 23.0,
     skyTopHex: '#4b89c8',
     skyHorizonHex: '#cbe2f7',
     fogHex: '#dbe9f6',
-    fogDensity: 0.0014,
+    fogDensity: 0.0012,
     alphaSpawns: [
-      { x: -58.0, y: 4.4, z: -3.8 },
-      { x: -58.0, y: 4.4, z: 3.8 },
-      { x: -60.5, y: 4.4, z: -6.0 },
-      { x: -60.5, y: 4.4, z: 6.0 },
+      { x: -54.0, y: 0, z: -4.0 },
+      { x: -54.0, y: 0, z: 4.0 },
+      { x: -57.5, y: 0, z: -8.0 },
+      { x: -57.5, y: 0, z: 8.0 },
     ],
     bravoSpawns: [
-      { x: 58.0, y: 4.4, z: 3.8 },
-      { x: 58.0, y: 4.4, z: -3.8 },
-      { x: 60.5, y: 4.4, z: 6.0 },
-      { x: 60.5, y: 4.4, z: -6.0 },
+      { x: 54.0, y: 0, z: 4.0 },
+      { x: 54.0, y: 0, z: -4.0 },
+      { x: 57.5, y: 0, z: 8.0 },
+      { x: 57.5, y: 0, z: -8.0 },
     ],
     lootSpawns: [
-      { x: -53.5, y: 4.4, z: -8.2 },
-      { x: -53.5, y: 4.4, z: 8.2 },
-      { x: 53.5, y: 4.4, z: -8.2 },
-      { x: 53.5, y: 4.4, z: 8.2 },
-      { x: -24, y: 0, z: -16.5 },
-      { x: 24, y: 0, z: 16.5 },
-      { x: -24, y: 0, z: 16.5 },
-      { x: 24, y: 0, z: -16.5 },
-      { x: 0, y: 0, z: -18.5 },
-      { x: 0, y: 0, z: 18.5 },
+      { x: -42.0, y: 0, z: -12.0 },
+      { x: -42.0, y: 0, z: 12.0 },
+      { x: 42.0, y: 0, z: -12.0 },
+      { x: 42.0, y: 0, z: 12.0 },
+      { x: -16.0, y: 0, z: -14.0 },
+      { x: 16.0, y: 0, z: 14.0 },
+      { x: -16.0, y: 0, z: 14.0 },
+      { x: 16.0, y: 0, z: -14.0 },
+      { x: 0, y: 0, z: -6.5 },
+      { x: 0, y: 0, z: 6.5 },
     ],
   },
   small_island: {
     id: 'small_island',
     nameAr: 'الجزيرة الصغيرة',
     nameEn: 'SMALL ISLAND',
-    subtitleAr: 'جزيرة بحاويات ومنازل ومسارات مرتفعة ومنخفضة',
-    subtitleEn: 'Coastal island with containers, houses, elevated routes',
-    arenaHalfSize: 30,
+    subtitleAr: 'جزيرة ساحلية موسعة 3× مع منازل بطابقين وسلالم ونوافذ واسعة ولوت أرضي',
+    subtitleEn: '3× expanded island with 2-story enterable houses, walkable stairs, wide windows & floor loot',
+    arenaHalfSize: 90,
     skyTopHex: '#1f5a8a',
     skyHorizonHex: '#bddaf0',
     fogHex: '#a7cce3',
-    fogDensity: 0.01,
+    fogDensity: 0.0028,
     alphaSpawns: [
-      { x: -20, y: 0, z: -5 },
-      { x: -20, y: 0, z: 5 },
-      { x: -16, y: 0, z: -11 },
-      { x: -16, y: 0, z: 11 },
+      { x: -64, y: 0, z: -8 },
+      { x: -64, y: 0, z: 8 },
+      { x: -58, y: 0, z: -18 },
+      { x: -58, y: 0, z: 18 },
     ],
     bravoSpawns: [
-      { x: 20, y: 0, z: 5 },
-      { x: 20, y: 0, z: -5 },
-      { x: 16, y: 0, z: 11 },
-      { x: 16, y: 0, z: -11 },
+      { x: 64, y: 0, z: 8 },
+      { x: 64, y: 0, z: -8 },
+      { x: 58, y: 0, z: 18 },
+      { x: 58, y: 0, z: -18 },
     ],
     lootSpawns: [
-      { x: -4.8, y: 0, z: 0 },
-      { x: 4.8, y: 0, z: 0 },
-      { x: -6, y: 0, z: -9 },
-      { x: 6, y: 0, z: 9 },
-      { x: 0, y: 3.0, z: -12 },
-      { x: 0, y: 3.0, z: 12 },
-      { x: -11, y: 0, z: -2 },
+      // Inside West 2-Story House (1st & 2nd floor)
+      { x: -24, y: 0.25, z: -20 },
+      { x: -22, y: 3.35, z: -17 },
+      // Inside East 2-Story House (1st & 2nd floor)
+      { x: 24, y: 0.25, z: 20 },
+      { x: 22, y: 3.35, z: 17 },
+      // Inside North-Central 2-Story House (1st & 2nd floor)
+      { x: 0, y: 0.25, z: -38 },
+      { x: 2, y: 3.35, z: -35 },
+      // Inside South 1-Story House
+      { x: 0, y: 0.25, z: 36 },
+      // Coastal containers & outdoor compounds (clear of container colliders)
+      { x: -15.0, y: 0, z: 4 },
+      { x: 15.0, y: 0, z: -4 },
+      { x: -42, y: 0, z: 24 },
+      { x: 42, y: 0, z: -24 },
+      { x: 0, y: 0, z: 3.0 },
     ],
   },
   tower_room: {

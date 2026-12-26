@@ -1,11 +1,13 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MapId } from '../types/lobby';
-import { AabbCollider, MAP_DEFS, MapDefinition } from './mapDefs';
+import { AabbCollider, MAP_DEFS, MapDefinition, WindowOpening } from './mapDefs';
 
 export interface BuiltMap {
   def: MapDefinition;
   group: THREE.Group;
   colliders: AabbCollider[];
+  windows: WindowOpening[];
   bulletMeshes: THREE.Object3D[];
   update?: (elapsed: number) => void;
   dispose: () => void;
@@ -120,6 +122,7 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
   const def = MAP_DEFS[mapId];
   const group = new THREE.Group();
   const colliders: AabbCollider[] = [];
+  const windows: WindowOpening[] = [];
   const bulletMeshes: THREE.Object3D[] = [];
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -139,6 +142,42 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     return t;
   };
 
+  const staticBatches: {
+    geo: THREE.BufferGeometry;
+    matrix: THREE.Matrix4;
+    mat: THREE.Material;
+    blocksBullets: boolean;
+    castShadow: boolean;
+    receiveShadow: boolean;
+  }[] = [];
+  const tempSourceGeos = new Set<THREE.BufferGeometry>();
+  const _batchMat = new THREE.Matrix4();
+  const _batchPos = new THREE.Vector3();
+  const _batchQuat = new THREE.Quaternion();
+  const _batchEuler = new THREE.Euler();
+  const _batchScale = new THREE.Vector3(1, 1, 1);
+
+  const enqueueStaticGeo = (
+    geo: THREE.BufferGeometry,
+    x: number,
+    y: number,
+    z: number,
+    rx: number,
+    ry: number,
+    rz: number,
+    mat: THREE.Material,
+    blocksBullets: boolean,
+    castShadow: boolean,
+    receiveShadow: boolean,
+  ) => {
+    tempSourceGeos.add(geo);
+    _batchPos.set(x, y, z);
+    _batchEuler.set(rx, ry, rz);
+    _batchQuat.setFromEuler(_batchEuler);
+    const matrix = new THREE.Matrix4().compose(_batchPos, _batchQuat, _batchScale);
+    staticBatches.push({ geo, matrix, mat, blocksBullets, castShadow, receiveShadow });
+  };
+
   const addBox = (
     id: string,
     x: number,
@@ -148,29 +187,35 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     h: number,
     d: number,
     mat: THREE.Material,
-    options?: { walkableTop?: boolean; blocksBullets?: boolean; castShadow?: boolean },
+    options?: {
+      walkableTop?: boolean;
+      stepClimbable?: boolean;
+      blocksBullets?: boolean;
+      castShadow?: boolean;
+      receiveShadow?: boolean;
+      noCollider?: boolean;
+    },
   ) => {
-    const geo = trackGeo(new THREE.BoxGeometry(w, h, d));
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y + h / 2, z);
-    mesh.castShadow = options?.castShadow !== false;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    if (options?.blocksBullets !== false) {
-      bulletMeshes.push(mesh);
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const blocksBullets = options?.blocksBullets !== false;
+    const castShadow = options?.castShadow !== false;
+    const receiveShadow = options?.receiveShadow !== false;
+    enqueueStaticGeo(geo, x, y + h / 2, z, 0, 0, 0, mat, blocksBullets, castShadow, receiveShadow);
+    if (!options?.noCollider) {
+      colliders.push({
+        id,
+        minX: x - w / 2,
+        maxX: x + w / 2,
+        minY: y,
+        maxY: y + h,
+        minZ: z - d / 2,
+        maxZ: z + d / 2,
+        isWalkableTop: options?.walkableTop ?? true,
+        stepClimbable: options?.stepClimbable,
+        blocksBullets,
+      });
     }
-    colliders.push({
-      id,
-      minX: x - w / 2,
-      maxX: x + w / 2,
-      minY: y,
-      maxY: y + h,
-      minZ: z - d / 2,
-      maxZ: z + d / 2,
-      isWalkableTop: options?.walkableTop ?? true,
-      blocksBullets: options?.blocksBullets !== false,
-    });
-    return mesh;
+    return _batchMat;
   };
 
   const addPerimeterTrees = (count: number, radiusMin: number, radiusMax: number, tint: string) => {
@@ -302,7 +347,7 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     floor.receiveShadow = true;
     group.add(floor);
 
-    // Open-sky 7.2m perimeter walls with dark cap trim so bright blue sky & clouds surround the horizon!
+    // Open-sky 7.2m perimeter walls with dark cap trim — zero interior obstacles, completely open flat combat ground
     const wallH = 7.2;
     const wallT = 1.8;
     addBox('wr_outer_n', 0, 0, -24.1, 133.2, wallH, wallT, whiteWallMat, { walkableTop: false, castShadow: true });
@@ -312,110 +357,463 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     addBox('wr_outer_cap_n', 0, wallH, -24.1, 133.4, 0.38, 2.0, edgeLineMat, { walkableTop: false, blocksBullets: false, castShadow: false });
     addBox('wr_outer_cap_s', 0, wallH, 24.1, 133.4, 0.38, 2.0, edgeLineMat, { walkableTop: false, blocksBullets: false, castShadow: false });
 
-    // Alpha High Open Base (West end: raised 4.4m high, open sky, team blue stripe)
-    const roomY = 4.4;
-    addBox('wr_a_floor', -58.05, 0, 0, 13.5, roomY, 21.0, whitePlatformMat, { walkableTop: true, castShadow: true });
-    addBox('wr_a_lip', -51.35, roomY - 0.24, 0, 0.36, 0.24, 21.0, alphaAccentMat, { walkableTop: false, blocksBullets: false, castShadow: false });
-    addBox('wr_a_side_n', -58.05, roomY, -11.0, 13.5, 3.2, 0.9, whiteWallMat, { castShadow: true });
-    addBox('wr_a_side_s', -58.05, roomY, 11.0, 13.5, 3.2, 0.9, whiteWallMat, { castShadow: true });
-
-    // Flank jump ledges for Alpha side
-    addBox('wr_a_ldg_1', -50.2, 0, -15.5, 1.55, 1.1, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
-    addBox('wr_a_ldg_2', -50.2, 0, -12.6, 1.55, 2.2, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
-    addBox('wr_a_ldg_3', -50.2, 0, -9.5, 1.55, 3.3, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
-
-    // Bravo High Open Base (East end: raised 4.4m high, open sky, team amber/gold stripe)
-    addBox('wr_b_floor', 58.05, 0, 0, 13.5, roomY, 21.0, whitePlatformMat, { walkableTop: true, castShadow: true });
-    addBox('wr_b_lip', 51.35, roomY - 0.24, 0, 0.36, 0.24, 21.0, bravoAccentMat, { walkableTop: false, blocksBullets: false, castShadow: false });
-    addBox('wr_b_side_n', 58.05, roomY, -11.0, 13.5, 3.2, 0.9, whiteWallMat, { castShadow: true });
-    addBox('wr_b_side_s', 58.05, roomY, 11.0, 13.5, 3.2, 0.9, whiteWallMat, { castShadow: true });
-
-    // Flank jump ledges for Bravo side
-    addBox('wr_b_ldg_1', 50.2, 0, 15.5, 1.55, 1.1, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
-    addBox('wr_b_ldg_2', 50.2, 0, 12.6, 1.55, 2.2, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
-    addBox('wr_b_ldg_3', 50.2, 0, 9.5, 1.55, 3.3, 1.55, edgeLineMat, { walkableTop: true, castShadow: true });
-
-    // Midfield tactical cover walls + wooden crates creating crisp cast shadows & tactical gunfight lanes
-    addBox('wr_mid_blk_c', 0, 0, 0, 2.6, 2.1, 5.4, concreteCoverMat, { walkableTop: true, castShadow: true });
-    addBox('wr_mid_crate_n', 0, 0, -9.5, 2.0, 1.65, 2.0, woodCrateMat, { walkableTop: true, castShadow: true });
-    addBox('wr_mid_crate_s', 0, 0, 9.5, 2.0, 1.65, 2.0, woodCrateMat, { walkableTop: true, castShadow: true });
-    addBox('wr_cov_w1', -20, 0, -6.5, 1.8, 1.75, 4.4, concreteCoverMat, { walkableTop: true, castShadow: true });
-    addBox('wr_cov_w2', -20, 0, 7.5, 1.9, 1.55, 2.2, woodCrateMat, { walkableTop: true, castShadow: true });
-    addBox('wr_cov_e1', 20, 0, 6.5, 1.8, 1.75, 4.4, concreteCoverMat, { walkableTop: true, castShadow: true });
-    addBox('wr_cov_e2', 20, 0, -7.5, 1.9, 1.55, 2.2, woodCrateMat, { walkableTop: true, castShadow: true });
-    addBox('wr_cov_w3', -35, 0, 0, 1.7, 1.6, 3.6, concreteCoverMat, { walkableTop: true, castShadow: true });
-    addBox('wr_cov_e3', 35, 0, 0, 1.7, 1.6, 3.6, concreteCoverMat, { walkableTop: true, castShadow: true });
-
-    // Faint flat floor center stripe for spatial orientation
+    // Team spawn ground pads (flat painted bands flush on floor) + center orientation stripe
+    const alphaPad = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.5, 18)), alphaAccentMat);
+    alphaPad.rotation.x = -Math.PI / 2;
+    alphaPad.position.set(-55.5, 0.015, 0);
+    const bravoPad = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(5.5, 18)), bravoAccentMat);
+    bravoPad.rotation.x = -Math.PI / 2;
+    bravoPad.position.set(55.5, 0.015, 0);
     const centerLine = new THREE.Mesh(
       trackGeo(new THREE.PlaneGeometry(0.65, 46)),
       edgeLineMat,
     );
     centerLine.rotation.x = -Math.PI / 2;
     centerLine.position.y = 0.015;
-    group.add(centerLine);
+    group.add(alphaPad, bravoPad, centerLine);
   } else if (mapId === 'small_island') {
     const sandTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
           ctx.fillStyle = '#c8b083';
           ctx.fillRect(0, 0, s, s);
-          for (let i = 0; i < 500; i++) {
-            ctx.fillStyle = i % 2 === 0 ? 'rgba(220,198,150,0.4)' : 'rgba(165,138,94,0.4)';
+          for (let i = 0; i < 650; i++) {
+            ctx.fillStyle = i % 2 === 0 ? 'rgba(220,198,150,0.42)' : 'rgba(165,138,94,0.42)';
             ctx.fillRect((i * 53) % s, (i * 89) % s, 6, 4);
           }
         },
-        12,
-        12,
+        36,
+        36,
         maxAniso,
       ),
     );
+    const stuccoTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#dfd8cc';
+          ctx.fillRect(0, 0, s, s);
+          ctx.fillStyle = '#d3cabd';
+          for (let y = 0; y < s; y += 32) {
+            ctx.fillRect(0, y, s, 2);
+          }
+          for (let i = 0; i < 220; i++) {
+            ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(60,50,38,0.06)';
+            ctx.fillRect((i * 41) % s, (i * 73) % s, 5, 5);
+          }
+        },
+        4,
+        2,
+        maxAniso,
+      ),
+    );
+    const roofTileTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#8b432b';
+          ctx.fillRect(0, 0, s, s);
+          ctx.strokeStyle = 'rgba(54, 22, 12, 0.45)';
+          ctx.lineWidth = 4;
+          for (let y = 0; y < s; y += 28) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(s, y);
+            ctx.stroke();
+          }
+        },
+        6,
+        4,
+        maxAniso,
+      ),
+    );
+    const woodFloorTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#8a6845';
+          ctx.fillRect(0, 0, s, s);
+          ctx.strokeStyle = 'rgba(46, 31, 17, 0.45)';
+          ctx.lineWidth = 3;
+          for (let y = 0; y < s; y += 32) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(s, y);
+            ctx.stroke();
+          }
+        },
+        4,
+        4,
+        maxAniso,
+      ),
+    );
+
     const ocean = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(240, 240)),
+      trackGeo(new THREE.PlaneGeometry(620, 620)),
       trackMat(new THREE.MeshStandardMaterial({ color: '#1b5f7a', roughness: 0.25, metalness: 0.3 })),
     );
     ocean.rotation.x = -Math.PI / 2;
-    ocean.position.y = -0.35;
+    ocean.position.y = -0.36;
     group.add(ocean);
 
     const island = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(33, 38, 0.7, 28)),
+      trackGeo(new THREE.CylinderGeometry(96, 108, 0.72, 40)),
       trackMat(new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.9 })),
     );
-    island.position.y = -0.35;
+    island.position.y = -0.36;
     island.receiveShadow = true;
     group.add(island);
 
+    // Grassy interior plateau pads for natural Battle Royale visual landmarks
+    const grassMat = trackMat(new THREE.MeshStandardMaterial({ color: '#5b7644', roughness: 0.92 }));
+    const grassPad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(64, 69, 0.06, 36)), grassMat);
+    grassPad.position.y = 0.02;
+    grassPad.receiveShadow = true;
+    group.add(grassPad);
+
     const containerMatA = trackMat(new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.55, metalness: 0.4 }));
     const containerMatB = trackMat(new THREE.MeshStandardMaterial({ color: '#7c5329', roughness: 0.65, metalness: 0.25 }));
-    const houseMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d8d2c7', roughness: 0.72 }));
-    const roofMat = trackMat(new THREE.MeshStandardMaterial({ color: '#8f4c32', roughness: 0.7 }));
+    const stuccoMat = trackMat(new THREE.MeshStandardMaterial({ map: stuccoTex, color: '#e5dfd3', roughness: 0.78 }));
+    const stuccoUpperMat = trackMat(new THREE.MeshStandardMaterial({ map: stuccoTex, color: '#d7cfc2', roughness: 0.78 }));
+    const stoneTrimMat = trackMat(new THREE.MeshStandardMaterial({ color: '#64707d', roughness: 0.76 }));
+    const roofMat = trackMat(new THREE.MeshStandardMaterial({ map: roofTileTex, roughness: 0.68 }));
+    const woodMat = trackMat(new THREE.MeshStandardMaterial({ map: woodFloorTex, roughness: 0.76 }));
+    const stairMat = trackMat(new THREE.MeshStandardMaterial({ color: '#7d6245', roughness: 0.72 }));
+    const frameWoodMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4a3322', roughness: 0.7 }));
 
-    // Shipping containers
-    addBox('si_c1', -9, 0, -5, 2.8, 2.7, 7.2, containerMatA);
-    addBox('si_c2', 9, 0, 5, 2.8, 2.7, 7.2, containerMatB);
-    addBox('si_c3', 0, 0, 0, 6.2, 2.2, 2.6, containerMatA);
-    addBox('si_c4', -8, 0, 10, 6.0, 2.4, 2.6, containerMatB);
-    addBox('si_c5', 8, 0, -10, 6.0, 2.4, 2.6, containerMatA);
+    /**
+     * Sculpted enterable coastal house builder:
+     * - Clean step-up plinth (`0.22m`, `stepClimbable`)
+     * - Open doorways (`2.2m` wide × `2.45m` tall, zero blocking doors)
+     * - Double-wide open windows (`2.8m` wide >= 2 characters side-by-side, zero glass, registered in `windows[]`)
+     * - Optional full 2nd floor with stairwell cutout + smooth walkable stairs (`12 × 0.26m` steps, `stepClimbable: true`), balcony, and pitched gabled roof!
+     */
+    const addSegmentedWall = (
+      baseId: string,
+      cx: number,
+      cz: number,
+      spanLen: number,
+      alongAxis: 'x' | 'z',
+      floorY: number,
+      storyH: number,
+      thickness: number,
+      mat: THREE.Material,
+      openings: {
+        offset: number;
+        width: number;
+        sillH: number;
+        topH: number;
+        isWindow?: boolean;
+      }[],
+    ) => {
+      const halfSpan = spanLen / 2;
+      const sorted = openings.slice().sort((a, b) => a.offset - b.offset);
+      let cursor = -halfSpan;
+      let segIdx = 0;
 
-    // Houses / elevated platforms with smooth climbable stairs (0.60m per step)
-    addBox('si_h1', 0, 0, -12, 8.5, 2.7, 5.5, houseMat);
-    addBox('si_h1_r', 0, 2.7, -12, 9.0, 0.3, 6.0, roofMat, { walkableTop: true });
-    addBox('si_h2', 0, 0, 12, 8.5, 2.7, 5.5, houseMat);
-    addBox('si_h2_r', 0, 2.7, 12, 9.0, 0.3, 6.0, roofMat, { walkableTop: true });
+      const placeRect = (localCenter: number, segLen: number, baseY: number, segH: number, tag: string, walkable = false) => {
+        if (segLen <= 0.04 || segH <= 0.04) return;
+        const wx = alongAxis === 'x' ? cx + localCenter : cx;
+        const wz = alongAxis === 'x' ? cz : cz + localCenter;
+        const w = alongAxis === 'x' ? segLen : thickness;
+        const d = alongAxis === 'x' ? thickness : segLen;
+        addBox(`${baseId}_${tag}_${segIdx++}`, wx, baseY, wz, w, segH, d, mat, { walkableTop: walkable });
+      };
 
-    for (let i = 0; i < 5; i++) {
-      // Steps climbing west side of house 1 (-12)
-      addBox(`si_st_1_${i}`, -5.0 - i * 1.15, 0, -12, 1.15, (5 - i) * 0.6, 2.4, houseMat, { walkableTop: true });
-      // Steps climbing east side of house 2 (+12)
-      addBox(`si_st_2_${i}`, 5.0 + i * 1.15, 0, 12, 1.15, (5 - i) * 0.6, 2.4, houseMat, { walkableTop: true });
-    }
+      for (const op of sorted) {
+        const opStart = op.offset - op.width / 2;
+        const opEnd = op.offset + op.width / 2;
+        if (opStart > cursor + 0.04) {
+          const solidLen = opStart - cursor;
+          placeRect(cursor + solidLen / 2, solidLen, floorY, storyH, 's');
+        }
+        if (op.sillH > 0.04) {
+          placeRect(op.offset, op.width, floorY, op.sillH, 'sill', false);
+        }
+        const headerH = storyH - op.topH;
+        if (headerH > 0.04) {
+          placeRect(op.offset, op.width, floorY + op.topH, headerH, 'hdr', false);
+        }
 
-    // Low rock cover
+        // Architectural trim sill & lintel frame (non-blocking decorative molding)
+        const wx = alongAxis === 'x' ? cx + op.offset : cx;
+        const wz = alongAxis === 'x' ? cz : cz + op.offset;
+        const fw = alongAxis === 'x' ? op.width + 0.14 : thickness + 0.12;
+        const fd = alongAxis === 'x' ? thickness + 0.12 : op.width + 0.14;
+        if (op.sillH > 0.04) {
+          addBox(`${baseId}_trimS_${segIdx}`, wx, floorY + op.sillH - 0.06, wz, fw, 0.08, fd, frameWoodMat, {
+            noCollider: true,
+            blocksBullets: false,
+            castShadow: false,
+          });
+        }
+        addBox(`${baseId}_trimT_${segIdx}`, wx, floorY + op.topH, wz, fw, 0.09, fd, frameWoodMat, {
+          noCollider: true,
+          blocksBullets: false,
+          castShadow: false,
+        });
+
+        if (op.isWindow) {
+          windows.push({
+            id: `${baseId}_win_${windows.length}`,
+            x: wx,
+            z: wz,
+            crossAxis: alongAxis === 'x' ? 'z' : 'x',
+            width: op.width,
+            wallHalfThickness: thickness * 0.5,
+            floorY,
+            sillY: floorY + op.sillH,
+            topY: floorY + op.topH,
+          });
+        }
+        cursor = Math.max(cursor, opEnd);
+      }
+
+      if (halfSpan - cursor > 0.04) {
+        const remLen = halfSpan - cursor;
+        placeRect(cursor + remLen / 2, remLen, floorY, storyH, 's');
+      }
+    };
+
+    const addEnterableHouse = (
+      id: string,
+      cx: number,
+      cz: number,
+      twoStory: boolean,
+      doorFace: 'south' | 'north' = 'south',
+    ) => {
+      const W = 12.0; // X width
+      const D = 8.6;  // Z depth
+      const wallT = 0.42;
+      const floorY = 0.22;
+      const storyH = 3.12;
+      const floor2Y = floorY + storyH;
+
+      // Ground plinth (stepClimbable so walking through any door steps cleanly onto floorY)
+      addBox(`${id}_plinth`, cx, 0, cz, W + 0.4, floorY, D + 0.4, stoneTrimMat, {
+        walkableTop: true,
+        stepClimbable: true,
+        castShadow: false,
+      });
+
+      // Decorative exterior corner stone pilasters
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          addBox(
+            `${id}_pil_${sx}_${sz}`,
+            cx + sx * (W / 2),
+            floorY,
+            cz + sz * (D / 2),
+            0.54,
+            twoStory ? storyH * 2 : storyH,
+            0.54,
+            stoneTrimMat,
+            { noCollider: true, blocksBullets: false, castShadow: false },
+          );
+        }
+      }
+
+      // Open entrance porch & wide open doors (2.2m wide) + double-wide open windows (2.8m wide >= 2 players!)
+      const frontIsSouth = doorFace === 'south';
+      const frontZ = cz + (frontIsSouth ? D / 2 : -D / 2);
+      const backZ = cz + (frontIsSouth ? -D / 2 : D / 2);
+      const porchZ = cz + (frontIsSouth ? D / 2 + 1.1 : -D / 2 - 1.1);
+      addBox(`${id}_porch`, cx + 1.6, 0, porchZ, 3.8, floorY * 0.72, 1.8, stoneTrimMat, {
+        walkableTop: true,
+        stepClimbable: true,
+        castShadow: false,
+      });
+
+      // Front wall (open wide door at +1.8m, double-wide open window at -2.7m)
+      addSegmentedWall(`${id}_f1`, cx, frontZ, W, 'x', floorY, storyH, wallT, stuccoMat, [
+        { offset: -2.7, width: 2.8, sillH: 0.92, topH: 2.38, isWindow: true },
+        { offset: 1.8, width: 2.2, sillH: 0, topH: 2.48, isWindow: false },
+      ]);
+      // Back wall (wide open door at east bay +2.8m clear of stairwell; double window only on 1-story houses)
+      addSegmentedWall(
+        `${id}_b1`,
+        cx,
+        backZ,
+        W,
+        'x',
+        floorY,
+        storyH,
+        wallT,
+        stuccoMat,
+        twoStory
+          ? [{ offset: 2.8, width: 2.2, sillH: 0, topH: 2.48, isWindow: false }]
+          : [
+              { offset: -2.5, width: 2.2, sillH: 0, topH: 2.48, isWindow: false },
+              { offset: 2.4, width: 2.8, sillH: 0.92, topH: 2.38, isWindow: true },
+            ],
+      );
+      // West wall (double-wide open window, clear of stairwell opening)
+      addSegmentedWall(`${id}_w1`, cx - W / 2, cz, D, 'z', floorY, storyH, wallT, stuccoMat, [
+        { offset: frontIsSouth ? 0.8 : -0.8, width: 2.8, sillH: 0.92, topH: 2.38, isWindow: true },
+      ]);
+      // East wall (double-wide open window)
+      addSegmentedWall(`${id}_e1`, cx + W / 2, cz, D, 'z', floorY, storyH, wallT, stuccoMat, [
+        { offset: 0, width: 2.8, sillH: 0.92, topH: 2.38, isWindow: true },
+      ]);
+
+      if (twoStory) {
+        // 2nd Floor Slab (leaving stairwell cutout clear on back-west side for smooth walkable stairs)
+        const stairWidthZ = 2.25;
+        const stairZCenter = cz + (frontIsSouth ? -D / 2 + stairWidthZ * 0.5 + 0.28 : D / 2 - stairWidthZ * 0.5 - 0.28);
+        const mainSlabZ = cz + (frontIsSouth ? stairWidthZ * 0.5 + 0.14 : -stairWidthZ * 0.5 - 0.14);
+        const mainSlabD = D - stairWidthZ - 0.28;
+
+        // East half full floor (x from cx + 0.8 to cx + 6.0 -> width 5.2m, full D)
+        addBox(`${id}_f2_east`, cx + 3.4, floor2Y - 0.24, cz, 5.2, 0.24, D - 0.2, woodMat, {
+          walkableTop: true,
+        });
+        // West half beside stairwell (x from cx - 6.0 to cx + 0.8 -> width 6.8m, depth mainSlabD)
+        addBox(`${id}_f2_west`, cx - 2.6, floor2Y - 0.24, mainSlabZ, 6.8, 0.24, mainSlabD, woodMat, {
+          walkableTop: true,
+        });
+
+        // Walkable Interior Staircase: 12 smooth steps rising along X from cx + 0.6 toward west upper landing
+        const steps = 12;
+        const totalStairRun = 4.6;
+        const stepRun = totalStairRun / steps;
+        const stepRise = (floor2Y - floorY) / steps;
+        const stairStartX = cx + 0.6;
+        for (let s = 0; s < steps; s++) {
+          const sx = stairStartX - (s + 0.5) * stepRun;
+          const topY = floorY + (s + 1) * stepRise;
+          addBox(`${id}_st_${s}`, sx, floorY, stairZCenter, stepRun + 0.06, topY - floorY, stairWidthZ - 0.12, stairMat, {
+            walkableTop: true,
+            stepClimbable: true,
+            castShadow: false,
+          });
+        }
+        // Top landing pad connecting step 12 cleanly to f2_west
+        addBox(`${id}_st_land`, cx - 4.9, floor2Y - 0.24, stairZCenter, 1.85, 0.24, stairWidthZ + 0.1, woodMat, {
+          walkableTop: true,
+          castShadow: false,
+        });
+        // Stairwell safety balustrade along open stairwell edge (on 2nd floor, leaving west landing exit open)
+        const railZ = stairZCenter + (frontIsSouth ? stairWidthZ * 0.5 + 0.12 : -stairWidthZ * 0.5 - 0.12);
+        addBox(`${id}_st_rail`, cx - 1.5, floor2Y, railZ, 4.6, 0.92, 0.16, frameWoodMat, {
+          walkableTop: false,
+          castShadow: false,
+        });
+
+        // 2nd Floor Exterior Walls with open doorway onto front balcony + 2-player wide windows!
+        addSegmentedWall(`${id}_f2`, cx, frontZ, W, 'x', floor2Y, storyH, wallT, stuccoUpperMat, [
+          { offset: -2.7, width: 2.8, sillH: 0.92, topH: 2.38, isWindow: true },
+          { offset: 2.2, width: 2.2, sillH: 0, topH: 2.45, isWindow: false },
+        ]);
+        addSegmentedWall(`${id}_b2`, cx, backZ, W, 'x', floor2Y, storyH, wallT, stuccoUpperMat, [
+          { offset: -2.2, width: 2.8, sillH: 0.92, topH: 2.38, isWindow: true },
+          { offset: 2.6, width: 2.8, sillH: 0.92, topH: 2.38, isWindow: true },
+        ]);
+        addSegmentedWall(`${id}_w2`, cx - W / 2, cz, D, 'z', floor2Y, storyH, wallT, stuccoUpperMat, [
+          { offset: 0, width: 2.8, sillH: 0.92, topH: 2.38, isWindow: true },
+        ]);
+        addSegmentedWall(`${id}_e2`, cx + W / 2, cz, D, 'z', floor2Y, storyH, wallT, stuccoUpperMat, [
+          { offset: 0, width: 2.8, sillH: 0.92, topH: 2.38, isWindow: true },
+        ]);
+
+        // 2nd Floor Front Overlooking Balcony Terrace + Low Waist Parapet
+        const balcZ = cz + (frontIsSouth ? D / 2 + 1.15 : -D / 2 - 1.15);
+        addBox(`${id}_balc_floor`, cx + 1.8, floor2Y - 0.22, balcZ, 5.2, 0.22, 2.2, woodMat, {
+          walkableTop: true,
+        });
+        const balcOuterZ = balcZ + (frontIsSouth ? 1.02 : -1.02);
+        addBox(`${id}_balc_rail_f`, cx + 1.8, floor2Y, balcOuterZ, 5.2, 0.96, 0.18, stoneTrimMat, {
+          walkableTop: false,
+        });
+        addBox(`${id}_balc_rail_l`, cx - 0.72, floor2Y, balcZ, 0.18, 0.96, 2.2, stoneTrimMat, {
+          walkableTop: false,
+        });
+        addBox(`${id}_balc_rail_r`, cx + 4.32, floor2Y, balcZ, 0.18, 0.96, 2.2, stoneTrimMat, {
+          walkableTop: false,
+        });
+      }
+
+      // Sculpted Pitched Gabled Overhanging Roof (never a flat plain cube!)
+      const roofBaseY = twoStory ? floor2Y + storyH : floorY + storyH;
+      const roofPeakH = 2.05;
+      const roofOverhangX = W + 1.4;
+      const roofSlopeRun = D / 2 + 0.85;
+      const slopeLen = Math.hypot(roofSlopeRun, roofPeakH);
+      const slopeAng = Math.atan2(roofPeakH, roofSlopeRun);
+
+      for (const side of [-1, 1]) {
+        const slopeGeo = new THREE.BoxGeometry(roofOverhangX, 0.22, slopeLen);
+        enqueueStaticGeo(
+          slopeGeo,
+          cx,
+          roofBaseY + roofPeakH * 0.5 + 0.04,
+          cz + side * (roofSlopeRun * 0.5 - 0.15),
+          side * slopeAng,
+          0,
+          0,
+          roofMat,
+          true,
+          true,
+          true,
+        );
+      }
+
+      // Decorative gable triangle end caps + ridge beam + chimney stack
+      const gableShape = new THREE.Shape();
+      gableShape.moveTo(-D / 2, 0);
+      gableShape.lineTo(D / 2, 0);
+      gableShape.lineTo(0, roofPeakH);
+      gableShape.closePath();
+      const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.34, bevelEnabled: false });
+      gableGeo.rotateY(Math.PI / 2);
+      for (const sx of [-1, 1]) {
+        enqueueStaticGeo(
+          gableGeo,
+          cx + sx * (W / 2) - 0.17,
+          roofBaseY,
+          cz,
+          0,
+          0,
+          0,
+          stuccoUpperMat,
+          true,
+          true,
+          true,
+        );
+      }
+      addBox(`${id}_ridge`, cx, roofBaseY + roofPeakH - 0.06, cz, roofOverhangX + 0.16, 0.24, 0.38, frameWoodMat, {
+        noCollider: true,
+        blocksBullets: false,
+        castShadow: false,
+      });
+      addBox(`${id}_chimney`, cx - W * 0.28, roofBaseY + 0.7, cz - D * 0.15, 0.85, 2.2, 0.85, stoneTrimMat, {
+        noCollider: true,
+        blocksBullets: false,
+        castShadow: false,
+      });
+    };
+
+    // 3 Main 2-Story Enterable Houses across the expanded 180m×180m island + 3 1-story coastal compounds
+    addEnterableHouse('si_h2w', -24, -20, true, 'south');
+    addEnterableHouse('si_h2e', 24, 20, true, 'north');
+    addEnterableHouse('si_h2n', 0, -38, true, 'south');
+    addEnterableHouse('si_h1s', 0, 36, false, 'north');
+    addEnterableHouse('si_h1w', -44, 22, false, 'south');
+    addEnterableHouse('si_h1e', 44, -22, false, 'north');
+
+    // Tactical shipping containers & coastal cargo lanes spread cleanly across the 3x island
+    addBox('si_c1', -12, 0, 4, 2.8, 2.6, 7.2, containerMatA);
+    addBox('si_c2', 12, 0, -4, 2.8, 2.6, 7.2, containerMatB);
+    addBox('si_c3', 0, 0, 0, 6.2, 2.1, 2.6, containerMatA);
+    addBox('si_c4', -36, 0, -36, 6.4, 2.5, 2.7, containerMatB);
+    addBox('si_c5', 36, 0, 36, 6.4, 2.5, 2.7, containerMatA);
+    addBox('si_c6', -50, 0, -4, 2.7, 2.5, 6.8, containerMatA);
+    addBox('si_c7', 50, 0, 4, 2.7, 2.5, 6.8, containerMatB);
+
+    // Coastal boulders & low rock cover
     const rockMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6b6f6a', roughness: 0.9 }));
-    addBox('si_rk1', -15, 0, 0, 2.4, 1.5, 3.6, rockMat);
-    addBox('si_rk2', 15, 0, 0, 2.4, 1.5, 3.6, rockMat);
-    addPerimeterTrees(22, 28, 32, '#3d6f3d');
+    addBox('si_rk1', -18, 0, 16, 2.8, 1.5, 3.8, rockMat);
+    addBox('si_rk2', 18, 0, -16, 2.8, 1.5, 3.8, rockMat);
+    addBox('si_rk3', -48, 0, 38, 3.4, 1.7, 3.2, rockMat);
+    addBox('si_rk4', 48, 0, -38, 3.4, 1.7, 3.2, rockMat);
+
+    addPerimeterTrees(54, 83, 93, '#3d6f3d');
   } else if (mapId === 'tower_room') {
     const floorTex = trackTex(
       createCanvasTexture(
@@ -523,10 +921,77 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     addPerimeterTrees(52, 29, 54, '#2f542d');
   }
 
+  // Merge all static map structures into one draw call per (material, blocksBullets, castShadow, receiveShadow) bucket
+  if (staticBatches.length > 0) {
+    const matIds = new Map<THREE.Material, number>();
+    const buckets = new Map<
+      string,
+      {
+        mat: THREE.Material;
+        blocksBullets: boolean;
+        castShadow: boolean;
+        receiveShadow: boolean;
+        geos: THREE.BufferGeometry[];
+      }
+    >();
+
+    for (const item of staticBatches) {
+      let mid = matIds.get(item.mat);
+      if (mid === undefined) {
+        mid = matIds.size;
+        matIds.set(item.mat, mid);
+      }
+      const key = `${mid}|${item.blocksBullets ? 1 : 0}|${item.castShadow ? 1 : 0}|${item.receiveShadow ? 1 : 0}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          mat: item.mat,
+          blocksBullets: item.blocksBullets,
+          castShadow: item.castShadow,
+          receiveShadow: item.receiveShadow,
+          geos: [],
+        };
+        buckets.set(key, bucket);
+      }
+
+      const baked = item.geo.index ? item.geo.toNonIndexed() : item.geo.clone();
+      for (const attr of Object.keys(baked.attributes)) {
+        if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') {
+          baked.deleteAttribute(attr);
+        }
+      }
+      if (!baked.attributes.normal) baked.computeVertexNormals();
+      if (!baked.attributes.uv) {
+        baked.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(baked.attributes.position.count * 2), 2));
+      }
+      baked.applyMatrix4(item.matrix);
+      bucket.geos.push(baked);
+    }
+
+    for (const bucket of buckets.values()) {
+      const merged = mergeGeometries(bucket.geos, false);
+      for (const g of bucket.geos) g.dispose();
+      if (!merged) continue;
+      trackGeo(merged);
+      const mesh = new THREE.Mesh(merged, bucket.mat);
+      mesh.castShadow = bucket.castShadow;
+      mesh.receiveShadow = bucket.receiveShadow;
+      group.add(mesh);
+      if (bucket.blocksBullets) {
+        bulletMeshes.push(mesh);
+      }
+    }
+
+    for (const srcGeo of tempSourceGeos) {
+      srcGeo.dispose();
+    }
+  }
+
   // Sky dome with realistic multi-octave cumulus clouds + single-draw InstancedMesh 3D drifting clouds
   const isDarkSky = mapId === 'tower_room';
   const skyTex = trackTex(createProceduralCloudSkyTex(def.skyTopHex, def.skyHorizonHex, isDarkSky));
-  const skyDomeGeo = trackGeo(new THREE.SphereGeometry(275, 28, 16));
+  const skyRadius = def.arenaHalfSize >= 80 ? 480 : 275;
+  const skyDomeGeo = trackGeo(new THREE.SphereGeometry(skyRadius, 28, 16));
   const skyDomeMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: skyTex,
@@ -581,15 +1046,18 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     [0.6, 0.4, 3.1, 0.92],
   ];
 
+  const cloudSpan = def.arenaHalfSize >= 80 ? 480 : 300;
+  const cloudHalf = cloudSpan * 0.5;
+
   for (let i = 0; i < cloudCount; i++) {
     const cluster = Math.floor(i / 4);
     const sub = i % 4;
     const [ox, oy, oz, scaleMul] = puffOffsets[sub];
     const ang = ((cluster * 137.5) % 360) * (Math.PI / 180);
-    const rad = 36 + ((cluster * 31) % 108);
+    const rad = (def.arenaHalfSize >= 80 ? 64 : 36) + ((cluster * 31) % (def.arenaHalfSize >= 80 ? 150 : 108));
     const cx = Math.cos(ang) * rad + ox;
     const cz = Math.sin(ang) * rad + oz;
-    const cy = 42 + ((cluster * 7) % 24) + oy;
+    const cy = (def.arenaHalfSize >= 80 ? 52 : 42) + ((cluster * 7) % 24) + oy;
     const sx = (5.8 + (cluster % 4) * 1.45) * scaleMul;
     const sy = (2.9 + (cluster % 3) * 0.72) * scaleMul;
     const sz = (4.8 + (cluster % 3) * 1.15) * scaleMul;
@@ -618,8 +1086,8 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     skyTex.offset.x = (elapsed * 0.0022) % 1;
     if (lastCloudUpdate >= 0 && elapsed - lastCloudUpdate < 0.095) return;
     lastCloudUpdate = elapsed;
-    const span = 300;
-    const half = 150;
+    const span = cloudSpan;
+    const half = cloudHalf;
     for (let i = 0; i < cloudCount; i++) {
       const s = cloudSeeds[i];
       const wrappedX = ((((s.baseX + elapsed * s.speed) % span) + span) % span) - half;
@@ -636,6 +1104,7 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     def,
     group,
     colliders,
+    windows,
     bulletMeshes,
     update,
     dispose: () => {
