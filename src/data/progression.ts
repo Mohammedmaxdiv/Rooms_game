@@ -4,39 +4,59 @@ export interface LevelProgress {
   currentLevelXp: number;
   xpRequiredForNext: number;
   progressPercent: number;
+  maxCoinsCap: number;
+  rank: RankDef;
 }
 
-/**
- * Pure deterministic XP curve:
- * - Level 1 starts at 0 XP
- * - Each level L requires 100 + (L - 1) * 50 XP to reach L + 1
- */
-export function xpRequiredForLevel(level: number): number {
-  const safeLevel = Math.max(1, Math.floor(level));
-  return 100 + (safeLevel - 1) * 50;
+export interface RankDef {
+  id: 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond' | 'master';
+  minLevel: number;
+  nameAr: string;
+  nameEn: string;
+  colorHex: string;
+}
+
+export const RANK_TIERS: RankDef[] = [
+  { id: 'bronze', minLevel: 1, nameAr: 'برونزي', nameEn: 'Bronze', colorHex: '#cd7f32' },
+  { id: 'silver', minLevel: 3, nameAr: 'فضي', nameEn: 'Silver', colorHex: '#cbd5e1' },
+  { id: 'gold', minLevel: 6, nameAr: 'ذهبي', nameEn: 'Gold', colorHex: '#fbbf24' },
+  { id: 'platinum', minLevel: 10, nameAr: 'بلاتيني', nameEn: 'Platinum', colorHex: '#38bdf8' },
+  { id: 'diamond', minLevel: 15, nameAr: 'دايموند', nameEn: 'Diamond', colorHex: '#818cf8' },
+  { id: 'master', minLevel: 22, nameAr: 'ماستر', nameEn: 'Master', colorHex: '#f43f5e' },
+];
+
+export const XP_PER_LEVEL = 1000;
+
+export function xpRequiredForLevel(_level: number): number {
+  return XP_PER_LEVEL;
+}
+
+export function getRankForLevel(level: number): RankDef {
+  let current = RANK_TIERS[0];
+  for (const tier of RANK_TIERS) {
+    if (level >= tier.minLevel) current = tier;
+  }
+  return current;
+}
+
+export function getMaxCoinsCap(level: number): number {
+  return 5000 + Math.max(0, level - 1) * 1500;
 }
 
 export function calculateLevelFromXp(rawTotalXp: number): LevelProgress {
   const totalXp = Number.isFinite(rawTotalXp) && rawTotalXp > 0 ? Math.floor(rawTotalXp) : 0;
-
-  let level = 1;
-  let remaining = totalXp;
-  let needed = xpRequiredForLevel(level);
-
-  while (remaining >= needed) {
-    remaining -= needed;
-    level += 1;
-    needed = xpRequiredForLevel(level);
-  }
-
-  const progressPercent = needed > 0 ? Math.min(100, Math.round((remaining / needed) * 100)) : 0;
+  const level = Math.floor(totalXp / XP_PER_LEVEL) + 1;
+  const currentLevelXp = totalXp % XP_PER_LEVEL;
+  const progressPercent = Math.min(100, Math.round((currentLevelXp / XP_PER_LEVEL) * 100));
 
   return {
     level,
     totalXp,
-    currentLevelXp: remaining,
-    xpRequiredForNext: needed,
+    currentLevelXp,
+    xpRequiredForNext: XP_PER_LEVEL,
     progressPercent,
+    maxCoinsCap: getMaxCoinsCap(level),
+    rank: getRankForLevel(level),
   };
 }
 
@@ -49,6 +69,7 @@ export interface AchievementStatus {
   current: number;
   target: number;
   unlocked: boolean;
+  isBadge?: boolean;
 }
 
 export function computeAchievements(stats: {
@@ -57,8 +78,61 @@ export function computeAchievements(stats: {
   matchesPlayed: number;
   wins: number;
   eliminations: number;
+  lootOpened?: number;
+  sniperBotsDefeated?: number;
+  headshots?: number;
+  completedMissions?: number;
 }): AchievementStatus[] {
+  const loot = stats.lootOpened ?? 0;
+  const snipers = stats.sniperBotsDefeated ?? 0;
+  const heads = stats.headshots ?? 0;
+  const missions = stats.completedMissions ?? 0;
+
   return [
+    {
+      id: 'badge_pro_sniper',
+      titleAr: 'قناص محترف',
+      titleEn: 'Pro Sniper',
+      descAr: 'اهزم 5 بوتات قنّاص أو حقق 5 إصابات رأس',
+      descEn: 'Defeat 5 sniper bots or land 5 headshots',
+      current: Math.min(5, Math.max(snipers, heads)),
+      target: 5,
+      unlocked: Math.max(snipers, heads) >= 5,
+      isBadge: true,
+    },
+    {
+      id: 'badge_mountain_king',
+      titleAr: 'ملك الجبال',
+      titleEn: 'King of Mountains',
+      descAr: 'حقق 3 انتصارات في المباريات',
+      descEn: 'Win 3 matches across any arena',
+      current: Math.min(3, stats.wins),
+      target: 3,
+      unlocked: stats.wins >= 3,
+      isBadge: true,
+    },
+    {
+      id: 'badge_tactical_player',
+      titleAr: 'لاعب تكتيكي',
+      titleEn: 'Tactical Player',
+      descAr: 'أكمل 3 مهام يومية أو أسبوعية',
+      descEn: 'Complete 3 missions',
+      current: Math.min(3, missions),
+      target: 3,
+      unlocked: missions >= 3,
+      isBadge: true,
+    },
+    {
+      id: 'badge_loot_master',
+      titleAr: 'سيد اللوت',
+      titleEn: 'Loot Master',
+      descAr: 'افتح 10 صناديق أو عناصر لوت',
+      descEn: 'Collect 10 loot drops or crates',
+      current: Math.min(10, loot),
+      target: 10,
+      unlocked: loot >= 10,
+      isBadge: true,
+    },
     {
       id: 'first_host',
       titleAr: 'مضيف الغرفة',
@@ -70,16 +144,6 @@ export function computeAchievements(stats: {
       unlocked: stats.roomsCreated >= 1,
     },
     {
-      id: 'first_join',
-      titleAr: 'رفيق الشبكة',
-      titleEn: 'LAN Teammate',
-      descAr: 'انضم إلى غرفة محلية',
-      descEn: 'Join a local room',
-      current: Math.min(1, stats.roomsJoined),
-      target: 1,
-      unlocked: stats.roomsJoined >= 1,
-    },
-    {
       id: 'first_match',
       titleAr: 'بداية المعركة',
       titleEn: 'First Match',
@@ -88,16 +152,6 @@ export function computeAchievements(stats: {
       current: Math.min(1, stats.matchesPlayed),
       target: 1,
       unlocked: stats.matchesPlayed >= 1,
-    },
-    {
-      id: 'first_win',
-      titleAr: 'النصر الأول',
-      titleEn: 'First Victory',
-      descAr: 'حقق انتصارك الأول',
-      descEn: 'Earn your first victory',
-      current: Math.min(1, stats.wins),
-      target: 1,
-      unlocked: stats.wins >= 1,
     },
     {
       id: 'sharpshooter',

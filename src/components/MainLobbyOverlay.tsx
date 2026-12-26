@@ -5,11 +5,14 @@ import {
   Crosshair,
   Crown,
   Diamond,
+  Gift,
+  LogOut,
   Mail,
   RotateCcw,
   Settings,
   ShoppingCart,
   Sliders,
+  Target,
   Trophy,
   User,
   UserPlus,
@@ -57,6 +60,20 @@ export function MainLobbyOverlay({
       icon: <ShoppingCart className="w-4 h-4 text-[#f2cf66]" />,
       accent: true,
       action: () => onNavigate('store'),
+    },
+    {
+      id: 'missions' as const,
+      label: isAr ? 'المهام اليومية' : 'MISSIONS',
+      icon: <Target className="w-4 h-4 text-[#34d399]" />,
+      accent: false,
+      action: () => onNavigate('missions'),
+    },
+    {
+      id: 'rewards' as const,
+      label: isAr ? 'المكافآت' : 'REWARDS',
+      icon: <Gift className="w-4 h-4 text-[#38bdf8]" />,
+      accent: false,
+      action: () => onNavigate('rewards'),
     },
     {
       id: 'customize' as const,
@@ -230,6 +247,14 @@ export function MainLobbyOverlay({
             >
               <Wifi className="w-3.5 h-3.5" />
             </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('modes')}
+              className="w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center text-white/75 hover:text-[#f87171] cursor-pointer"
+              title={isAr ? 'خروج / تبديل الطور' : 'Exit / Switch Mode'}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </header>
@@ -308,15 +333,16 @@ export function MainLobbyOverlay({
           {/* Bottom-Right Mode Selector Card right above START button */}
           <button
             type="button"
-            onClick={() => onNavigate('rooms_gateway')}
+            data-testid="btn-open-modes"
+            onClick={() => onNavigate('modes')}
             className="pointer-events-auto w-[176px] sm:w-[214px] bg-[#0b1024]/90 border border-[#3b82f6]/45 border-t-2 border-t-[#fbbf24] hover:border-[#fbbf24] px-2.5 py-1 flex items-center justify-between gap-2 cursor-pointer rounded"
           >
             <div className={isAr ? 'text-right' : 'text-left'} dir={isAr ? 'rtl' : 'ltr'}>
               <div className="text-[10px] sm:text-[11px] font-black tracking-wide text-[#fbbf24] uppercase leading-tight">
-                {isAr ? 'الغرف المخصصة' : 'CUSTOM ROOMS'}
+                {isAr ? 'الأطوار والخرائط' : 'MODES & MAPS'}
               </div>
               <div className="text-[9px] font-semibold text-[#cbd5e1] leading-tight">
-                {isAr ? 'الغرفة البيضاء • 2v2' : 'White Room • 2v2'}
+                {isAr ? 'فردي • ثنائي • سكواد • تدريب' : 'Solo • Duo • Squad • Train'}
               </div>
             </div>
             <div className="w-6 h-6 bg-[#121938] border border-[#3b82f6]/40 flex items-center justify-center shrink-0 rounded-sm">
@@ -341,10 +367,10 @@ export function MainLobbyOverlay({
                   key={tab.id}
                   type="button"
                   onClick={tab.action}
-                  className="px-1 sm:px-2.5 flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-extrabold tracking-wide text-white hover:bg-[#1b2450]/70 hover:text-[#fbbf24] cursor-pointer min-w-0"
+                  className="px-0.5 sm:px-2 flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-extrabold tracking-tight sm:tracking-wide text-white hover:bg-[#1b2450]/70 hover:text-[#fbbf24] cursor-pointer min-w-0 whitespace-nowrap"
                 >
-                  {tab.icon}
-                  <span className="truncate">{tab.label}</span>
+                  <span className="shrink-0">{tab.icon}</span>
+                  <span>{tab.label}</span>
                 </button>
               ))}
             </div>
@@ -365,7 +391,7 @@ export function MainLobbyOverlay({
             onClick={() => onNavigate('rooms_gateway')}
             className="h-9 sm:h-10 w-[132px] sm:w-[172px] bg-gradient-to-b from-[#fcd34d] via-[#f59e0b] to-[#d97706] hover:brightness-110 border-2 border-[#fde68a]/85 text-[#070916] font-display text-sm sm:text-lg font-black tracking-wider flex items-center justify-center cursor-pointer shrink-0 rounded shadow-[0_0_18px_rgba(245,158,11,0.35)]"
           >
-            <span>{isAr ? 'بدء روم' : 'START'}</span>
+            <span>{isAr ? 'لعب LAN' : 'START LAN'}</span>
           </button>
         </div>
       </div>

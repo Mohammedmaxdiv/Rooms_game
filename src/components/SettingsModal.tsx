@@ -344,6 +344,20 @@ export function SettingsModal({
   const [activeSensKey, setActiveSensKey] = useState<SensKey>('sensGeneral');
   const [sensPreset, setSensPreset] = useState<SensPresetId>('default');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [pingMs, setPingMs] = useState<number | null>(null);
+  const [pingTesting, setPingTesting] = useState(false);
+  const handleTestPing = async () => {
+    setPingTesting(true);
+    try {
+      const start = performance.now();
+      await fetch('/api/network-info', { cache: 'no-store' });
+      setPingMs(Math.max(1, Math.round(performance.now() - start)));
+    } catch {
+      setPingMs(-1);
+    } finally {
+      setPingTesting(false);
+    }
+  };
 
   const sidebarItems: { id: SideCategory; label: string; icon: React.ReactNode }[] = [
     { id: 'in_match', label: isAr ? 'التحكم واللعب' : 'IN-MATCH', icon: <Crosshair className="w-4 h-4" /> },
@@ -628,6 +642,28 @@ export function SettingsModal({
                     );
                   })}
                 </div>
+                <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-white">
+                    {isAr ? 'وضع اليد' : 'Handedness'}
+                  </span>
+                  <div className="flex gap-1.5">
+                    {(['right', 'left'] as const).map((hand) => (
+                      <button
+                        key={hand}
+                        type="button"
+                        data-testid={`handedness-${hand}`}
+                        onClick={() => onUpdateSettings({ handedness: hand })}
+                        className={`px-3 h-7 text-[11px] font-black rounded cursor-pointer ${
+                          (settings.handedness ?? 'right') === hand
+                            ? 'bg-[#f2cf66] text-[#050506]'
+                            : 'bg-[#050506] text-[#cbd5e1] border border-white/20'
+                        }`}
+                      >
+                        {hand === 'right' ? (isAr ? 'اليد اليمنى' : 'Right Hand') : isAr ? 'اليد اليسرى' : 'Left Hand'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -895,6 +931,32 @@ export function SettingsModal({
                 </button>
               </div>
 
+              {(
+                [
+                  { key: 'fogEnabled', ar: 'تفعيل الضباب', en: 'Enable Fog' },
+                  { key: 'reflectionsEnabled', ar: 'تفعيل الانعكاسات', en: 'Enable Reflections' },
+                  { key: 'dynamicLightingEnabled', ar: 'الإضاءة الديناميكية', en: 'Dynamic Lighting' },
+                ] as const
+              ).map((opt) => {
+                const enabled = settings[opt.key] !== false;
+                return (
+                  <div key={opt.key} className="bg-[#121216] border border-white/15 px-3 py-2 flex items-center justify-between">
+                    <span className="text-xs font-bold text-white">{isAr ? opt.ar : opt.en}</span>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ [opt.key]: !enabled })}
+                      className={`px-3 py-1 text-xs font-black cursor-pointer ${
+                        enabled
+                          ? 'bg-[#f2cf66] text-[#050506]'
+                          : 'bg-[#050506] text-[#9e9ea6] border border-white/15'
+                      }`}
+                    >
+                      {enabled ? (isAr ? 'مفعّل' : 'ON') : isAr ? 'مغلق' : 'OFF'}
+                    </button>
+                  </div>
+                );
+              })}
+
               <div className="bg-[#121216] border border-white/15 px-3 py-2 flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-bold text-white">
                   <RefreshCw className="w-4 h-4 text-[#f2cf66]" />
@@ -941,22 +1003,32 @@ export function SettingsModal({
                 </button>
               </div>
 
-              <div className="bg-[#121216] border border-white/15 p-3 space-y-2">
-                <label className="block space-y-1.5">
-                  <div className="flex justify-between text-xs font-bold text-white">
-                    <span>{isAr ? 'مستوى المؤثرات الصوتية' : 'Sound Effects Volume'}</span>
-                    <span className="font-mono text-[#f2cf66]">{Math.round(settings.sfxVolume * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={settings.sfxVolume}
-                    onChange={(e) => onUpdateSettings({ sfxVolume: Number(e.target.value) })}
-                    className="w-full h-7 accent-[#f2cf66] cursor-pointer"
-                  />
-                </label>
+              <div className="bg-[#121216] border border-white/15 p-3 space-y-2.5">
+                {(
+                  [
+                    { key: 'weaponVolume', ar: 'مستوى صوت الأسلحة', en: 'Weapons Volume', val: settings.weaponVolume ?? 0.85 },
+                    { key: 'footstepVolume', ar: 'مستوى صوت الخطوات', en: 'Footsteps Volume', val: settings.footstepVolume ?? 0.75 },
+                    { key: 'ambientVolume', ar: 'مستوى صوت البيئة', en: 'Environment Volume', val: settings.ambientVolume ?? 0.55 },
+                    { key: 'teamVolume', ar: 'مستوى صوت الفريق', en: 'Team Audio Volume', val: settings.teamVolume ?? 0.85 },
+                    { key: 'sfxVolume', ar: 'المؤثرات العامة', en: 'Master SFX', val: settings.sfxVolume },
+                  ] as const
+                ).map((sRow) => (
+                  <label key={sRow.key} className="block space-y-1">
+                    <div className="flex justify-between text-xs font-bold text-white">
+                      <span>{isAr ? sRow.ar : sRow.en}</span>
+                      <span className="font-mono text-[#f2cf66]">{Math.round(sRow.val * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={sRow.val}
+                      onChange={(e) => onUpdateSettings({ [sRow.key]: Number(e.target.value) })}
+                      className="w-full h-6 accent-[#f2cf66] cursor-pointer"
+                    />
+                  </label>
+                ))}
               </div>
             </div>
           )}
@@ -986,6 +1058,34 @@ export function SettingsModal({
                   <span className="text-[#9e9ea6]">{isAr ? 'الغرف النشطة' : 'Active Rooms'}</span>
                   <span className="font-mono font-bold text-white">{networkInfo?.activeRoomCount ?? 0}</span>
                 </div>
+                <div className="flex justify-between items-center pt-1 border-t border-white/10">
+                  <span className="text-[#9e9ea6]">{isAr ? 'الزمن (Ping)' : 'Ping'}</span>
+                  <span
+                    dir={pingMs !== null && pingMs >= 0 ? 'ltr' : undefined}
+                    className={`font-mono font-black ${pingMs === null ? 'text-white/50' : pingMs < 0 ? 'text-[#f87171]' : pingMs < 60 ? 'text-[#34d399]' : 'text-[#fbbf24]'}`}
+                  >
+                    {pingMs === null ? '—' : pingMs < 0 ? (isAr ? 'غير متصل' : 'Offline') : `${pingMs} ms`}
+                  </span>
+                </div>
+              </div>
+              <div className="bg-[#121216] border border-white/15 p-3 flex items-center gap-2">
+                <input
+                  type="text"
+                  value={settings.lanHostOverride ?? ''}
+                  onChange={(e) => onUpdateSettings({ lanHostOverride: e.target.value })}
+                  placeholder={isAr ? 'عنوان سيرفر LAN (مثال 192.168.1.5:3000)' : 'LAN Server IP (e.g. 192.168.1.5:3000)'}
+                  className="flex-1 h-8 px-2.5 bg-[#050506] border border-white/20 text-xs text-white rounded outline-none focus:border-[#f2cf66]"
+                  dir="ltr"
+                />
+                <button
+                  type="button"
+                  data-testid="btn-test-lan-ping"
+                  onClick={handleTestPing}
+                  disabled={pingTesting}
+                  className="h-8 px-3 bg-[#f2cf66] text-[#050506] text-xs font-black rounded cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  {pingTesting ? '...' : isAr ? 'اختبار الاتصال' : 'Test Ping'}
+                </button>
               </div>
               <button
                 type="button"

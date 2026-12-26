@@ -27,6 +27,7 @@ import {
   SELECTABLE_WEAPON_MAP,
   SURFBOARD_CATALOG,
 } from '../data/characters';
+import { DailyDealDef, getRotatedDailyDeals } from '../data/missions';
 import { calculateLevelFromXp } from '../data/progression';
 import {
   BackpackId,
@@ -73,10 +74,12 @@ interface StoreModalProps {
   onEquipGlooSkin: (skinId: GlooWallSkinId) => void;
   onPurchaseVaultItem?: (itemId: string) => { ok: boolean; error?: string };
   onEquipVaultItem?: (category: VaultCategory, itemId: string) => void;
+  onPurchaseDailyDeal?: (deal: DailyDealDef) => { ok: boolean; error?: string };
   onClose: () => void;
 }
 
 type StoreCategory =
+  | 'daily_deals'
   | 'weapons'
   | 'outfits'
   | 'hair'
@@ -145,9 +148,11 @@ export function StoreModal({
   onEquipGlooSkin,
   onPurchaseVaultItem,
   onEquipVaultItem,
+  onPurchaseDailyDeal,
   onClose,
 }: StoreModalProps) {
   const isAr = lang === 'ar';
+  const dailyRotation = useMemo(() => getRotatedDailyDeals(), []);
   const levelInfo = calculateLevelFromXp(profile.totalXp);
   const activeCustom = customization;
   const equippedWeaponSlot: WeaponSlotId = activeCustom.equipRifle
@@ -240,6 +245,12 @@ export function StoreModal({
   };
 
   const categories: { id: StoreCategory; label: string; count: number; icon: React.ReactNode }[] = [
+    {
+      id: 'daily_deals',
+      label: isAr ? 'عروض اليوم' : 'DAILY DEALS',
+      count: dailyRotation.deals.length,
+      icon: <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#fbbf24]" />,
+    },
     {
       id: 'weapons',
       label: isAr ? 'الأسلحة' : 'WEAPONS',
@@ -494,6 +505,7 @@ export function StoreModal({
         </aside>
 
         {/* Zone 2: Filter Dropdown + 3-Column Item Grid */}
+        {category !== 'daily_deals' && (
         <section className="w-[38%] sm:w-[37%] min-w-[215px] max-w-[420px] bg-[#090d1e] border-e border-[#3b82f6]/25 flex flex-col min-h-0 shrink-0">
           <div className="h-8 px-2 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
             {category === 'weapons' ? (
@@ -732,6 +744,7 @@ export function StoreModal({
               })}
           </div>
         </section>
+        )}
 
         {/* Zone 3: Dramatic 3D Spotlight Showcase Stage */}
         <section
@@ -742,6 +755,68 @@ export function StoreModal({
           }}
         >
           <div className="flex-1 min-h-0 relative">
+            {category === 'daily_deals' && (
+              <div className="absolute inset-0 overflow-y-auto p-3 flex flex-col gap-2.5" dir={isAr ? 'rtl' : 'ltr'}>
+                <div className="flex items-center justify-between text-xs font-black">
+                  <span className="text-[#fbbf24]">
+                    {isAr ? `عروض يومية متجددة (${dailyRotation.dayKey})` : `24h Rotating Deals (${dailyRotation.dayKey})`}
+                  </span>
+                  <span className="font-mono text-[#38bdf8]">
+                    {isAr ? `نقاط المكافآت: ${profile.rewardPoints ?? 0}` : `Reward Pts: ${profile.rewardPoints ?? 0}`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {dailyRotation.deals.map((deal) => (
+                    <div
+                      key={deal.id}
+                      className="rounded-lg bg-[#0d1329]/95 border p-2.5 flex flex-col justify-between gap-2"
+                      style={{ borderColor: RARITY_COLOR[deal.rarity] }}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black text-white">
+                            {isAr ? deal.titleAr : deal.titleEn}
+                          </span>
+                          <span
+                            className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-black/50 shrink-0"
+                            style={{ color: RARITY_COLOR[deal.rarity] }}
+                          >
+                            {isAr ? RARITY_LABEL_AR[deal.rarity] : deal.rarity}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-[#cbd5e1] mt-1">
+                          {isAr ? deal.descAr : deal.descEn}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
+                        <div className="flex items-center gap-2 text-[11px] font-mono font-black" dir="ltr">
+                          {deal.priceCoins > 0 && (
+                            <span className="text-[#fbbf24] flex items-center gap-0.5">
+                              <Coins className="w-3 h-3" />
+                              {deal.priceCoins}
+                            </span>
+                          )}
+                          {deal.pricePoints > 0 && (
+                            <span className="text-[#38bdf8] flex items-center gap-0.5">
+                              <Sparkles className="w-3 h-3" />
+                              {deal.pricePoints} pt
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          data-testid={`buy-deal-${deal.id}`}
+                          onClick={() => onPurchaseDailyDeal?.(deal)}
+                          className="h-7 px-3 rounded bg-[#fbbf24] hover:brightness-110 text-[#070916] text-[10px] font-black cursor-pointer"
+                        >
+                          {isAr ? 'شراء الآن' : 'Buy Now'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {category === 'weapons' && (
               <>
                 <WeaponPreview3D
@@ -853,6 +928,7 @@ export function StoreModal({
           </div>
 
           {/* Bottom Title Strip + Real Stats + Buy/Equip CTA */}
+          {category !== 'daily_deals' && (
           <div className="px-3 sm:px-4 pb-2.5 pt-2 bg-[#070916]/92 border-t border-[#3b82f6]/25 shrink-0 space-y-1.5">
             <div className="flex items-end justify-between gap-2">
               <div className="min-w-0">
@@ -926,6 +1002,7 @@ export function StoreModal({
               </div>
             )}
           </div>
+          )}
         </section>
       </div>
     </div>

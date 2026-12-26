@@ -8,6 +8,13 @@ import {
   VAULT_ITEM_MAP,
 } from '../data/characters';
 import {
+  DAILY_REWARD_SCHEDULE,
+  DailyDealDef,
+  getMissionProgress,
+  MISSIONS_CATALOG,
+} from '../data/missions';
+import { calculateLevelFromXp } from '../data/progression';
+import {
   AppSettings,
   BackpackId,
   BalanceTransaction,
@@ -59,6 +66,12 @@ export function createInitialPlayerProfile(): PlayerProfile {
       eliminations: 0,
       roomsCreated: 0,
       roomsJoined: 0,
+      lootOpened: 0,
+      sniperBotsDefeated: 0,
+      survivalMinutes: 0,
+      completedMissions: 0,
+      top10Finishes: 0,
+      headshots: 0,
     },
     ownedOutfits: ['outfit_default', 'hoodie_black'],
     ownedHairstyles: [
@@ -91,6 +104,12 @@ export function createInitialPlayerProfile(): PlayerProfile {
     equippedMeleeId: 'melee_baton',
     equippedSurfboardId: 'board_indigo',
     equippedEmoteId: 'emote_salute',
+    rewardPoints: 0,
+    xpBoostUntil: 0,
+    claimedMissionIds: [],
+    dailyRewardLastClaimMs: 0,
+    dailyRewardStreak: 0,
+    weeklyRewardLastClaimMs: 0,
     ledger: [],
     matchHistory: [],
     customizations: buildDefaultCustomizations(),
@@ -104,11 +123,18 @@ export function createInitialSettings(): AppSettings {
     language: 'ar',
     graphicsTier: 'medium',
     shadowsEnabled: true,
+    fogEnabled: true,
+    reflectionsEnabled: true,
+    dynamicLightingEnabled: true,
     autoRotateCharacter: false,
     sfxEnabled: true,
     sfxVolume: 0.75,
     musicVolume: 0.35,
     voiceVolume: 0.8,
+    weaponVolume: 0.85,
+    footstepVolume: 0.75,
+    ambientVolume: 0.55,
+    teamVolume: 0.85,
     sensitivity: 1.0,
     aimSensitivity: 0.6,
     aimPrecision: 'default',
@@ -121,6 +147,8 @@ export function createInitialSettings(): AppSettings {
     autoPickup: true,
     vibration: true,
     voiceMode: 'off',
+    handedness: 'right',
+    lanHostOverride: '',
   };
 }
 
@@ -189,6 +217,12 @@ function safeParseProfile(raw: string | null): PlayerProfile {
         eliminations: num(parsed.stats?.eliminations),
         roomsCreated: num(parsed.stats?.roomsCreated),
         roomsJoined: num(parsed.stats?.roomsJoined),
+        lootOpened: num(parsed.stats?.lootOpened),
+        sniperBotsDefeated: num(parsed.stats?.sniperBotsDefeated),
+        survivalMinutes: num(parsed.stats?.survivalMinutes),
+        completedMissions: num(parsed.stats?.completedMissions),
+        top10Finishes: num(parsed.stats?.top10Finishes),
+        headshots: num(parsed.stats?.headshots),
       },
       ownedOutfits: Array.isArray(parsed.ownedOutfits)
         ? Array.from(
@@ -266,6 +300,14 @@ function safeParseProfile(raw: string | null): PlayerProfile {
         typeof parsed.equippedEmoteId === 'string' && VAULT_ITEM_MAP[parsed.equippedEmoteId]
           ? (parsed.equippedEmoteId as EmoteId)
           : defaults.equippedEmoteId,
+      rewardPoints: num(parsed.rewardPoints),
+      xpBoostUntil: num(parsed.xpBoostUntil),
+      claimedMissionIds: Array.isArray(parsed.claimedMissionIds)
+        ? parsed.claimedMissionIds.filter((x): x is string => typeof x === 'string')
+        : [],
+      dailyRewardLastClaimMs: num(parsed.dailyRewardLastClaimMs),
+      dailyRewardStreak: num(parsed.dailyRewardStreak),
+      weeklyRewardLastClaimMs: num(parsed.weeklyRewardLastClaimMs),
       ledger: Array.isArray(parsed.ledger) ? parsed.ledger.slice(0, 100) : [],
       matchHistory: Array.isArray(parsed.matchHistory) ? parsed.matchHistory.slice(0, 30) : [],
       customizations: mergedCustomizations,
@@ -292,6 +334,15 @@ function safeParseSettings(raw: string | null): AppSettings {
           : defaults.graphicsTier,
       shadowsEnabled:
         typeof parsed.shadowsEnabled === 'boolean' ? parsed.shadowsEnabled : defaults.shadowsEnabled,
+      fogEnabled: typeof parsed.fogEnabled === 'boolean' ? parsed.fogEnabled : defaults.fogEnabled,
+      reflectionsEnabled:
+        typeof parsed.reflectionsEnabled === 'boolean'
+          ? parsed.reflectionsEnabled
+          : defaults.reflectionsEnabled,
+      dynamicLightingEnabled:
+        typeof parsed.dynamicLightingEnabled === 'boolean'
+          ? parsed.dynamicLightingEnabled
+          : defaults.dynamicLightingEnabled,
       autoRotateCharacter:
         typeof parsed.autoRotateCharacter === 'boolean'
           ? parsed.autoRotateCharacter
@@ -300,6 +351,10 @@ function safeParseSettings(raw: string | null): AppSettings {
       sfxVolume: clamp(parsed.sfxVolume, 0, 1, defaults.sfxVolume),
       musicVolume: clamp(parsed.musicVolume, 0, 1, defaults.musicVolume),
       voiceVolume: clamp(parsed.voiceVolume, 0, 1, defaults.voiceVolume),
+      weaponVolume: clamp(parsed.weaponVolume, 0, 1, defaults.weaponVolume ?? 0.85),
+      footstepVolume: clamp(parsed.footstepVolume, 0, 1, defaults.footstepVolume ?? 0.75),
+      ambientVolume: clamp(parsed.ambientVolume, 0, 1, defaults.ambientVolume ?? 0.55),
+      teamVolume: clamp(parsed.teamVolume, 0, 1, defaults.teamVolume ?? 0.85),
       sensitivity: clamp(parsed.sensitivity, 0.3, 2.5, defaults.sensitivity),
       aimSensitivity: clamp(parsed.aimSensitivity, 0.2, 2.0, defaults.aimSensitivity),
       aimPrecision:
@@ -323,6 +378,8 @@ function safeParseSettings(raw: string | null): AppSettings {
         parsed.voiceMode === 'both'
           ? parsed.voiceMode
           : defaults.voiceMode,
+      handedness: parsed.handedness === 'left' ? 'left' : 'right',
+      lanHostOverride: typeof parsed.lanHostOverride === 'string' ? parsed.lanHostOverride.slice(0, 64) : '',
     };
   } catch {
     return createInitialSettings();
@@ -481,8 +538,14 @@ class PlayerDataStore {
     const won = summary.winningTeam === summary.playerTeam;
     const now = Date.now();
     const elims = Math.max(0, Math.floor(summary.eliminations));
-    const coinsEarned = (won ? 180 : 70) + elims * 35;
+    const top10Bonus = (summary.placementRank ?? (won ? 1 : 2)) <= 10 ? 50 : 0;
+    const rawXp = elims * 20 + (won ? 200 : 0) + top10Bonus;
+    const xpMult = (this.profile.xpBoostUntil ?? 0) > now ? 2 : 1;
+    const finalXp = Math.max(summary.xpEarned, rawXp) * xpMult;
+    const coinsEarned = (won ? 200 : 80) + elims * 40;
     const gemsEarned = (won ? 5 : 2) + (elims >= 3 ? 2 : 0);
+    const pointsEarned = (won ? 10 : 3) + elims * 2;
+    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
 
     const record: MatchHistoryRecord = {
       id: generateLocalId(),
@@ -495,19 +558,19 @@ class PlayerDataStore {
       bravoScore: summary.bravoScore,
       eliminations: summary.eliminations,
       damageDealt: summary.damageDealt,
-      xpEarned: summary.xpEarned,
+      xpEarned: finalXp,
       timestamp: now,
     };
 
     const ledgerEntries: BalanceTransaction[] = [];
-    if (summary.xpEarned > 0) {
+    if (finalXp > 0) {
       ledgerEntries.push({
         id: generateLocalId(),
         currency: 'xp',
-        amount: summary.xpEarned,
+        amount: finalXp,
         reason: won
-          ? `Match Victory (${summary.mode}) - ${summary.roomName}`
-          : `Match Completed (${summary.mode}) - ${summary.roomName}`,
+          ? `Match Victory (${summary.mode})${xpMult > 1 ? ' [2x Boost]' : ''}`
+          : `Match Completed (${summary.mode})${xpMult > 1 ? ' [2x Boost]' : ''}`,
         timestamp: now,
       });
     }
@@ -534,19 +597,163 @@ class PlayerDataStore {
 
     this.commitProfile((prev) => ({
       ...prev,
-      totalXp: prev.totalXp + Math.max(0, Math.floor(summary.xpEarned)),
-      coins: prev.coins + coinsEarned,
+      totalXp: prev.totalXp + finalXp,
+      coins: Math.min(levelInfo.maxCoinsCap, prev.coins + coinsEarned),
       gems: prev.gems + gemsEarned,
+      rewardPoints: (prev.rewardPoints ?? 0) + pointsEarned,
       stats: {
         ...prev.stats,
         matchesPlayed: prev.stats.matchesPlayed + 1,
         wins: won ? prev.stats.wins + 1 : prev.stats.wins,
         losses: won ? prev.stats.losses : prev.stats.losses + 1,
         eliminations: prev.stats.eliminations + elims,
+        lootOpened: (prev.stats.lootOpened ?? 0) + Math.max(0, Math.floor(summary.lootOpened ?? 0)),
+        sniperBotsDefeated:
+          (prev.stats.sniperBotsDefeated ?? 0) + Math.max(0, Math.floor(summary.sniperBotsDefeated ?? 0)),
+        survivalMinutes:
+          (prev.stats.survivalMinutes ?? 0) + Math.max(0, Math.floor(summary.survivalMinutes ?? 2)),
+        top10Finishes: (prev.stats.top10Finishes ?? 0) + (top10Bonus > 0 ? 1 : 0),
+        headshots: (prev.stats.headshots ?? 0) + Math.max(0, Math.floor(summary.headshots ?? 0)),
       },
       ledger: [...ledgerEntries, ...prev.ledger].slice(0, 100),
       matchHistory: [record, ...prev.matchHistory].slice(0, 30),
     }));
+  }
+
+  public claimDailyReward(): { ok: boolean; error?: string; reward?: { coins: number; xp: number; points: number; day: number } } {
+    const now = Date.now();
+    const last = this.profile.dailyRewardLastClaimMs ?? 0;
+    const dayMs = 86_400_000;
+    if (now - last < dayMs) {
+      return { ok: false, error: 'Already claimed today' };
+    }
+    const streak = now - last < dayMs * 2.2 ? ((this.profile.dailyRewardStreak ?? 0) % 7) + 1 : 1;
+    const tier = DAILY_REWARD_SCHEDULE[streak - 1] ?? DAILY_REWARD_SCHEDULE[0];
+    const xpMult = (this.profile.xpBoostUntil ?? 0) > now ? 2 : 1;
+    const gainedXp = tier.xp * xpMult;
+    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
+    this.commitProfile((prev) => ({
+      ...prev,
+      totalXp: prev.totalXp + gainedXp,
+      coins: Math.min(levelInfo.maxCoinsCap, prev.coins + tier.coins),
+      rewardPoints: (prev.rewardPoints ?? 0) + tier.points,
+      dailyRewardLastClaimMs: now,
+      dailyRewardStreak: streak,
+      ledger: [
+        {
+          id: generateLocalId(),
+          currency: 'coins' as const,
+          amount: tier.coins,
+          reason: `Daily Login Reward (Day ${streak})`,
+          timestamp: now,
+        },
+        ...prev.ledger,
+      ].slice(0, 100),
+    }));
+    return { ok: true, reward: { coins: tier.coins, xp: gainedXp, points: tier.points, day: streak } };
+  }
+
+  public claimWeeklyReward(): { ok: boolean; error?: string; reward?: { coins: number; xp: number; points: number; gems: number } } {
+    const now = Date.now();
+    const last = this.profile.weeklyRewardLastClaimMs ?? 0;
+    if (now - last < 7 * 86_400_000) {
+      return { ok: false, error: 'Weekly reward not ready yet' };
+    }
+    const coins = 800;
+    const xp = 350;
+    const points = 40;
+    const gems = 8;
+    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
+    this.commitProfile((prev) => ({
+      ...prev,
+      totalXp: prev.totalXp + xp,
+      coins: Math.min(levelInfo.maxCoinsCap, prev.coins + coins),
+      gems: prev.gems + gems,
+      rewardPoints: (prev.rewardPoints ?? 0) + points,
+      weeklyRewardLastClaimMs: now,
+      ledger: [
+        {
+          id: generateLocalId(),
+          currency: 'coins' as const,
+          amount: coins,
+          reason: 'Weekly Reward Bonus',
+          timestamp: now,
+        },
+        ...prev.ledger,
+      ].slice(0, 100),
+    }));
+    return { ok: true, reward: { coins, xp, points, gems } };
+  }
+
+  public claimMission(missionId: string): { ok: boolean; error?: string } {
+    const m = MISSIONS_CATALOG.find((x) => x.id === missionId);
+    if (!m) return { ok: false, error: 'Mission not found' };
+    const claimed = this.profile.claimedMissionIds ?? [];
+    if (claimed.includes(missionId)) return { ok: false, error: 'Already claimed' };
+    if (getMissionProgress(m, this.profile.stats) < m.target) {
+      return { ok: false, error: 'Mission not yet complete' };
+    }
+    const now = Date.now();
+    const xpMult = (this.profile.xpBoostUntil ?? 0) > now ? 2 : 1;
+    const xpGain = m.rewardXp * xpMult;
+    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
+    this.commitProfile((prev) => ({
+      ...prev,
+      totalXp: prev.totalXp + xpGain,
+      coins: Math.min(levelInfo.maxCoinsCap, prev.coins + m.rewardCoins),
+      rewardPoints: (prev.rewardPoints ?? 0) + m.rewardPoints,
+      claimedMissionIds: [...(prev.claimedMissionIds ?? []), missionId],
+      stats: {
+        ...prev.stats,
+        completedMissions: (prev.stats.completedMissions ?? 0) + 1,
+      },
+      ledger: [
+        {
+          id: generateLocalId(),
+          currency: 'xp' as const,
+          amount: xpGain,
+          reason: `Mission Completed: ${m.titleEn}`,
+          timestamp: now,
+        },
+        ...prev.ledger,
+      ].slice(0, 100),
+    }));
+    return { ok: true };
+  }
+
+  public purchaseDailyDeal(deal: DailyDealDef): { ok: boolean; error?: string } {
+    if (deal.priceCoins > 0 && this.profile.coins < deal.priceCoins) {
+      return { ok: false, error: 'Insufficient coins' };
+    }
+    const curPts = this.profile.rewardPoints ?? 0;
+    if (deal.pricePoints > 0 && curPts < deal.pricePoints) {
+      return { ok: false, error: 'Insufficient reward points' };
+    }
+    const now = Date.now();
+    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
+    this.commitProfile((prev) => {
+      const nextBoost = deal.durationMs
+        ? Math.max(prev.xpBoostUntil ?? now, now) + deal.durationMs
+        : prev.xpBoostUntil;
+      return {
+        ...prev,
+        coins: Math.min(levelInfo.maxCoinsCap, prev.coins - deal.priceCoins + (deal.grantCoins ?? 0)),
+        gems: prev.gems + (deal.grantGems ?? 0),
+        rewardPoints: (prev.rewardPoints ?? 0) - deal.pricePoints + (deal.grantPoints ?? 0),
+        xpBoostUntil: nextBoost,
+        ledger: [
+          {
+            id: generateLocalId(),
+            currency: (deal.pricePoints > 0 ? 'gems' : 'coins') as CurrencyType,
+            amount: deal.pricePoints > 0 ? -deal.pricePoints : -deal.priceCoins,
+            reason: `Daily Deal: ${deal.titleEn}`,
+            timestamp: now,
+          },
+          ...prev.ledger,
+        ].slice(0, 100),
+      };
+    });
+    return { ok: true };
   }
 
   public applyBalanceTransaction(

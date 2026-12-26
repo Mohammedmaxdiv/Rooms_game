@@ -24,6 +24,15 @@ const StatsModal = lazy(() =>
 const StoreModal = lazy(() =>
   import('./components/StoreModal').then((m) => ({ default: m.StoreModal })),
 );
+const MissionsModal = lazy(() =>
+  import('./components/MissionsModal').then((m) => ({ default: m.MissionsModal })),
+);
+const RewardsModal = lazy(() =>
+  import('./components/RewardsModal').then((m) => ({ default: m.RewardsModal })),
+);
+const ModesModal = lazy(() =>
+  import('./components/ModesModal').then((m) => ({ default: m.ModesModal })),
+);
 import { CHARACTERS, CHARACTER_MAP } from './data/characters';
 import { TRANSLATIONS } from './data/i18n';
 import { startBackgroundAssetPreload } from './game/assetPreloader';
@@ -1081,8 +1090,131 @@ export default function App() {
             store.equipVaultItem(category, itemId);
             showToast('info', isAr ? 'تم تجهيز العنصر بنجاح' : 'Item equipped');
           }}
+          onPurchaseDailyDeal={(deal) => {
+            const res = store.purchaseDailyDeal(deal);
+            showToast(
+              res.ok ? 'info' : 'error',
+              res.ok
+                ? isAr
+                  ? 'تم شراء العرض اليومي بنجاح'
+                  : 'Daily deal purchased!'
+                : isAr
+                  ? 'الرصيد غير كافٍ لشراء هذا العرض'
+                  : res.error || 'Insufficient balance',
+            );
+            return res;
+          }}
           onClose={() => setScreen('main')}
         />
+        </Suspense>
+      )}
+
+      {screen === 'missions' && (
+        <Suspense fallback={null}>
+          <MissionsModal
+            profile={profile}
+            lang={lang}
+            onClaimMission={(missionId) => {
+              const res = store.claimMission(missionId);
+              showToast(
+                res.ok ? 'info' : 'error',
+                res.ok
+                  ? isAr
+                    ? 'تم استلام مكافأة المهمة'
+                    : 'Mission reward claimed!'
+                  : isAr
+                    ? 'المهمة غير مكتملة بعد'
+                    : res.error || 'Not ready',
+              );
+              return res;
+            }}
+            onClose={() => setScreen('main')}
+          />
+        </Suspense>
+      )}
+
+      {screen === 'rewards' && (
+        <Suspense fallback={null}>
+          <RewardsModal
+            profile={profile}
+            lang={lang}
+            onClaimDaily={() => {
+              const res = store.claimDailyReward();
+              showToast(
+                res.ok ? 'info' : 'error',
+                res.ok && res.reward
+                  ? isAr
+                    ? `اليوم ${res.reward.day}: +${res.reward.coins} عملة و +${res.reward.xp} XP`
+                    : `Day ${res.reward.day}: +${res.reward.coins} coins & +${res.reward.xp} XP`
+                  : isAr
+                    ? 'تم استلام مكافأة اليوم بالفعل'
+                    : res.error || 'Already claimed',
+              );
+            }}
+            onClaimWeekly={() => {
+              const res = store.claimWeeklyReward();
+              showToast(
+                res.ok ? 'info' : 'error',
+                res.ok
+                  ? isAr
+                    ? 'تم استلام المكافأة الأسبوعية الكبرى'
+                    : 'Weekly bonus claimed!'
+                  : isAr
+                    ? 'المكافأة الأسبوعية غير جاهزة بعد'
+                    : res.error || 'Cooldown active',
+              );
+            }}
+            onClose={() => setScreen('main')}
+          />
+        </Suspense>
+      )}
+
+      {screen === 'modes' && (
+        <Suspense fallback={null}>
+          <ModesModal
+            lang={lang}
+            onStartQuickMatch={({ mode, mapId, isTraining, label }) => {
+              const maxP = mode === '1v1' ? 2 : mode === '2v2' ? 4 : mode === '3v3' ? 6 : 8;
+              const quickRoom: RoomFullState = {
+                id: `quick-${Date.now()}`,
+                code: 'QCK0',
+                name: label,
+                hostPlayerId: profile.playerId,
+                hostName: profile.playerName,
+                mapId,
+                mode,
+                maxPlayers: maxP,
+                playerCount: 1,
+                spectatorCount: 0,
+                availableSlots: maxP - 1,
+                hasPassword: false,
+                fillBots: true,
+                botDifficulty: isTraining ? 'easy' : 'medium',
+                allowSpectators: false,
+                roundsToWin: 3,
+                status: 'in_match',
+                hostIp: '127.0.0.1',
+                port: 3000,
+                wsPath: '/ws',
+                createdAt: Date.now(),
+                participants: [
+                  {
+                    playerId: profile.playerId,
+                    playerName: profile.playerName,
+                    characterId: profile.selectedCharacterId,
+                    team: 'alpha',
+                    slotIndex: 0,
+                    isHost: true,
+                    isReady: true,
+                    joinedAt: Date.now(),
+                  },
+                ],
+              };
+              setActiveMatchRoom(quickRoom);
+              setScreen('match');
+            }}
+            onClose={() => setScreen('main')}
+          />
         </Suspense>
       )}
 

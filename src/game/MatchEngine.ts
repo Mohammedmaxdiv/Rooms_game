@@ -703,6 +703,10 @@ export class MatchEngine {
   private eliminations = 0;
   private deaths = 0;
   private damageDealt = 0;
+  private lootOpenedCount = 0;
+  private sniperBotsDefeatedCount = 0;
+  private headshotsCount = 0;
+  private matchStartedAtMs = Date.now();
   private roundResetTimer = 0;
   private roundTransitionText = '';
   private hitFlashTimer = 0;
@@ -793,7 +797,10 @@ export class MatchEngine {
     this.builtMap = buildArenaMap(cfg.mapId, this.renderer);
     // Use solid horizon color as clear fallback so the rotating skyDome mesh and 3D volumetric cloudDeck remain visible!
     this.scene.background = new THREE.Color(mapDef.skyHorizonHex);
-    this.scene.fog = new THREE.FogExp2(mapDef.fogHex, mapDef.fogDensity);
+    this.scene.fog =
+      cfg.settings.fogEnabled === false
+        ? null
+        : new THREE.FogExp2(mapDef.fogHex, mapDef.fogDensity);
     this.scene.add(this.builtMap.group);
     const navHalfX = mapDef.arenaHalfX ?? mapDef.arenaHalfSize;
     const navHalfZ = mapDef.arenaHalfZ ?? mapDef.arenaHalfSize;
@@ -829,7 +836,7 @@ export class MatchEngine {
       this.disposables.push({ dispose: () => ro.disconnect() });
     }
 
-    if (cfg.settings.graphicsTier !== 'low') {
+    if (cfg.settings.graphicsTier !== 'low' && cfg.settings.reflectionsEnabled !== false) {
       this.envTarget = tryBuildSafeRoomEnv(this.renderer);
       if (this.envTarget) {
         this.scene.environment = this.envTarget.texture;
@@ -2242,9 +2249,13 @@ export class MatchEngine {
       weapon.category === 'sniper' ? 1.45 : weapon.category === 'shotgun' ? 1.25 : weapon.category === 'pistol' || weapon.category === 'smg' ? 0.68 : 1.0;
     shooter.rig?.triggerRecoilKick?.(recStrength);
 
-    playGunshotSfx(weapon.id, this.cfg.settings.sfxEnabled, shooter.isLocal ? 1.0 : 0.42);
+    playGunshotSfx(
+      weapon.id,
+      this.cfg.settings.sfxEnabled,
+      (shooter.isLocal ? 1.0 : 0.42) * (this.cfg.settings.weaponVolume ?? this.cfg.settings.sfxVolume),
+    );
     if (shooter.isLocal) {
-      playRecoilClickSfx(this.cfg.settings.sfxEnabled, 0.55);
+      playRecoilClickSfx(this.cfg.settings.sfxEnabled, 0.55 * (this.cfg.settings.weaponVolume ?? 1));
     }
 
     // Raycast hitscan origin from eye/shoulder line + visual muzzle start from actual barrel socket
@@ -2302,9 +2313,11 @@ export class MatchEngine {
       baseDir.copy(targetPt).sub(origin).normalize();
 
       // Crisp muzzle flash light + visible star burst at real barrel socket
-      this.muzzleFlashLight.position.copy(_muzzlePos);
-      this.muzzleFlashLight.intensity = 6.5;
-      this.muzzleFlashTimer = 0.06;
+      if (this.cfg.settings.dynamicLightingEnabled !== false) {
+        this.muzzleFlashLight.position.copy(_muzzlePos);
+        this.muzzleFlashLight.intensity = 6.5;
+        this.muzzleFlashTimer = 0.06;
+      }
       if (!this.input.isAiming) {
         this.muzzleBurstMesh.position.copy(_muzzlePos);
         this.muzzleBurstMesh.rotation.z = Math.random() * Math.PI;
@@ -2579,6 +2592,7 @@ export class MatchEngine {
 
     if (attacker.isLocal) {
       this.damageDealt += rawDmg;
+      if (isHeadshot) this.headshotsCount += 1;
       this.hitConfirmKind = isHeadshot ? 'head' : 'body';
       this.hitConfirmTimer = isHeadshot ? 0.3 : 0.2;
       playHitConfirmSfx(
@@ -2674,6 +2688,7 @@ export class MatchEngine {
 
       if (attacker.isLocal) {
         this.eliminations += 1;
+        if (victim.botRole === 'sniper') this.sniperBotsDefeatedCount += 1;
         this.killBanner = victim.name;
         this.killBannerTimer = 2.4;
       }
@@ -2917,6 +2932,8 @@ export class MatchEngine {
     const won = winningTeam === playerTeam;
     const xpEarned = (won ? 80 : 35) + this.eliminations * 25 + Math.floor(this.damageDealt * 0.1);
 
+    const survivalMinutes = Math.max(1, Math.round((Date.now() - this.matchStartedAtMs) / 60_000));
+    const aliveCount = this.actors.filter((a) => a.alive).length;
     this.cfg.onMatchEnd({
       roomName: this.cfg.roomName,
       mapId: this.cfg.mapId,
@@ -2931,6 +2948,11 @@ export class MatchEngine {
       roundsPlayed: this.roundNumber,
       xpEarned,
       isLocalPractice: this.cfg.isLocalPractice,
+      lootOpened: this.lootOpenedCount,
+      sniperBotsDefeated: this.sniperBotsDefeatedCount,
+      headshots: this.headshotsCount,
+      survivalMinutes,
+      placementRank: won ? 1 : Math.min(10, Math.max(2, aliveCount + 1)),
     });
   }
 
@@ -3015,7 +3037,10 @@ export class MatchEngine {
       item.ringMat.opacity = 0;
     }
 
-    if (actor.isLocal) playLootOpenSfx(this.cfg.settings.sfxEnabled);
+    if (actor.isLocal) {
+      this.lootOpenedCount += 1;
+      playLootOpenSfx(this.cfg.settings.sfxEnabled);
+    }
 
     if (broadcast && actor.isLocal && item.collected) {
       this.cfg.onSendMatchEvent?.({ kind: 'loot_open', lootId: item.id });
@@ -4040,7 +4065,8 @@ export class MatchEngine {
                   ? slopeInfo.surface
                   : 'dirt';
             const runningNow = isHoldingRun || this.sprintLocked;
-            playFootstepSfx(this.cfg.settings.sfxEnabled, 0.92, false, footSurf, runningNow);
+            const fVol = this.cfg.settings.footstepVolume ?? this.cfg.settings.sfxVolume;
+            playFootstepSfx(this.cfg.settings.sfxEnabled, 0.92 * fVol, false, footSurf, runningNow);
             if (runningNow && !onStructuralFloor && (footSurf === 'dirt' || footSurf === 'sand' || footSurf === 'grass')) {
               this.vfxSystem.spawnFootDust(a.x, a.y, a.z, effectiveSlopeDeg > 18 && slopeForwardDot < -0.15);
             }

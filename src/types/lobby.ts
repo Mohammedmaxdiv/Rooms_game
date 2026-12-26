@@ -53,6 +53,9 @@ export type LobbyScreen =
   | 'store'
   | 'inventory'
   | 'stats'
+  | 'missions'
+  | 'rewards'
+  | 'modes'
   | 'settings';
 
 export type CurrencyType = 'coins' | 'gems';
@@ -174,6 +177,12 @@ export interface PlayerStats {
   eliminations: number;
   roomsCreated: number;
   roomsJoined: number;
+  lootOpened?: number;
+  sniperBotsDefeated?: number;
+  survivalMinutes?: number;
+  completedMissions?: number;
+  top10Finishes?: number;
+  headshots?: number;
 }
 
 export interface PlayerProfile {
@@ -196,6 +205,12 @@ export interface PlayerProfile {
   equippedMeleeId?: MeleeId;
   equippedSurfboardId?: SurfboardId;
   equippedEmoteId?: EmoteId;
+  rewardPoints?: number;
+  xpBoostUntil?: number;
+  claimedMissionIds?: string[];
+  dailyRewardLastClaimMs?: number;
+  dailyRewardStreak?: number;
+  weeklyRewardLastClaimMs?: number;
   ledger: BalanceTransaction[];
   matchHistory: MatchHistoryRecord[];
   customizations: Record<CharacterId, CharacterCustomization>;
@@ -209,11 +224,18 @@ export interface AppSettings {
   language: Language;
   graphicsTier: GraphicsTier;
   shadowsEnabled: boolean;
+  fogEnabled?: boolean;
+  reflectionsEnabled?: boolean;
+  dynamicLightingEnabled?: boolean;
   autoRotateCharacter: boolean;
   sfxEnabled: boolean;
   sfxVolume: number;
   musicVolume: number;
   voiceVolume: number;
+  weaponVolume?: number;
+  footstepVolume?: number;
+  ambientVolume?: number;
+  teamVolume?: number;
   sensitivity: number;
   aimSensitivity: number;
   aimPrecision: AimPrecisionMode;
@@ -226,6 +248,8 @@ export interface AppSettings {
   autoPickup: boolean;
   vibration: boolean;
   voiceMode: VoiceMode;
+  handedness?: 'right' | 'left';
+  lanHostOverride?: string;
 }
 
 export interface RoomSummary {
@@ -295,4 +319,9 @@ export interface MatchResultSummary {
   roundsPlayed: number;
   xpEarned: number;
   isLocalPractice: boolean;
+  lootOpened?: number;
+  sniperBotsDefeated?: number;
+  survivalMinutes?: number;
+  headshots?: number;
+  placementRank?: number;
 }
