@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createCharacterRigInstance, loadGltfCached, RigInstance } from '../characters/rigController';
 import { buildArenaMap, BuiltMap } from '../maps/mapBuilder';
-import { AabbCollider, MAP_DEFS, WindowOpening } from '../maps/mapDefs';
+import { AabbCollider, InteractiveDoorDef, MAP_DEFS, WindowOpening } from '../maps/mapDefs';
+import { getTerrainHeight, getTerrainSlopeInfo, TerrainSlopeInfo } from '../maps/terrainHeightMap';
 import { getGpuProfile, tryBuildSafeRoomEnv } from '../three/webglUtils';
 import { prepareWeaponHierarchy } from '../weapons/weaponMaterials';
 import {
@@ -20,6 +21,8 @@ import {
   WeaponSlotId,
 } from '../types/lobby';
 import { intersectRayAabbDistance, ThirdPersonCameraController } from './ThirdPersonCameraController';
+import { NavGrid, NavPoint } from './NavGrid';
+import { ZoneSystem } from './ZoneSystem';
 import {
   playFootstepSfx,
   playGlooBreakSfx,
@@ -43,8 +46,8 @@ import {
 const MAX_GLOO_WALLS_PER_ACTOR = 4;
 const ROUND_DURATION_SEC = 90;
 const PRE_JUMP_CROUCH_SEC = 0.085;
-const JUMP_LAUNCH_VY = 12.2;
-const JUMP_GRAVITY = 32.0; // Apex = 12.2^2 / (2 * 32) = 2.325m (matches GLOO_WALL_HEIGHT 2.3m smoothly!)
+const JUMP_GRAVITY = 28.0;
+const JUMP_LAUNCH_VY = Math.sqrt(2 * JUMP_GRAVITY * 1.2); // Exact 1.20m apex (~8.1976 m/s)
 const VAULT_DURATION_SEC = 0.4;
 
 export interface MinimapActor {
@@ -98,11 +101,16 @@ export interface WeaponSlotSnapshot {
   reserveAmmo: number;
 }
 
+export type ConsumableType = 'bandage' | 'medkit' | 'energy';
+export type BotRole = 'aggressive' | 'defensive' | 'sniper' | 'patrol';
+export type ActorMoveState = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch';
+export type ReviveState = 'alive' | 'downed' | 'reviving' | 'dead';
+
 export interface LootNearbyItem {
   crateId: string;
   kind: 'weapon' | 'ammo' | 'utility';
   weaponIndex?: number;
-  bonusKind?: 'medkit' | 'armor' | 'gloo';
+  bonusKind?: 'bandage' | 'medkit' | 'energy' | 'armor' | 'gloo';
   labelAr: string;
   labelEn: string;
   countText?: string;
@@ -126,11 +134,28 @@ export interface MatchHudSnapshot {
   scopeFov: number;
   crosshairSpreadPx: number;
   isCrouching: boolean;
+  isRunningHold: boolean;
   isSprintLocked: boolean;
   isHealing: boolean;
   healProgress01: number;
   healCooldownSec: number;
   healBlockedReason: string;
+  bandages: number;
+  medkits: number;
+  energyDrinks: number;
+  activeConsumable: ConsumableType;
+  energyBuffSec: number;
+  legSlowActive: boolean;
+  zoneStage: number;
+  zoneRadius: number;
+  zoneTargetRadius: number;
+  zoneCenterX: number;
+  zoneCenterZ: number;
+  zoneTimeLeftSec: number;
+  zoneIsShrinking: boolean;
+  isOutsideZone: boolean;
+  zoneDistOutside: number;
+  zoneDamagePerSec: number;
   activeEmoteId: EmoteId | null;
   isEnemyTargetLocked: boolean;
   glooCharges: number;
@@ -148,6 +173,10 @@ export interface MatchHudSnapshot {
   deaths: number;
   damageDealt: number;
   nearLootLabel: string | null;
+  hasNearbyLoot: boolean;
+  nearbyDoorOpen: boolean | null;
+  playerSlopeDeg: number;
+  terrainZone: string;
   lootNearbyItems: LootNearbyItem[];
   isSpectating: boolean;
   spectateTargetName: string;
@@ -179,10 +208,14 @@ export interface MatchInputState {
   isFiring: boolean;
   isAiming: boolean;
   isCrouching: boolean;
+  isRunningHold?: boolean;
   jumpQueued: boolean;
   reloadQueued: boolean;
   healQueued?: boolean;
+  selectConsumable?: ConsumableType;
+  reviveQueued?: boolean;
   sprintToggleQueued?: boolean;
+  doorInteractQueued?: boolean;
   emoteId?: EmoteId;
   glooQueued: boolean;
   glooCancelQueued?: boolean;
@@ -316,9 +349,26 @@ interface ActorEntity {
   aiThinkTimer: number;
   aiTargetX: number;
   aiTargetZ: number;
+  botRole: BotRole;
+  aiAction: 'attack' | 'retreat' | 'loot' | 'climb' | 'snipe' | 'patrol';
+  navPath: NavPoint[];
+  navPathTimer: number;
+  hearingX: number;
+  hearingZ: number;
+  hearingTimer: number;
+  legSlowTimer: number;
+  bandages: number;
+  medkits: number;
+  energyDrinks: number;
+  energyBuffTimer: number;
+  activeConsumable: ConsumableType;
+  reviveState: ReviveState;
+  reviveProgress01: number;
+  zoneDamageAccum: number;
   slotIndex?: number;
   corpseTimer: number;
   preJumpTimer: number;
+  landingImpact01: number;
   vaultTimer: number;
   vaultStartX: number;
   vaultStartY: number;
@@ -339,6 +389,9 @@ interface ActorEntity {
   remoteVz: number;
   remoteGrounded: boolean;
   remoteIsFiring: boolean;
+  remoteMoveState: ActorMoveState;
+  remoteReviveState: ReviveState;
+  remoteReviveProgress01: number;
   remoteLastPacketAtMs: number;
   rig: RigInstance | null;
   hitProxy: THREE.Mesh;
@@ -348,7 +401,7 @@ interface ActorEntity {
 interface LootItem {
   id: string;
   weaponIndex: number;
-  bonusKind: 'medkit' | 'armor' | 'gloo';
+  bonusKind: 'bandage' | 'medkit' | 'energy' | 'armor' | 'gloo';
   ammoBonus: number;
   x: number;
   y: number;
@@ -516,6 +569,9 @@ export interface MatchEngineConfig {
     weaponIndex?: number;
     isFiring?: boolean;
     healActive?: boolean;
+    moveState?: ActorMoveState;
+    reviveState?: ReviveState;
+    reviveProgress01?: number;
     emoteId?: string | null;
     ts?: number;
   }) => void;
@@ -531,6 +587,10 @@ export class MatchEngine {
   private camera: THREE.PerspectiveCamera;
   private isSoftwareGl: boolean;
   private builtMap: BuiltMap;
+  private navGrid: NavGrid;
+  private zoneSystem: ZoneSystem;
+  private lastRecoilKick = 0;
+  private zoneTickTimer = 0;
   private envTarget: THREE.WebGLRenderTarget | null = null;
   private lastFrameMs = performance.now();
   private elapsedSec = 0;
@@ -569,16 +629,35 @@ export class MatchEngine {
     isFiring: false,
     isAiming: false,
     isCrouching: false,
+    isRunningHold: false,
     jumpQueued: false,
     reloadQueued: false,
     healQueued: false,
     sprintToggleQueued: false,
+    doorInteractQueued: false,
     glooQueued: false,
     glooCancelQueued: false,
     lootQueued: false,
     switchWeaponQueued: false,
   };
   private sprintLocked = false;
+  private strideBobPhase = 0;
+  private strideBobAmp = 0;
+  private localSlopeDeg = 0;
+  private localTerrainZone = 'city';
+  private localJumpStartY = 0;
+  private lastJumpApexRel = 0;
+  private slopeScratch: TerrainSlopeInfo = {
+    height: 0,
+    nx: 0,
+    ny: 1,
+    nz: 0,
+    gradX: 0,
+    gradZ: 0,
+    slopeDeg: 0,
+    zone: 'city',
+    surface: 'dirt',
+  };
   private healBlockedReason = '';
   private healBlockedTimer = 0;
   private keysDown = new Set<string>();
@@ -684,6 +763,10 @@ export class MatchEngine {
     this.scene.background = new THREE.Color(mapDef.skyHorizonHex);
     this.scene.fog = new THREE.FogExp2(mapDef.fogHex, mapDef.fogDensity);
     this.scene.add(this.builtMap.group);
+    const navHalfX = mapDef.arenaHalfX ?? mapDef.arenaHalfSize;
+    const navHalfZ = mapDef.arenaHalfZ ?? mapDef.arenaHalfSize;
+    this.navGrid = new NavGrid(cfg.mapId, navHalfX, navHalfZ, this.builtMap.colliders);
+    this.zoneSystem = new ZoneSystem(this.scene, cfg.mapId, mapDef.arenaHalfSize);
 
     // Precompute static architectural minimap wall rects once on map load (zero per-frame GC!)
     this.staticMinimapWalls = this.builtMap.colliders
@@ -728,15 +811,23 @@ export class MatchEngine {
     sun.position.set(28, 44, 22);
     sun.castShadow = this.renderer.shadowMap.enabled;
     const shadowSize = cfg.settings.graphicsTier === 'low' ? 512 : 1024;
-    const shadowExtent = cfg.mapId === 'white_room' || cfg.mapId === 'small_island' ? 68 : 36;
+    const shadowExtent =
+      cfg.mapId === 'battle_island'
+        ? 52
+        : cfg.mapId === 'white_room' || cfg.mapId === 'small_island'
+          ? 68
+          : 36;
     sun.shadow.mapSize.width = shadowSize;
     sun.shadow.mapSize.height = shadowSize;
     sun.shadow.camera.left = -shadowExtent;
     sun.shadow.camera.right = shadowExtent;
     sun.shadow.camera.top = shadowExtent;
     sun.shadow.camera.bottom = -shadowExtent;
+    if (cfg.mapId === 'battle_island') {
+      sun.shadow.camera.far = 145;
+    }
     sun.shadow.bias = -0.0005;
-    this.scene.add(amb, hemi, sun);
+    this.scene.add(amb, hemi, sun, sun.target);
 
     // Muzzle flash point light for crisp gunshot feedback
     this.muzzleFlashLight = new THREE.PointLight('#f2cf66', 0, 12, 2);
@@ -959,7 +1050,7 @@ export class MatchEngine {
       const baseSpawn = spawnArr[idx % spawnArr.length];
       let sx = baseSpawn.x;
       let sz = baseSpawn.z;
-      const sy = baseSpawn.y;
+      const sy = Math.max(baseSpawn.y, getTerrainHeight(this.cfg.mapId, sx, sz));
       for (let attempt = 0; attempt < 6; attempt++) {
         const collides = placedSpawns.some(
           (ps) => Math.abs(ps.y - sy) < 1.5 && Math.hypot(ps.x - sx, ps.z - sz) < 1.8,
@@ -988,10 +1079,18 @@ export class MatchEngine {
       this.disposables.push(markerGeo, markerMat);
       if (!isLocal) this.scene.add(marker);
 
+      const botRolesCycle: BotRole[] = ['aggressive', 'defensive', 'sniper', 'patrol'];
+      const botRole: BotRole = isBot ? botRolesCycle[idx % botRolesCycle.length] : 'aggressive';
+      const botWeaponByRole: Record<BotRole, number[]> = {
+        aggressive: [0, 1, 5, 7],
+        defensive: [1, 2, 3, 5],
+        sniper: [8, 9, 10],
+        patrol: [5, 6, 11, 12],
+      };
       const actorWeaponIdx = isLocal
         ? startWeaponIdx
         : isBot
-          ? idx % WEAPON_CATALOG.length
+          ? botWeaponByRole[botRole][idx % botWeaponByRole[botRole].length]
           : 0;
       const baseUnlocked = Array.from(new Set([actorWeaponIdx, 0, 2, 6]));
       const actorCustom: CharacterCustomization = isLocal
@@ -1066,9 +1165,26 @@ export class MatchEngine {
         aiThinkTimer: Math.random() * 1.1,
         aiTargetX: 0,
         aiTargetZ: 0,
+        botRole,
+        aiAction: botRole === 'sniper' ? 'climb' : botRole === 'patrol' ? 'patrol' : 'attack',
+        navPath: [],
+        navPathTimer: Math.random() * 0.6,
+        hearingX: 0,
+        hearingZ: 0,
+        hearingTimer: 0,
+        legSlowTimer: 0,
+        bandages: 2,
+        medkits: 1,
+        energyDrinks: 1,
+        energyBuffTimer: 0,
+        activeConsumable: 'medkit',
+        reviveState: 'alive',
+        reviveProgress01: 0,
+        zoneDamageAccum: 0,
         slotIndex: p.slotIndex,
         corpseTimer: 0,
         preJumpTimer: 0,
+        landingImpact01: 0,
         vaultTimer: 0,
         vaultStartX: 0,
         vaultStartY: 0,
@@ -1089,6 +1205,9 @@ export class MatchEngine {
         remoteVz: 0,
         remoteGrounded: true,
         remoteIsFiring: false,
+        remoteMoveState: 'idle',
+        remoteReviveState: 'alive',
+        remoteReviveProgress01: 0,
         remoteLastPacketAtMs: 0,
         rig: null,
         hitProxy,
@@ -1123,7 +1242,7 @@ export class MatchEngine {
 
     const def = MAP_DEFS[this.cfg.mapId];
     const dropWeapons = [1, 5, 4, 3, 0, 2, 6, 8, 9, 10, 7, 11];
-    const bonusKinds: LootItem['bonusKind'][] = ['medkit', 'armor', 'gloo'];
+    const bonusKinds: LootItem['bonusKind'][] = ['bandage', 'medkit', 'energy', 'armor', 'gloo'];
 
     const cabinetSteelMat = new THREE.MeshStandardMaterial({
       color: '#202630',
@@ -1299,11 +1418,28 @@ export class MatchEngine {
     );
 
     def.lootSpawns.forEach((sp, idx) => {
-      const weaponIndex = dropWeapons[idx % dropWeapons.length];
+      // Zone-weighted weapon tiers on battle_island (Warehouse very high, City high, Mountains sniper-focused)
+      let weaponIndex = dropWeapons[idx % dropWeapons.length];
+      if (this.cfg.mapId === 'battle_island') {
+        if (sp.x > 70 && sp.z > -30 && sp.z < 30) {
+          // Warehouse: high-tier AR / LMG / Shotgun / AWM
+          const pool = [1, 2, 4, 7, 8];
+          weaponIndex = pool[idx % pool.length];
+        } else if (sp.z < -70) {
+          // Mountains: Sniper / DMR outposts
+          const pool = [8, 9, 10, 2];
+          weaponIndex = pool[idx % pool.length];
+        } else if (Math.abs(sp.x) < 35 && Math.abs(sp.z) < 35) {
+          // City: AR / SMG / Shotgun balanced high density
+          const pool = [0, 1, 2, 5, 6, 7];
+          weaponIndex = pool[idx % pool.length];
+        }
+      }
       const wDef = WEAPON_CATALOG[weaponIndex];
       const bonusKind = bonusKinds[idx % bonusKinds.length];
       const ammoBonus = wDef.magSize * 2;
-      const groundY = this.groundHeightAt(sp.x, sp.z, sp.y + 0.65);
+      const terrainH = getTerrainHeight(this.cfg.mapId, sp.x, sp.z);
+      const groundY = this.groundHeightAt(sp.x, sp.z, Math.max(sp.y, terrainH) + 0.65);
 
       const group = new THREE.Group();
       group.position.set(sp.x, groundY, sp.z);
@@ -1443,11 +1579,11 @@ export class MatchEngine {
       // 3. Ground Tactical Utility Item (Medkit / Armor Vest / Gloo Core — merged 2-3 meshes, zero shadow overhead)
       const utilityGroup = lootItem.utilityGroup;
       utilityGroup.position.set(-0.68, 0, 0.26);
-      if (bonusKind === 'medkit') {
-        const box = new THREE.Mesh(medCaseGeo, medWhiteMat);
+      if (bonusKind === 'medkit' || bonusKind === 'bandage' || bonusKind === 'energy') {
+        const box = new THREE.Mesh(medCaseGeo, bonusKind === 'energy' ? brassAmmoMat : medWhiteMat);
         box.position.y = 0.09;
         box.castShadow = false;
-        const cross = new THREE.Mesh(medCrossMergedGeo, medCrossMat);
+        const cross = new THREE.Mesh(medCrossMergedGeo, bonusKind === 'bandage' ? vestTrimMat : medCrossMat);
         cross.castShadow = false;
         utilityGroup.add(box, cross);
       } else if (bonusKind === 'armor') {
@@ -1545,6 +1681,7 @@ export class MatchEngine {
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < colliders.length; i++) {
         const c = colliders[i];
+        if (c.disabled) continue;
         if (c.stepClimbable && c.maxY <= actor.y + 0.62 && c.maxY >= actor.y - 0.15) continue;
         if (actor.y >= c.maxY - 0.18) continue;
         if (actor.y + 1.6 <= c.minY) continue;
@@ -1583,10 +1720,10 @@ export class MatchEngine {
   }
 
   private groundHeightAt(x: number, z: number, currentY: number): number {
-    let h = 0;
+    let h = getTerrainHeight(this.cfg.mapId, x, z);
     for (let i = 0; i < this.builtMap.colliders.length; i++) {
       const c = this.builtMap.colliders[i];
-      if (!c.isWalkableTop) continue;
+      if (c.disabled || !c.isWalkableTop) continue;
       if (x >= c.minX - 0.3 && x <= c.maxX + 0.3 && z >= c.minZ - 0.3 && z <= c.maxZ + 0.3) {
         if (c.maxY <= currentY + 0.76 && c.maxY > h) {
           h = c.maxY;
@@ -1919,7 +2056,15 @@ export class MatchEngine {
     const burstActive = performance.now() - actor.lastShotAtMs <= 220;
     const bloom = burstActive ? actor.bloomRad * (actor.crouching ? 0.78 : 1) : 0;
 
-    return base + movePenalty + bloom;
+    // Terrain slope accuracy penalty: 15-30 deg (-10% accuracy), 30-45 deg (-20% accuracy)
+    let slopeSpreadMult = 1.0;
+    const sInfo = getTerrainSlopeInfo(this.cfg.mapId, actor.x, actor.z, this.slopeScratch);
+    if (actor.y <= sInfo.height + 0.14) {
+      if (sInfo.slopeDeg > 30) slopeSpreadMult = 1.2;
+      else if (sInfo.slopeDeg > 15) slopeSpreadMult = 1.1;
+    }
+
+    return (base + movePenalty + bloom) * slopeSpreadMult;
   }
 
   private performMeleeAttack(shooter: ActorEntity): void {
@@ -1999,7 +2144,7 @@ export class MatchEngine {
       let blocked = false;
       for (let ci = 0; ci < cols.length; ci++) {
         const c = cols[ci];
-        if (c.blocksBullets === false) continue;
+        if (c.disabled || c.blocksBullets === false) continue;
         if (intersectRayAabbDistance(ox, oy, oz, invDx, invDy, invDz, dist3d, c) < dist3d - 0.25) {
           blocked = true;
           break;
@@ -2120,9 +2265,25 @@ export class MatchEngine {
         this.muzzleBurstMesh.visible = true;
         this.muzzleBurstTimer = 0.085;
       }
-      this.recoilKick = 0;
+      // Differentiated weapon recoil kick (SMG/Pistol light; AR/LMG/Shotgun/Sniper heavy)
+      const kickByCat: Record<WeaponDef['category'], number> = {
+        pistol: 0.006,
+        smg: 0.0085,
+        ar: 0.014,
+        lmg: 0.016,
+        shotgun: 0.028,
+        sniper: 0.036,
+      };
+      const catKick = kickByCat[weapon.category] ?? 0.012;
+      const aimDamp = this.input.isAiming ? 0.65 : 1.0;
+      const crouchDamp = shooter.crouching ? 0.78 : 1.0;
+      const finalKick = catKick * aimDamp * crouchDamp;
+      this.recoilKick = Math.min(0.08, this.recoilKick + finalKick);
+      this.lastRecoilKick = finalKick;
+      shooter.pitch = Math.max(-0.82, Math.min(0.72, shooter.pitch + finalKick * 0.52));
+      this.cameraController.addShake(Math.min(0.09, finalKick * 1.9));
       if (this.cfg.settings.vibration && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        try { navigator.vibrate(12); } catch { /* noop */ }
+        try { navigator.vibrate(weapon.category === 'sniper' || weapon.category === 'shotgun' ? 22 : 12); } catch { /* noop */ }
       }
     }
 
@@ -2195,14 +2356,20 @@ export class MatchEngine {
               directHitHandled = true;
               const relY = first.point.y - victim.y;
               const neckThreshold = victim.crouching ? 1.04 : 1.42;
+              const legThreshold = victim.crouching ? 0.50 : 0.72;
               const isHeadshot = shooter.isBot
                 ? Math.random() < diffCfg.headshotChance
                 : relY >= neckThreshold;
+              const isLegShot = !isHeadshot && !shooter.isBot && relY < legThreshold;
               const falloff = this.computeDistanceFalloffRatio(weapon, first.distance);
+              const zoneMult = isLegShot ? 0.65 : 1.0;
               const rawDmg = Math.max(
                 1,
-                Math.round((isHeadshot ? perPelletHead : perPelletBody) * falloff),
+                Math.round((isHeadshot ? perPelletHead : perPelletBody) * falloff * zoneMult),
               );
+              if (isLegShot) {
+                victim.legSlowTimer = Math.max(victim.legSlowTimer, 2.0);
+              }
               const prev = hitTallies.get(victimId) ?? { total: 0, anyHead: false };
               hitTallies.set(victimId, {
                 total: prev.total + rawDmg,
@@ -2240,7 +2407,7 @@ export class MatchEngine {
           let blocked = false;
           for (let ci = 0; ci < cols.length; ci++) {
             const c = cols[ci];
-            if (c.blocksBullets === false) continue;
+            if (c.disabled || c.blocksBullets === false) continue;
             if (intersectRayAabbDistance(origin.x, origin.y, origin.z, invDx, invDy, invDz, t, c) < t - 0.2) {
               blocked = true;
               break;
@@ -2404,6 +2571,8 @@ export class MatchEngine {
 
     if (victim.hp <= 0 && victim.alive) {
       victim.alive = false;
+      victim.reviveState = 'dead';
+      victim.reviveProgress01 = 0;
       victim.corpseTimer = 0;
       victim.vx = 0;
       victim.vz = 0;
@@ -2494,6 +2663,7 @@ export class MatchEngine {
     this.bloodDecayTimer = 0;
     this.hitFlashTimer = 0;
     this.clearGlooWalls();
+    this.zoneSystem.reset();
     this.spawnFloorLoot();
 
     this.sprintLocked = false;
@@ -2517,7 +2687,7 @@ export class MatchEngine {
       const baseSp = arr[(a.team === 'alpha' ? alphaIdx++ : bravoIdx++) % arr.length];
       let sx = baseSp.x;
       let sz = baseSp.z;
-      const sy = baseSp.y;
+      const sy = Math.max(baseSp.y, getTerrainHeight(this.cfg.mapId, sx, sz));
       for (let attempt = 0; attempt < 6; attempt++) {
         const collides = placedSpawns.some(
           (ps) => Math.abs(ps.y - sy) < 1.5 && Math.hypot(ps.x - sx, ps.z - sz) < 1.8,
@@ -2563,8 +2733,20 @@ export class MatchEngine {
       a.emoteTimer = 0;
       a.armor = 50;
       a.alive = true;
+      a.reviveState = 'alive';
+      a.reviveProgress01 = 0;
+      a.legSlowTimer = 0;
+      a.bandages = 2;
+      a.medkits = 1;
+      a.energyDrinks = 1;
+      a.energyBuffTimer = 0;
+      a.zoneDamageAccum = 0;
+      a.navPath = [];
+      a.navPathTimer = Math.random() * 0.6;
+      a.hearingTimer = 0;
       a.corpseTimer = 0;
       a.preJumpTimer = 0;
+      a.landingImpact01 = 0;
       a.vaultTimer = 0;
       a.glooCharges = a.isBot ? diffCfg.glooCharges : 99;
       a.glooCooldown = 0;
@@ -2673,11 +2855,11 @@ export class MatchEngine {
       item.utilityPicked = true;
       didAny = true;
       if (item.bonusKind === 'medkit') {
-        const missing = Math.max(0, actor.maxHp - (actor.hp + actor.pendingHeal));
-        if (missing > 0) {
-          actor.pendingHeal += Math.min(missing, 40);
-          if (actor.healTickTimer <= 0) actor.healTickTimer = 0.25;
-        }
+        actor.medkits = Math.min(6, actor.medkits + 1);
+      } else if (item.bonusKind === 'bandage') {
+        actor.bandages = Math.min(10, actor.bandages + 2);
+      } else if (item.bonusKind === 'energy') {
+        actor.energyDrinks = Math.min(6, actor.energyDrinks + 1);
       } else if (item.bonusKind === 'armor') {
         actor.armor = Math.min(actor.maxArmor, actor.armor + 45);
       } else {
@@ -2720,68 +2902,199 @@ export class MatchEngine {
         bestDistSq = d;
         nearest = e;
       }
+      // Hear enemy footsteps within 12m even without line-of-sight
+      const eSpeed = e.isBot ? Math.hypot(e.vx, e.vz) : Math.hypot(e.vx || e.remoteVx, e.vz || e.remoteVz);
+      if (eSpeed > 1.0 && d <= 12 * 12) {
+        bot.hearingX = e.x;
+        bot.hearingZ = e.z;
+        bot.hearingTimer = 2.6;
+      }
     }
+    if (bot.hearingTimer > 0) bot.hearingTimer = Math.max(0, bot.hearingTimer - dt);
     const dist = Math.sqrt(bestDistSq);
 
-    bot.aiThinkTimer -= dt;
-    if (bot.aiThinkTimer <= 0) {
-      bot.aiThinkTimer = 0.95 + Math.random() * 1.15;
-      const flankBias = ((bot.id.charCodeAt(bot.id.length - 1) % 3) - 1) * 0.65;
-      const angle =
-        Math.atan2(nearest.x - bot.x, nearest.z - bot.z) +
-        flankBias +
-        (Math.random() - 0.5) * 1.05;
-      const step = dist > 11 ? 7.5 : 3.8;
-      bot.aiTargetX = bot.x + Math.sin(angle) * step;
-      bot.aiTargetZ = bot.z + Math.cos(angle) * step;
+    // Head-level Raycast line-of-sight check
+    const botRange = WEAPON_CATALOG[bot.weaponIndex]?.range ?? 95;
+    let hasLos = false;
+    if (dist < botRange) {
+      const origin = _v1.set(bot.x, bot.y + 1.52, bot.z);
+      const target = _v2.set(nearest.x, nearest.y + 1.25, nearest.z);
+      const dir = target.sub(origin).normalize();
+      _raycaster.set(origin, dir);
+      _raycaster.far = dist;
+      const blockers = this.fillObstacleMeshes();
+      hasLos = _raycaster.intersectObjects(blockers, false).length === 0;
     }
 
-    const toEnemyYaw = Math.atan2(nearest.x - bot.x, nearest.z - bot.z);
-    bot.yaw = dampAngle(bot.yaw, toEnemyYaw, this.botDifficulty === 'pro' ? 8.5 : 6, dt);
+    // Decide tactical action based on Shrinking Zone, archetype, HP, LOS & hearing
+    const outsideZone = this.zoneSystem.isOutside(bot.x, bot.z);
+    if (outsideZone) {
+      bot.aiAction = 'retreat';
+    } else if (bot.hp < 35 && bot.lastDamagedTimer > 0) {
+      bot.aiAction = 'retreat';
+    } else if (bot.botRole === 'sniper') {
+      bot.aiAction = hasLos && dist > 18 ? 'snipe' : 'climb';
+    } else if (bot.botRole === 'patrol') {
+      bot.aiAction = hasLos && (dist < 16 || bot.lastDamagedTimer > 0) ? 'attack' : 'patrol';
+    } else if (bot.botRole === 'defensive') {
+      bot.aiAction = hasLos ? 'attack' : bot.hearingTimer > 0 ? 'attack' : 'loot';
+    } else {
+      bot.aiAction = hasLos || bot.hearingTimer > 0 ? 'attack' : 'loot';
+    }
+
+    // Periodic NavMesh A* goal refresh (keeps CPU light across multiple bots)
+    bot.navPathTimer -= dt;
+    bot.aiThinkTimer -= dt;
+    if (bot.navPathTimer <= 0 || bot.aiThinkTimer <= 0) {
+      bot.aiThinkTimer = 0.9 + Math.random() * 0.9;
+      bot.navPathTimer = 1.6 + Math.random() * 1.1;
+
+      let goalX = nearest.x;
+      let goalZ = nearest.z;
+      if (outsideZone) {
+        goalX = this.zoneSystem.centerX;
+        goalZ = this.zoneSystem.centerZ;
+      } else if (bot.aiAction === 'retreat') {
+        const awayYaw = Math.atan2(bot.x - nearest.x, bot.z - nearest.z);
+        goalX = bot.x + Math.sin(awayYaw) * 14;
+        goalZ = bot.z + Math.cos(awayYaw) * 14;
+      } else if (bot.aiAction === 'climb' && this.navGrid.sniperVantages.length > 0) {
+        const pick = this.navGrid.sniperVantages[bot.id.charCodeAt(bot.id.length - 1) % this.navGrid.sniperVantages.length];
+        goalX = pick.x;
+        goalZ = pick.z;
+      } else if (bot.aiAction === 'patrol' && this.navGrid.poiAnchors.length > 0) {
+        const poiIdx = Math.floor((this.elapsedSec * 0.08 + bot.id.charCodeAt(bot.id.length - 1)) % this.navGrid.poiAnchors.length);
+        goalX = this.navGrid.poiAnchors[poiIdx].x;
+        goalZ = this.navGrid.poiAnchors[poiIdx].z;
+      } else if (bot.aiAction === 'loot') {
+        const uncollected = this.lootItems.find((l) => !l.collected && !this.zoneSystem.isOutside(l.x, l.z));
+        if (uncollected) {
+          goalX = uncollected.x;
+          goalZ = uncollected.z;
+        }
+      } else {
+        // Aggressive flanks laterally; Defensive holds cover angles; Sniper strafes slowly
+        const flankBias = ((bot.id.charCodeAt(bot.id.length - 1) % 3) - 1) * (bot.botRole === 'aggressive' ? 0.78 : 0.4);
+        const targetRefX = hasLos ? nearest.x : bot.hearingTimer > 0 ? bot.hearingX : nearest.x;
+        const targetRefZ = hasLos ? nearest.z : bot.hearingTimer > 0 ? bot.hearingZ : nearest.z;
+        const ang = Math.atan2(targetRefX - bot.x, targetRefZ - bot.z) + flankBias + (Math.random() - 0.5) * 0.7;
+        const step = bot.botRole === 'sniper' ? 3.0 : bot.botRole === 'defensive' ? 4.2 : dist > 12 ? 9.5 : 5.0;
+        goalX = bot.x + Math.sin(ang) * step;
+        goalZ = bot.z + Math.cos(ang) * step;
+      }
+
+      const halfBound = (this.builtMap.def.arenaHalfX ?? this.builtMap.def.arenaHalfSize) - 4;
+      const halfZBound = (this.builtMap.def.arenaHalfZ ?? this.builtMap.def.arenaHalfSize) - 4;
+      goalX = Math.max(-halfBound, Math.min(halfBound, goalX));
+      goalZ = Math.max(-halfZBound, Math.min(halfZBound, goalZ));
+
+      if (Math.hypot(goalX - bot.x, goalZ - bot.z) > 6.5) {
+        bot.navPath = this.navGrid.findPath(bot.x, bot.z, goalX, goalZ, 180);
+      } else {
+        bot.navPath = [{ x: goalX, z: goalZ }];
+      }
+      if (bot.navPath.length > 0) {
+        bot.aiTargetX = bot.navPath[0].x;
+        bot.aiTargetZ = bot.navPath[0].z;
+      }
+    }
+
+    // Advance along NavMesh waypoints
+    while (bot.navPath.length > 1 && Math.hypot(bot.navPath[0].x - bot.x, bot.navPath[0].z - bot.z) < 2.2) {
+      bot.navPath.shift();
+    }
+    if (bot.navPath.length > 0) {
+      bot.aiTargetX = bot.navPath[0].x;
+      bot.aiTargetZ = bot.navPath[0].z;
+    }
+
+    const toEnemyYaw = hasLos
+      ? Math.atan2(nearest.x - bot.x, nearest.z - bot.z)
+      : bot.hearingTimer > 0
+        ? Math.atan2(bot.hearingX - bot.x, bot.hearingZ - bot.z)
+        : Math.atan2(bot.aiTargetX - bot.x, bot.aiTargetZ - bot.z);
+    bot.yaw = dampAngle(bot.yaw, toEnemyYaw, this.botDifficulty === 'pro' ? 8.5 : 6.2, dt);
+
+    // Terrain slope speed & forward lean for AI bots
+    const bSlope = getTerrainSlopeInfo(this.cfg.mapId, bot.x, bot.z, this.slopeScratch);
+    const botOnFloor = bot.y > bSlope.height + 0.14;
+    const botSlopeDeg = botOnFloor ? 0 : bSlope.slopeDeg;
+    const botSlopeMult = botSlopeDeg > 30 ? 0.6 : botSlopeDeg > 15 ? 0.8 : 1.0;
+    const roleSpeedMult = bot.botRole === 'sniper' ? 0.72 : bot.botRole === 'defensive' ? 0.86 : bot.botRole === 'aggressive' ? 1.06 : 0.92;
+    const legSlowMult = bot.legSlowTimer > 0 ? 0.78 : 1.0;
+    const botMoveSpeed = diffCfg.speed * roleSpeedMult * botSlopeMult * legSlowMult;
 
     const mx = bot.aiTargetX - bot.x;
     const mz = bot.aiTargetZ - bot.z;
     const mLen = Math.hypot(mx, mz);
-    if (mLen > 0.6) {
+    let slopeFwdDot = 0;
+    if (mLen > 0.65 && !(bot.aiAction === 'snipe' && hasLos && mLen < 3.5)) {
       let dirX = mx / mLen;
       let dirZ = mz / mLen;
 
-      // Bot obstacle avoidance: raycast 2.4m ahead against map walls + gloo shields
+      // Local obstacle raycast avoidance
       _raycaster.set(_v1.set(bot.x, bot.y + 1.0, bot.z), _v2.set(dirX, 0, dirZ));
       _raycaster.far = 2.4;
       const avoidObs = this.fillObstacleMeshes();
       if (_raycaster.intersectObjects(avoidObs, false).length > 0) {
         const sign = bot.id.charCodeAt(bot.id.length - 1) % 2 === 0 ? 1 : -1;
-        const steerX = -dirZ * sign;
-        const steerZ = dirX * sign;
-        dirX = steerX;
-        dirZ = steerZ;
-        bot.aiTargetX = bot.x + dirX * 4;
-        bot.aiTargetZ = bot.z + dirZ * 4;
+        dirX = -dirZ * sign;
+        dirZ = (mx / mLen) * sign;
       }
 
-      this.resolveMovementWithCollisions(
-        bot,
-        bot.x + dirX * diffCfg.speed * dt,
-        bot.z + dirZ * diffCfg.speed * dt,
-      );
-      bot.rig?.setMoveSpeed?.(diffCfg.speed);
-      bot.rig?.setAnimState('run');
+      // Auto-open closed doors along path
+      const doorList = this.builtMap.doors;
+      if (doorList && doorList.length > 0) {
+        for (let di = 0; di < doorList.length; di++) {
+          const d = doorList[di];
+          if (d.isOpen) continue;
+          if (Math.abs(bot.y - d.y) < 1.8 && Math.hypot(bot.x - d.x, bot.z - d.z) < 2.3) {
+            this.setDoorOpenState(d, true, true);
+          }
+        }
+      }
+
+      bot.vx = dirX * botMoveSpeed;
+      bot.vz = dirZ * botMoveSpeed;
+      if (!botOnFloor && botSlopeDeg > 6) {
+        const gLen = Math.hypot(bSlope.gradX, bSlope.gradZ);
+        if (gLen > 0.01) {
+          slopeFwdDot = (dirX * bSlope.gradX + dirZ * bSlope.gradZ) / gLen;
+        }
+      }
+      this.resolveMovementWithCollisions(bot, bot.x + bot.vx * dt, bot.z + bot.vz * dt);
+      bot.rig?.setMoveSpeed?.(botMoveSpeed);
+      bot.rig?.setLocomotionContext?.(botSlopeDeg, slopeFwdDot, bot.landingImpact01, bot.botRole === 'aggressive');
+      bot.rig?.setAnimState(bot.botRole === 'sniper' ? 'walk' : 'run');
     } else {
+      bot.vx = 0;
+      bot.vz = 0;
       bot.rig?.setMoveSpeed?.(0);
-      bot.rig?.setAnimState('idle');
+      bot.rig?.setLocomotionContext?.(botSlopeDeg, 0, bot.landingImpact01, false);
+      bot.rig?.setAnimState(hasLos ? 'aim' : 'idle');
     }
 
-    // Loot crates pickup by bots
+    // Bots pick up floor loot & heal opportunistically when hurt
     const loot = this.checkNearbyLoot(bot);
     if (loot) this.collectLoot(bot, loot);
+    if (bot.hp < 50 && bot.healCooldown <= 0 && !hasLos) {
+      if (bot.medkits > 0) {
+        bot.medkits -= 1;
+        bot.hp = Math.min(bot.maxHp, bot.hp + 60);
+        bot.healCooldown = 8;
+      } else if (bot.bandages > 0) {
+        bot.bandages -= 1;
+        bot.hp = Math.min(bot.maxHp, bot.hp + 20);
+        bot.healCooldown = 5;
+      }
+    }
 
-    // Tactical Gloo Wall placement if low HP or recently damaged in line-of-sight
+    // Tactical Gloo Wall placement if damaged in line-of-sight
     if (
       bot.hp < 65 &&
       bot.glooCharges > 0 &&
       bot.glooCooldown <= 0 &&
-      dist < 24 &&
+      dist < 28 &&
       Math.random() < diffCfg.glooProb * dt * 0.8
     ) {
       bot.yaw = toEnemyYaw;
@@ -2789,29 +3102,87 @@ export class MatchEngine {
       bot.glooCooldown = 6.0;
     }
 
-    // Respect weapon range across arenas
-    const botRange = WEAPON_CATALOG[bot.weaponIndex]?.range ?? 95;
-    if (dist < botRange && bot.fireCooldown <= 0 && bot.reloadTimer <= 0) {
-      const origin = _v1.set(bot.x, bot.y + 1.45, bot.z);
-      const target = _v2.set(nearest.x, nearest.y + 1.25, nearest.z);
-      const dir = target.sub(origin).normalize();
-      _raycaster.set(origin, dir);
-      _raycaster.far = dist;
-      const blockers = this.fillObstacleMeshes();
-      const blocked = _raycaster.intersectObjects(blockers, false).length > 0;
-      if (!blocked) {
-        bot.pitch = 0;
-        if (Math.random() < diffCfg.fireChance) {
-          this.fireActorWeapon(bot);
-          bot.fireCooldown =
-            diffCfg.cooldownMin + Math.random() * (diffCfg.cooldownMax - diffCfg.cooldownMin);
-        }
+    // Combat firing gated by LOS & archetype engagement rules
+    const canEngage = bot.botRole !== 'patrol' || dist < 16 || bot.lastDamagedTimer > 0;
+    if (canEngage && hasLos && bot.fireCooldown <= 0 && bot.reloadTimer <= 0) {
+      bot.pitch = 0;
+      const roleFireBonus = bot.botRole === 'sniper' ? 0.65 : bot.botRole === 'aggressive' ? 1.15 : 0.95;
+      if (Math.random() < diffCfg.fireChance * roleFireBonus) {
+        this.fireActorWeapon(bot);
+        const cdScale = bot.botRole === 'sniper' ? 1.45 : 1.0;
+        bot.fireCooldown =
+          (diffCfg.cooldownMin + Math.random() * (diffCfg.cooldownMax - diffCfg.cooldownMin)) * cdScale;
       }
     }
   }
 
+  private findNearestDoor(actor: ActorEntity, maxDist = 3.2): InteractiveDoorDef | null {
+    const doors = this.builtMap.doors;
+    if (!doors || doors.length === 0) return null;
+    let best: InteractiveDoorDef | null = null;
+    let bestD = maxDist;
+    for (let i = 0; i < doors.length; i++) {
+      const d = doors[i];
+      if (Math.abs(actor.y - d.y) > 2.1) continue;
+      const dist = Math.hypot(actor.x - d.x, actor.z - d.z);
+      if (dist <= bestD) {
+        bestD = dist;
+        best = d;
+      }
+    }
+    return best;
+  }
+
+  private setDoorOpenState(door: InteractiveDoorDef, isOpen: boolean, broadcast: boolean): void {
+    if (door.isOpen === isOpen) return;
+    door.isOpen = isOpen;
+    if (broadcast) {
+      this.cfg.onSendMatchEvent?.({ kind: 'door_toggle', doorId: door.id, isOpen });
+    }
+  }
+
+  private toggleNearestDoor(actor: ActorEntity): boolean {
+    const door = this.findNearestDoor(actor, 3.3);
+    if (!door) return false;
+    this.setDoorOpenState(door, !door.isOpen, true);
+    return true;
+  }
+
   private stepSimulation(dt: number): void {
     if (this.paused || this.matchFinished) return;
+
+    // Smoothly animate interactive hinged & double-bay sliding doors
+    const mapDoors = this.builtMap.doors;
+    if (mapDoors && mapDoors.length > 0) {
+      for (let di = 0; di < mapDoors.length; di++) {
+        const d = mapDoors[di];
+        const target = d.isOpen ? 1 : 0;
+        if (Math.abs(d.openProgress01 - target) > 0.002) {
+          d.openProgress01 = THREE.MathUtils.damp(d.openProgress01, target, 10, dt);
+          if (Math.abs(d.openProgress01 - target) <= 0.004) {
+            d.openProgress01 = target;
+          }
+          if (d.kind === 'hinged') {
+            const p = d.pivot as THREE.Object3D | null;
+            if (p) p.rotation.y = d.openProgress01 * (Math.PI * 0.56);
+          } else if (d.kind === 'sliding_double') {
+            const pA = d.pivot as THREE.Object3D | null;
+            const pB = d.secondaryPanel as THREE.Object3D | null;
+            const center = d.closedOffsetA ?? (d.slideAxis === 'x' ? d.x : d.z);
+            const openDist = d.openOffsetA ?? d.width * 0.47;
+            const off = d.width * 0.25 + d.openProgress01 * openDist;
+            if (d.slideAxis === 'x') {
+              if (pA) pA.position.x = center - off;
+              if (pB) pB.position.x = center + off;
+            } else {
+              if (pA) pA.position.z = center - off;
+              if (pB) pB.position.z = center + off;
+            }
+          }
+        }
+        d.collider.disabled = d.isOpen || d.openProgress01 > 0.55;
+      }
+    }
 
     if (this.hitFlashTimer > 0) this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
     if (this.localActor && !this.localActor.alive) {
@@ -2865,6 +3236,12 @@ export class MatchEngine {
       return;
     }
 
+    // Advance Shrinking Zone & apply escalating stage damage ticks outside the safe circle
+    this.zoneSystem.step(dt);
+    this.zoneTickTimer += dt;
+    const applyZoneTick = this.zoneTickTimer >= 0.5;
+    if (applyZoneTick) this.zoneTickTimer -= 0.5;
+
     for (let ai = 0; ai < this.actors.length; ai++) {
       const a = this.actors[ai];
       a.prevX = a.x;
@@ -2875,6 +3252,27 @@ export class MatchEngine {
       if (a.glooCooldown > 0) a.glooCooldown = Math.max(0, a.glooCooldown - dt);
       if (a.healCooldown > 0) a.healCooldown = Math.max(0, a.healCooldown - dt);
       if (a.lastDamagedTimer > 0) a.lastDamagedTimer = Math.max(0, a.lastDamagedTimer - dt);
+      if (a.legSlowTimer > 0) a.legSlowTimer = Math.max(0, a.legSlowTimer - dt);
+      if (a.energyBuffTimer > 0) a.energyBuffTimer = Math.max(0, a.energyBuffTimer - dt);
+
+      if (applyZoneTick && a.alive && (a.isLocal || a.isBot) && this.zoneSystem.isOutside(a.x, a.z)) {
+        const dmg = this.zoneSystem.damagePerSec * 0.5;
+        a.hp = Math.max(0, a.hp - dmg);
+        if (a.isLocal) {
+          this.hitFlashTimer = 0.14;
+          this.bloodIntensity = Math.min(0.65, Math.max(this.bloodIntensity, 0.25));
+          this.bloodDecayTimer = 0.9;
+        }
+        if (a.hp <= 0) {
+          a.alive = false;
+          a.reviveState = 'dead';
+          a.hitProxy.visible = false;
+          if (a.nameBar) a.nameBar.visible = false;
+          a.rig?.setAnimState('death');
+          if (a.isLocal) this.deaths += 1;
+          this.checkRoundEnd();
+        }
+      }
 
       // Gradual staged healing from pickup crates (+10 HP every 0.42s)
       if (a.alive && a.pendingHeal > 0) {
@@ -2967,6 +3365,11 @@ export class MatchEngine {
           }
         }
 
+        if (this.input.doorInteractQueued) {
+          this.input.doorInteractQueued = false;
+          this.toggleNearestDoor(a);
+        }
+
         // Combine touch joystick + keyboard WASD (8-way & 360° analog)
         let mx = this.input.moveX;
         let my = this.input.moveY;
@@ -2976,6 +3379,7 @@ export class MatchEngine {
         if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) mx += 1;
 
         a.crouching = this.input.isCrouching || this.keysDown.has('KeyC');
+        const isHoldingRun = Boolean(this.input.isRunningHold) && !a.crouching && !this.input.isAiming;
 
         // Cancel Sprint Lock automatically on backpedal, firing, ADS scope, or crouch
         if (
@@ -2998,25 +3402,44 @@ export class MatchEngine {
           len = 1;
         }
 
-        // Direct Run & Fast Sprint Lock speeds (+22% speed boost when unarmed / Fist slot!)
+        // Sample terrain slope for Battle Royale terrain physics (disabled inside flat buildings/stairs)
+        const slopeInfo = getTerrainSlopeInfo(this.cfg.mapId, a.x, a.z, this.slopeScratch);
+        const onStructuralFloor = a.y > slopeInfo.height + 0.14;
+        const effectiveSlopeDeg = onStructuralFloor ? 0 : slopeInfo.slopeDeg;
+        this.localSlopeDeg = effectiveSlopeDeg;
+        this.localTerrainZone = slopeInfo.zone;
+
+        // Exact speed tiers: Walk 6.8 m/s | Hold-Run +30% (8.84 m/s) | Fast Sprint Lock 11.2 m/s
+        const slopePenalty =
+          effectiveSlopeDeg > 30 ? 0.6 : effectiveSlopeDeg > 15 ? 0.8 : 1.0;
         const unarmedBoost = a.unarmed ? 1.22 : 1.0;
-        const maxTierSpeed =
-          (a.crouching
-            ? 6.8
-            : this.input.isAiming && !a.unarmed
-              ? 10.6
-              : this.sprintLocked
-                ? 15.6
-                : 12.6) * unarmedBoost;
+        const energyBoost = a.energyBuffTimer > 0 ? 1.10 : 1.0; // Energy Drink +10% run speed
+        const legSlowMult = a.legSlowTimer > 0 ? 0.78 : 1.0;    // Leg hit slow penalty
+        const baseTierSpeed = a.crouching
+          ? 4.3
+          : this.input.isAiming && !a.unarmed
+            ? 5.1
+            : this.sprintLocked
+              ? 11.2
+              : isHoldingRun
+                ? 6.8 * 1.3
+                : 6.8;
+        const maxTierSpeed = baseTierSpeed * unarmedBoost * slopePenalty * energyBoost * legSlowMult;
 
         const forwardX = Math.sin(a.yaw);
         const forwardZ = Math.cos(a.yaw);
         const rightX = -Math.cos(a.yaw);
         const rightZ = Math.sin(a.yaw);
 
-        // Active Window Vault trajectory OR standard pre-jump/run physics
+        // Decay landing shock flexion smoothly
+        if (a.landingImpact01 > 0) {
+          a.landingImpact01 = Math.max(0, a.landingImpact01 - dt * 4.5);
+        }
+
+        // Active Window Vault trajectory OR standard pre-jump/walk/run physics
         let dirX = 0;
         let dirZ = 0;
+        let slopeForwardDot = 0;
         if (a.vaultTimer > 0) {
           a.vaultTimer = Math.max(0, a.vaultTimer - dt);
           const vt = 1 - a.vaultTimer / VAULT_DURATION_SEC;
@@ -3037,8 +3460,11 @@ export class MatchEngine {
         } else {
           dirX = forwardX * my + rightX * mx;
           dirZ = forwardZ * my + rightZ * mx;
-          const targetVx = len > 0.03 ? (dirX / Math.max(len, 1e-4)) * maxTierSpeed : 0;
-          const targetVz = len > 0.03 ? (dirZ / Math.max(len, 1e-4)) * maxTierSpeed : 0;
+          const moveNormLen = Math.max(len, 1e-4);
+          const ndx = len > 0.03 ? dirX / moveNormLen : 0;
+          const ndz = len > 0.03 ? dirZ / moveNormLen : 0;
+          const targetVx = ndx * maxTierSpeed;
+          const targetVz = ndz * maxTierSpeed;
 
           const velLambda = len > 0.04 ? 26 : 30;
           const alphaVel = 1 - Math.exp(-velLambda * dt);
@@ -3049,12 +3475,51 @@ export class MatchEngine {
             a.vz = 0;
           }
 
+          // Steep cliff (>45°) downhill pushback so player cannot scale vertical cliffs
+          if (!onStructuralFloor && slopeInfo.slopeDeg > 45) {
+            const horizNormalLen = Math.hypot(slopeInfo.nx, slopeInfo.nz);
+            if (horizNormalLen > 0.01) {
+              const pushX = slopeInfo.nx / horizNormalLen;
+              const pushZ = slopeInfo.nz / horizNormalLen;
+              const slidePush = Math.min(8.5, (slopeInfo.slopeDeg - 43) * 0.48);
+              a.vx += pushX * slidePush * dt * 8;
+              a.vz += pushZ * slidePush * dt * 8;
+            }
+          }
+
+          // Uphill (+1) vs downhill (-1) dot against terrain gradient for posture/IK
+          if (!onStructuralFloor && effectiveSlopeDeg > 6) {
+            const gLen = Math.hypot(slopeInfo.gradX, slopeInfo.gradZ);
+            if (gLen > 0.01) {
+              const spd = Math.hypot(a.vx, a.vz);
+              if (spd > 0.25) {
+                slopeForwardDot = (a.vx * slopeInfo.gradX + a.vz * slopeInfo.gradZ) / (spd * gLen);
+              }
+            }
+          }
+
           this.resolveMovementWithCollisions(a, a.x + a.vx * dt, a.z + a.vz * dt);
         }
 
         const actualSpeed = a.vaultTimer > 0 ? 7.5 : Math.hypot(a.vx, a.vz);
         if (a.vaultTimer <= 0) {
           a.rig?.setMoveSpeed?.(actualSpeed);
+          a.rig?.setLocomotionContext?.(
+            effectiveSlopeDeg,
+            slopeForwardDot,
+            a.landingImpact01,
+            isHoldingRun || this.sprintLocked,
+          );
+
+          // Subtle camera stride bob when running & not aiming
+          if (a.grounded && actualSpeed > 1.2 && !this.input.isAiming && !a.crouching) {
+            const bobRate = this.sprintLocked ? 14.2 : isHoldingRun ? 11.8 : 8.5;
+            this.strideBobPhase += dt * bobRate;
+            const targetBob = this.sprintLocked ? 0.055 : isHoldingRun ? 0.04 : 0.018;
+            this.strideBobAmp = THREE.MathUtils.damp(this.strideBobAmp, targetBob, 10, dt);
+          } else {
+            this.strideBobAmp = THREE.MathUtils.damp(this.strideBobAmp, 0, 12, dt);
+          }
 
           // Smooth facing alignment toward movement direction when running free, or camera forward when shooting/ADS
           if (actualSpeed > 0.45 && !this.input.isFiring && !this.input.isAiming) {
@@ -3065,7 +3530,11 @@ export class MatchEngine {
           }
         }
 
-        // Heal activation & move/fire interruption rule
+        // Consumable selection & heal channel (Bandage +20, Medkit +100, Energy Drink +10% run speed)
+        if (this.input.selectConsumable) {
+          a.activeConsumable = this.input.selectConsumable;
+          this.input.selectConsumable = undefined;
+        }
         if (this.input.healQueued) {
           this.input.healQueued = false;
           this.tryStartHeal(a, actualSpeed > 0.35 || len > 0.08);
@@ -3089,9 +3558,21 @@ export class MatchEngine {
             if (a.healChannelTimer <= 0) {
               a.healActive = false;
               a.healChannelTimer = 0;
-              a.hp = Math.min(a.maxHp, a.hp + 75);
-              a.pendingHeal = 0;
-              a.healCooldown = HEAL_COOLDOWN_SEC;
+              if (a.activeConsumable === 'bandage' && a.bandages > 0) {
+                a.bandages -= 1;
+                a.hp = Math.min(a.maxHp, a.hp + 20);
+                a.healCooldown = 2.5;
+              } else if (a.activeConsumable === 'energy' && a.energyDrinks > 0) {
+                a.energyDrinks -= 1;
+                a.energyBuffTimer = 45;
+                a.hp = Math.min(a.maxHp, a.hp + 10);
+                a.healCooldown = 2.0;
+              } else if (a.medkits > 0) {
+                a.medkits -= 1;
+                a.hp = Math.min(a.maxHp, a.hp + 100);
+                a.pendingHeal = 0;
+                a.healCooldown = HEAL_COOLDOWN_SEC;
+              }
             }
           }
         }
@@ -3143,6 +3624,14 @@ export class MatchEngine {
             if (a.preJumpTimer <= 0) {
               a.preJumpTimer = 0;
               a.vy = JUMP_LAUNCH_VY;
+              this.localJumpStartY = a.y;
+              this.lastJumpApexRel = 0;
+              // Slope-biased horizontal impulse for natural downhill/uphill leaps
+              if (effectiveSlopeDeg > 12 && actualSpeed > 0.6) {
+                const boost = slopeForwardDot < -0.15 ? 1.16 : slopeForwardDot > 0.15 ? 0.92 : 1.0;
+                a.vx *= boost;
+                a.vz *= boost;
+              }
               a.grounded = false;
               a.rig?.setJumpPhase?.('airborne');
               this.sendLocalTransformSnapshot();
@@ -3250,26 +3739,26 @@ export class MatchEngine {
           a.rig?.setAnimState('crouch');
         } else if (actualSpeed > 0.35) {
           a.rig?.setJumpPhase?.('none');
-          a.rig?.setAnimState('run');
+          a.rig?.setAnimState(this.sprintLocked || isHoldingRun ? 'run' : 'walk');
         } else {
           a.rig?.setJumpPhase?.('none');
           a.rig?.setAnimState(this.input.isAiming && !a.unarmed ? 'aim' : 'idle');
         }
 
-        // Fast footstep SFX cadence when grounded and moving
+        // Footstep SFX cadence matched to walk / hold-run (+30%) / sprint lock
         if (a.grounded && actualSpeed > 0.8) {
           this.footstepTimer -= dt;
           if (this.footstepTimer <= 0) {
             this.footstepTimer =
               this.input.isAiming || a.crouching
-                ? 0.34
+                ? 0.38
                 : this.sprintLocked && a.unarmed
-                  ? 0.19
+                  ? 0.2
                   : this.sprintLocked
-                    ? 0.22
-                    : a.unarmed
-                      ? 0.23
-                      : 0.26;
+                    ? 0.23
+                    : isHoldingRun
+                      ? 0.28
+                      : 0.35;
             playFootstepSfx(this.cfg.settings.sfxEnabled, 0.92, false);
           }
         } else {
@@ -3301,17 +3790,34 @@ export class MatchEngine {
         }
       }
 
-      // Smooth Athletic Gloo-Height Jump Gravity (~0.76s airtime, 2.32m apex)
+      // Exact 1.20m Jump Gravity + downhill slope ground adhesion + landing shock flexion
       if ((a.isLocal || a.isBot) && a.vaultTimer <= 0) {
         const groundY = this.groundHeightAt(a.x, a.z, a.y);
-        a.vy -= JUMP_GRAVITY * dt;
-        a.y += a.vy * dt;
-        if (a.y <= groundY) {
+        const wasAirborne = !a.grounded;
+        const prevVy = a.vy;
+        if (a.grounded && a.vy <= 0.01 && a.y > groundY && a.y - groundY <= 0.24) {
+          // Downhill terrain adhesion: keep character smoothly glued to steep slopes
           a.y = groundY;
           a.vy = 0;
-          a.grounded = true;
-          if (a.preJumpTimer <= 0) {
-            a.rig?.setJumpPhase?.('none');
+        } else {
+          a.vy -= JUMP_GRAVITY * dt;
+          a.y += a.vy * dt;
+          if (a.isLocal && !a.grounded) {
+            const relH = a.y - this.localJumpStartY;
+            if (relH > this.lastJumpApexRel) this.lastJumpApexRel = relH;
+          }
+          if (a.y <= groundY) {
+            a.y = groundY;
+            if (wasAirborne && prevVy < -2.6) {
+              a.landingImpact01 = Math.min(1, Math.abs(prevVy) / 9.5);
+            }
+            a.vy = 0;
+            a.grounded = true;
+            if (a.preJumpTimer <= 0) {
+              a.rig?.setJumpPhase?.('none');
+            }
+          } else if (a.y - groundY > 0.24) {
+            a.grounded = false;
           }
         }
       }
@@ -3368,7 +3874,19 @@ export class MatchEngine {
       );
       return;
     }
-    if (a.hp >= a.maxHp) {
+    const type = a.activeConsumable;
+    const count = type === 'bandage' ? a.bandages : type === 'energy' ? a.energyDrinks : a.medkits;
+    if (count <= 0) {
+      // Fall back to any available consumable cleanly
+      if (a.medkits > 0) a.activeConsumable = 'medkit';
+      else if (a.bandages > 0) a.activeConsumable = 'bandage';
+      else if (a.energyDrinks > 0) a.activeConsumable = 'energy';
+      else {
+        this.showHealBlocked('لا توجد مستهلكات', 'No consumables left');
+        return;
+      }
+    }
+    if (a.activeConsumable !== 'energy' && a.hp >= a.maxHp) {
       this.showHealBlocked('الصحة ممتلئة', 'HP already full');
       return;
     }
@@ -3377,7 +3895,8 @@ export class MatchEngine {
       return;
     }
     a.healActive = true;
-    a.healChannelTimer = HEAL_CHANNEL_SEC;
+    a.healChannelTimer =
+      a.activeConsumable === 'energy' ? 1.2 : a.activeConsumable === 'bandage' ? 1.4 : HEAL_CHANNEL_SEC;
     a.activeEmoteId = null;
     a.emoteTimer = 0;
     this.glooPreviewActive = false;
@@ -3398,6 +3917,15 @@ export class MatchEngine {
         a.healChannelTimer = 0;
         this.showHealBlocked();
       }
+      changedHud = true;
+    }
+    if (this.input.doorInteractQueued) {
+      this.input.doorInteractQueued = false;
+      if (this.toggleNearestDoor(a)) changedHud = true;
+    }
+    if (this.input.selectConsumable) {
+      a.activeConsumable = this.input.selectConsumable;
+      this.input.selectConsumable = undefined;
       changedHud = true;
     }
     if (this.input.healQueued) {
@@ -3554,7 +4082,9 @@ export class MatchEngine {
       patch.jumpQueued ||
         patch.reloadQueued ||
         patch.healQueued ||
+        patch.selectConsumable ||
         patch.sprintToggleQueued ||
+        patch.doorInteractQueued ||
         patch.emoteId ||
         patch.glooQueued ||
         patch.glooCancelQueued ||
@@ -3649,7 +4179,7 @@ export class MatchEngine {
     const cols = this.fillColliderScratch();
     for (let i = 0; i < cols.length; i++) {
       const c = cols[i];
-      if (c.blocksBullets === false) continue;
+      if (c.disabled || c.blocksBullets === false) continue;
       if (intersectRayAabbDistance(ox, oy, oz, invDx, invDy, invDz, dist3d, c) < dist3d - 0.25) {
         return;
       }
@@ -3744,6 +4274,18 @@ export class MatchEngine {
   private sendLocalTransformSnapshot(): void {
     const la = this.localActor;
     if (!la || !this.cfg.onSendTransform) return;
+    const speed = Math.hypot(la.vx, la.vz);
+    const moveState: ActorMoveState = !la.grounded
+      ? 'jump'
+      : la.crouching
+        ? 'crouch'
+        : this.sprintLocked
+          ? 'sprint'
+          : this.input.isRunningHold && speed > 0.5
+            ? 'run'
+            : speed > 0.35
+              ? 'walk'
+              : 'idle';
     this.cfg.onSendTransform({
       x: la.x,
       y: la.y,
@@ -3761,6 +4303,9 @@ export class MatchEngine {
       weaponIndex: la.weaponIndex,
       isFiring: this.input.isFiring || this.input.isAiming,
       healActive: la.healActive,
+      moveState,
+      reviveState: la.reviveState,
+      reviveProgress01: la.reviveProgress01,
       emoteId: la.activeEmoteId,
       ts: Date.now(),
     });
@@ -3785,6 +4330,9 @@ export class MatchEngine {
       weaponIndex?: number;
       isFiring?: boolean;
       healActive?: boolean;
+      moveState?: ActorMoveState;
+      reviveState?: ReviveState;
+      reviveProgress01?: number;
       emoteId?: string | null;
       ts?: number;
     },
@@ -3808,6 +4356,15 @@ export class MatchEngine {
     actor.remoteVz = Number.isFinite(state.vz) ? (state.vz as number) : 0;
     actor.remoteGrounded = typeof state.grounded === 'boolean' ? state.grounded : true;
     actor.remoteIsFiring = Boolean(state.isFiring);
+    if (state.moveState) actor.remoteMoveState = state.moveState;
+    if (state.reviveState) {
+      actor.remoteReviveState = state.reviveState;
+      actor.reviveState = state.reviveState;
+    }
+    if (typeof state.reviveProgress01 === 'number') {
+      actor.remoteReviveProgress01 = state.reviveProgress01;
+      actor.reviveProgress01 = state.reviveProgress01;
+    }
     actor.remoteLastPacketAtMs = performance.now();
     actor.hp = state.hp;
 
@@ -3931,6 +4488,32 @@ export class MatchEngine {
       this.removeGlooWallById(glooId, false);
       return;
     }
+    if (kind === 'door_toggle') {
+      const doorId = String(event.doorId ?? '');
+      const isOpen = Boolean(event.isOpen);
+      const found = this.builtMap.doors?.find((d) => d.id === doorId);
+      if (found) this.setDoorOpenState(found, isOpen, false);
+      return;
+    }
+    if (kind === 'revive_start') {
+      const targetId = String(event.targetId ?? '');
+      const target = this.actors.find((a) => a.id === targetId);
+      if (target) target.reviveState = 'reviving';
+      return;
+    }
+    if (kind === 'revive_complete') {
+      const targetId = String(event.targetId ?? '');
+      const target = this.actors.find((a) => a.id === targetId);
+      if (target) {
+        target.reviveState = 'alive';
+        target.reviveProgress01 = 0;
+        target.alive = true;
+        target.hp = Math.max(40, target.hp);
+        target.hitProxy.visible = true;
+        target.rig?.setAnimState('idle');
+      }
+      return;
+    }
     if (kind === 'loot_open') {
       const lootId = String(event.lootId ?? '');
       const item = this.lootItems.find((l) => l.id === lootId);
@@ -4015,17 +4598,34 @@ export class MatchEngine {
           bonusKind: nearby.bonusKind,
           labelAr:
             nearby.bonusKind === 'medkit'
-              ? 'إسعاف'
-              : nearby.bonusKind === 'armor'
-                ? 'درع'
-                : 'جلو',
+              ? 'حقيبة طبية'
+              : nearby.bonusKind === 'bandage'
+                ? 'ضمادة'
+                : nearby.bonusKind === 'energy'
+                  ? 'مشروب طاقة'
+                  : nearby.bonusKind === 'armor'
+                    ? 'درع'
+                    : 'جلو',
           labelEn:
             nearby.bonusKind === 'medkit'
               ? 'Medkit'
+              : nearby.bonusKind === 'bandage'
+                ? 'Bandage'
+                : nearby.bonusKind === 'energy'
+                  ? 'Energy Drink'
+                  : nearby.bonusKind === 'armor'
+                    ? 'Armor'
+                    : 'Gloo',
+          countText:
+            nearby.bonusKind === 'gloo'
+              ? 'x3'
               : nearby.bonusKind === 'armor'
-                ? 'Armor'
-                : 'Gloo',
-          countText: nearby.bonusKind === 'gloo' ? 'x3' : nearby.bonusKind === 'armor' ? '+45' : '+40',
+                ? '+45'
+                : nearby.bonusKind === 'bandage'
+                  ? 'x2'
+                  : nearby.bonusKind === 'energy'
+                    ? '+10%'
+                    : '+100',
         });
       }
     }
@@ -4080,7 +4680,7 @@ export class MatchEngine {
         let blocked = false;
         for (let i = 0; i < cols.length; i++) {
           const c = cols[i];
-          if (c.blocksBullets === false) continue;
+          if (c.disabled || c.blocksBullets === false) continue;
           const hitD = intersectRayAabbDistance(ox, oy, oz, invDx, invDy, invDz, bestEnemyDist, c);
           if (hitD < bestEnemyDist - 0.15) {
             blocked = true;
@@ -4190,13 +4790,48 @@ export class MatchEngine {
         ),
       ),
       isCrouching: this.localActor.crouching,
+      isRunningHold: Boolean(this.input.isRunningHold) && !this.localActor.crouching && !this.input.isAiming,
       isSprintLocked: this.sprintLocked,
       isHealing: this.localActor.healActive,
       healProgress01: this.localActor.healActive
-        ? Math.max(0, Math.min(1, 1 - this.localActor.healChannelTimer / HEAL_CHANNEL_SEC))
+        ? Math.max(
+            0,
+            Math.min(
+              1,
+              1 -
+                this.localActor.healChannelTimer /
+                  (this.localActor.activeConsumable === 'energy'
+                    ? 1.2
+                    : this.localActor.activeConsumable === 'bandage'
+                      ? 1.4
+                      : HEAL_CHANNEL_SEC),
+            ),
+          )
         : 0,
       healCooldownSec: this.localActor.healCooldown,
       healBlockedReason: this.healBlockedReason,
+      bandages: this.localActor.bandages,
+      medkits: this.localActor.medkits,
+      energyDrinks: this.localActor.energyDrinks,
+      activeConsumable: this.localActor.activeConsumable,
+      energyBuffSec: Math.ceil(this.localActor.energyBuffTimer),
+      legSlowActive: this.localActor.legSlowTimer > 0,
+      ...(() => {
+        const zs = this.zoneSystem.getSnapshot();
+        const isOut = this.zoneSystem.isOutside(this.localActor!.x, this.localActor!.z);
+        return {
+          zoneStage: zs.stage,
+          zoneRadius: Math.round(zs.currentRadius),
+          zoneTargetRadius: Math.round(zs.targetRadius),
+          zoneCenterX: zs.centerX,
+          zoneCenterZ: zs.centerZ,
+          zoneTimeLeftSec: Math.ceil(zs.timeToNextShrinkSec),
+          zoneIsShrinking: zs.isShrinking,
+          isOutsideZone: isOut,
+          zoneDistOutside: Math.round(this.zoneSystem.distOutside(this.localActor!.x, this.localActor!.z)),
+          zoneDamagePerSec: zs.damagePerSec,
+        };
+      })(),
       activeEmoteId: this.localActor.activeEmoteId,
       isEnemyTargetLocked,
       glooCharges: this.localActor.glooCharges,
@@ -4214,6 +4849,14 @@ export class MatchEngine {
       deaths: this.deaths,
       damageDealt: this.damageDealt,
       nearLootLabel: lootLabel,
+      hasNearbyLoot: Boolean(nearby && lootNearbyItems.length > 0),
+      nearbyDoorOpen: (() => {
+        if (!this.localActor.alive) return null;
+        const nearDoor = this.findNearestDoor(this.localActor, 3.3);
+        return nearDoor ? nearDoor.isOpen : null;
+      })(),
+      playerSlopeDeg: Math.round(this.localSlopeDeg),
+      terrainZone: this.localTerrainZone,
       lootNearbyItems,
       isSpectating,
       spectateTargetName: isSpectating && camTargetActor ? camTargetActor.name : '',
@@ -4259,18 +4902,31 @@ export class MatchEngine {
       if (this.perfTimeAccum >= 0.25) {
         const fps = this.perfFrames / this.perfTimeAccum;
         this.perfAvgFrameMs = (this.perfTimeAccum / this.perfFrames) * 1000;
-        (window as unknown as { __ROOM_GAMES_PERF__?: Record<string, number> }).__ROOM_GAMES_PERF__ = {
+        (window as unknown as { __ROOM_GAMES_PERF__?: Record<string, number | string> }).__ROOM_GAMES_PERF__ = {
           fps: Number(fps.toFixed(1)),
           frameTimeMs: Number(this.perfAvgFrameMs.toFixed(2)),
           drawCalls: this.renderer.info.render.calls,
           triangles: this.renderer.info.render.triangles,
+          simTime: Number(this.elapsedSec.toFixed(3)),
           playerX: Number((this.localActor?.x ?? 0).toFixed(2)),
           playerY: Number((this.localActor?.y ?? 0).toFixed(3)),
           playerZ: Number((this.localActor?.z ?? 0).toFixed(2)),
           playerYaw: Number((this.localActor?.yaw ?? 0).toFixed(2)),
           grounded: this.localActor?.grounded ? 1 : 0,
           vaulting: (this.localActor?.vaultTimer ?? 0) > 0 ? 1 : 0,
+          slopeDeg: Number(this.localSlopeDeg.toFixed(1)),
+          terrainZone: this.localTerrainZone,
+          lastJumpApex: Number(this.lastJumpApexRel.toFixed(3)),
           bloodIntensity: Number(this.bloodIntensity.toFixed(2)),
+          zoneStage: this.zoneSystem.stage,
+          zoneRadius: Number(this.zoneSystem.currentRadius.toFixed(1)),
+          zoneTimeLeftSec: Number(this.zoneSystem.phaseTimerSec.toFixed(1)),
+          isOutsideZone: this.localActor ? (this.zoneSystem.isOutside(this.localActor.x, this.localActor.z) ? 1 : 0) : 0,
+          botCount: this.actors.filter((a) => a.isBot).length,
+          botRoles: this.actors.filter((a) => a.isBot).map((a) => a.botRole).join(','),
+          energyBuffSec: Number((this.localActor?.energyBuffTimer ?? 0).toFixed(1)),
+          legSlowActive: (this.localActor?.legSlowTimer ?? 0) > 0 ? 1 : 0,
+          lastRecoilKick: Number(this.lastRecoilKick.toFixed(4)),
         };
         this.perfFrames = 0;
         this.perfTimeAccum = 0;
@@ -4523,15 +5179,30 @@ export class MatchEngine {
               camTargetActor.renderZ,
               camTargetActor.renderY,
             ),
+            strideBobPhase: this.strideBobPhase,
+            strideBobAmp: this.strideBobAmp,
           },
           dt,
         );
+        if (this.cfg.mapId === 'battle_island') {
+          this.sunLight.position.set(
+            camTargetActor.renderX + 34,
+            camTargetActor.renderY + 54,
+            camTargetActor.renderZ + 28,
+          );
+          this.sunLight.target.position.set(
+            camTargetActor.renderX,
+            camTargetActor.renderY,
+            camTargetActor.renderZ,
+          );
+          this.sunLight.target.updateMatrixWorld();
+        }
         this.camera.updateMatrixWorld(true);
       }
 
       // 30Hz network transform sync for responsive smooth multiplayer
       this.netTimer += dt;
-      if (this.netTimer >= 0.033 && this.localActor && this.cfg.onSendTransform) {
+      if (this.netTimer >= 0.05 && this.localActor && this.cfg.onSendTransform) {
         this.netTimer = 0;
         this.sendLocalTransformSnapshot();
       }
@@ -4566,7 +5237,52 @@ export class MatchEngine {
       this.renderer.render(this.scene, this.camera);
     };
 
-    this.renderer.setAnimationLoop(tick);
+    if (this.isSoftwareGl) {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      let timerId: number | null = null;
+      const scheduleNext = () => {
+        if (this.disposed) return;
+        const fence = typeof gl.fenceSync === 'function' ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+        if (fence) {
+          gl.flush();
+          const poll = () => {
+            if (this.disposed) {
+              gl.deleteSync(fence);
+              return;
+            }
+            const status = gl.clientWaitSync(fence, 0, 0);
+            if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED || status === gl.WAIT_FAILED) {
+              gl.deleteSync(fence);
+              timerId = window.setTimeout(() => {
+                if (!this.disposed) {
+                  tick();
+                  scheduleNext();
+                }
+              }, 80);
+            } else {
+              timerId = window.setTimeout(poll, 16);
+            }
+          };
+          timerId = window.setTimeout(poll, 16);
+        } else {
+          timerId = window.setTimeout(() => {
+            if (!this.disposed) {
+              tick();
+              scheduleNext();
+            }
+          }, 95);
+        }
+      };
+      this.disposables.push({
+        dispose: () => {
+          if (timerId !== null) window.clearTimeout(timerId);
+        },
+      });
+      tick();
+      scheduleNext();
+    } else {
+      this.renderer.setAnimationLoop(tick);
+    }
   }
 
   public dispose(): void {
@@ -4588,6 +5304,7 @@ export class MatchEngine {
     this.bulletTrailWhiteMat.dispose();
     this.impactSparkMat.dispose();
     this.clearGlooWalls();
+    this.zoneSystem.dispose();
     this.scene.remove(this.glooPreviewGroup);
     this.scene.remove(this.muzzleFlashLight);
     this.glooPreviewBodyMat.dispose();

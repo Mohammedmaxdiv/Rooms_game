@@ -19,6 +19,8 @@ export interface CameraFollowConfig {
   arenaHalfZ: number;
   colliders: readonly AabbCollider[];
   floorYAtCam?: number;
+  strideBobPhase?: number;
+  strideBobAmp?: number;
 }
 
 const WHISKER_OFFSETS: readonly [number, number][] = [
@@ -191,7 +193,7 @@ export class ThirdPersonCameraController {
 
           for (let i = 0; i < colCount; i++) {
             const c = cols[i];
-            if (c.blocksBullets === false || c.maxY - c.minY < 0.35) continue;
+            if (c.disabled || c.blocksBullets === false || c.maxY - c.minY < 0.35) continue;
             const hitDist = intersectRayAabbDistance(ox, oy, oz, invDx, invDy, invDz, bestSafeLen, c);
             if (hitDist < bestSafeLen) {
               const candidate = Math.max(0.45, hitDist - 0.28);
@@ -259,6 +261,15 @@ export class ThirdPersonCameraController {
       );
     }
     camera.lookAt(this.lookTarget);
+
+    if (!aim && !cfg.isSpectating && cfg.strideBobAmp && cfg.strideBobAmp > 0.001) {
+      const ph = cfg.strideBobPhase ?? 0;
+      const bobY = Math.sin(ph * 2) * cfg.strideBobAmp;
+      const bobX = Math.cos(ph) * cfg.strideBobAmp * 0.48;
+      camera.position.y += bobY;
+      camera.position.x += bobX * cosYaw;
+      camera.position.z -= bobX * sinYaw;
+    }
 
     if (this.shakeAmp > 0.001) {
       const sx = (Math.random() - 0.5) * 2 * this.shakeAmp;

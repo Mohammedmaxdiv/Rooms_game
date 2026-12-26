@@ -39,7 +39,7 @@ interface RoomLobbyScreenProps {
 /** Crisp stylized architectural mini-banner for each real ROOM GAMES map (no fake external images) */
 function MapPreviewBanner({ mapId, mapName }: { mapId: string; mapName: string }) {
   const isWhite = mapId === 'white_room';
-  const isIsland = mapId === 'small_island';
+  const isIsland = mapId === 'small_island' || mapId === 'battle_island';
   const isTower = mapId === 'tower_room';
 
   return (

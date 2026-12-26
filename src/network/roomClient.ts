@@ -350,6 +350,9 @@ export interface RemoteTransformPacket {
   weaponIndex?: number;
   isFiring?: boolean;
   healActive?: boolean;
+  moveState?: 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch';
+  reviveState?: 'alive' | 'downed' | 'reviving' | 'dead';
+  reviveProgress01?: number;
   emoteId?: string | null;
   ts?: number;
 }
@@ -504,6 +507,27 @@ export class RoomSocketClient {
               if (Number.isFinite(Number(msg.weaponIndex))) packet.weaponIndex = Number(msg.weaponIndex);
               if (typeof msg.isFiring === 'boolean') packet.isFiring = msg.isFiring;
               if (typeof msg.healActive === 'boolean') packet.healActive = msg.healActive;
+              if (
+                msg.moveState === 'idle' ||
+                msg.moveState === 'walk' ||
+                msg.moveState === 'run' ||
+                msg.moveState === 'sprint' ||
+                msg.moveState === 'jump' ||
+                msg.moveState === 'crouch'
+              ) {
+                packet.moveState = msg.moveState;
+              }
+              if (
+                msg.reviveState === 'alive' ||
+                msg.reviveState === 'downed' ||
+                msg.reviveState === 'reviving' ||
+                msg.reviveState === 'dead'
+              ) {
+                packet.reviveState = msg.reviveState;
+              }
+              if (Number.isFinite(Number(msg.reviveProgress01))) {
+                packet.reviveProgress01 = Math.max(0, Math.min(1, Number(msg.reviveProgress01)));
+              }
               if (typeof msg.emoteId === 'string' || msg.emoteId === null) packet.emoteId = msg.emoteId;
               if (Number.isFinite(Number(msg.ts))) packet.ts = Number(msg.ts);
               params.callbacks.onRemoteTransform(packet);

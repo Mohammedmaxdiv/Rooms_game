@@ -909,6 +909,7 @@ export interface RigInstance {
   stopEmote: () => void;
   setAnimState: (next: AnimState) => void;
   setMoveSpeed?: (speed: number) => void;
+  setLocomotionContext?: (slopeDeg: number, slopeForwardDot: number, landingImpact01: number, isRunningHold?: boolean) => void;
   setWeaponVisible: (visible: boolean) => void;
   setUnarmedMode?: (unarmed: boolean, meleeId?: MeleeId) => void;
   triggerMeleeSwing?: (kind: 'scythe' | 'knife' | 'fist') => void;
@@ -1072,6 +1073,10 @@ export async function createCharacterRigInstance(
   const rightForeArmBone = findBoneByKey(clonedScene, 'rightforearm');
   const leftArmBone = findBoneByKey(clonedScene, 'leftarm');
   const leftForeArmBone = findBoneByKey(clonedScene, 'leftforearm');
+  const leftUpLegBone = findBoneByKey(clonedScene, 'leftupleg');
+  const leftLegBone = findBoneByKey(clonedScene, 'leftleg');
+  const rightUpLegBone = findBoneByKey(clonedScene, 'rightupleg');
+  const rightLegBone = findBoneByKey(clonedScene, 'rightleg');
   const leftFootBone = findBoneByKey(clonedScene, 'leftfoot');
   const rightFootBone = findBoneByKey(clonedScene, 'rightfoot');
   const hasHandSocket = Boolean(handBone);
@@ -1363,6 +1368,12 @@ export async function createCharacterRigInstance(
   let emoteElapsed = 0;
   let jumpPhase: 'none' | 'prejump' | 'airborne' | 'vault' = 'none';
   let jumpVaultT = 0;
+  let terrainSlopeDeg = 0;
+  let terrainSlopeForwardDot = 0;
+  let landingImpact01 = 0;
+  let runningHoldFlag = false;
+  let smoothedSlopeLean = 0;
+  let smoothedLandingDip = 0;
 
   // Scratch vectors & quaternions for world-accurate bone & weapon orientation
   const _deltaQ = new THREE.Quaternion();
@@ -1429,10 +1440,22 @@ export async function createCharacterRigInstance(
     if (currentState === 'run' && actions.run) {
       actions.run.timeScale = Math.max(1.08, Math.min(2.15, speed / 7.2));
     } else if (currentState === 'walk' && actions.walk) {
-      actions.walk.timeScale = Math.max(0.95, Math.min(1.65, speed / 4.6));
+      actions.walk.timeScale = Math.max(0.95, Math.min(1.85, speed / (runningHoldFlag ? 5.6 : 5.2)));
     } else if (currentState === 'crouch' && actions.walk) {
       actions.walk.timeScale = Math.max(0.78, Math.min(1.4, speed / 4.2));
     }
+  };
+
+  const setLocomotionContext = (
+    slopeDeg: number,
+    slopeForwardDot: number,
+    impact01: number,
+    isRunningHold = false,
+  ) => {
+    terrainSlopeDeg = slopeDeg;
+    terrainSlopeForwardDot = slopeForwardDot;
+    landingImpact01 = impact01;
+    runningHoldFlag = isRunningHold;
   };
 
   const setUnarmedMode = (unarmed: boolean, meleeId?: MeleeId) => {
@@ -1671,8 +1694,22 @@ export async function createCharacterRigInstance(
       currentState === 'run' ? 20 : 14,
       delta,
     );
+    smoothedLandingDip = THREE.MathUtils.damp(smoothedLandingDip, landingImpact01, 20, delta);
     const vaultTuckY = jumpPhase === 'vault' ? Math.sin(jumpVaultT * Math.PI) * 0.14 : 0;
-    clonedScene.position.y = baseGroundedY - crouchBlend * 0.22 + footGroundOffsetSmoothed + vaultTuckY;
+    clonedScene.position.y =
+      baseGroundedY -
+      crouchBlend * 0.22 -
+      smoothedLandingDip * 0.16 +
+      footGroundOffsetSmoothed +
+      vaultTuckY;
+
+    const slopeIntensity = THREE.MathUtils.clamp((terrainSlopeDeg - 10) / 32, 0, 1);
+    const isMoving = currentState === 'walk' || currentState === 'run' || currentState === 'crouch';
+    const rawSlopeLean =
+      isMoving && jumpPhase === 'none'
+        ? slopeIntensity * (terrainSlopeForwardDot > 0.12 ? 0.28 : terrainSlopeForwardDot < -0.12 ? -0.12 : 0)
+        : 0;
+    smoothedSlopeLean = THREE.MathUtils.damp(smoothedSlopeLean, rawSlopeLean, 10, delta);
 
     const isCombatAimState = isAimingFlag || currentState === 'aim' || currentState === 'fire' || fireKick > 0.02;
     const targetTilt =
@@ -1683,9 +1720,39 @@ export async function createCharacterRigInstance(
           : jumpPhase === 'prejump'
             ? 0.22
             : currentState === 'run' && !isCombatAimState
-              ? -0.16
-              : crouchBlend * 0.2;
+              ? -0.16 + smoothedSlopeLean
+              : crouchBlend * 0.2 + smoothedSlopeLean + smoothedLandingDip * 0.14;
     modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 16, delta);
+
+    // 0.5 Procedural Slope Leg IK (uphill knee lift / downhill extension) + Landing Shock Knee Flexion
+    if (jumpPhase === 'none' && currentState !== 'death') {
+      const uphillFactor =
+        isMoving && terrainSlopeForwardDot > 0.12 ? slopeIntensity * terrainSlopeForwardDot : 0;
+      const downhillFactor =
+        isMoving && terrainSlopeForwardDot < -0.12 ? slopeIntensity * -terrainSlopeForwardDot : 0;
+      if (uphillFactor > 0.04) {
+        const strideSin = Math.sin(elapsed * (runningHoldFlag || currentState === 'run' ? 14.5 : 10.2));
+        const liftL = Math.max(0, strideSin) * uphillFactor * 0.34;
+        const liftR = Math.max(0, -strideSin) * uphillFactor * 0.34;
+        applyLocalOffset(leftUpLegBone, -liftL, 0, 0);
+        applyLocalOffset(leftLegBone, liftL * 0.9, 0, 0);
+        applyLocalOffset(rightUpLegBone, -liftR, 0, 0);
+        applyLocalOffset(rightLegBone, liftR * 0.9, 0, 0);
+      } else if (downhillFactor > 0.04) {
+        const ext = downhillFactor * 0.16;
+        applyLocalOffset(leftUpLegBone, ext, 0, 0);
+        applyLocalOffset(leftLegBone, -ext * 0.45, 0, 0);
+        applyLocalOffset(rightUpLegBone, ext, 0, 0);
+        applyLocalOffset(rightLegBone, -ext * 0.45, 0, 0);
+      }
+      if (smoothedLandingDip > 0.025) {
+        const flex = smoothedLandingDip * 0.42;
+        applyLocalOffset(leftUpLegBone, -flex * 0.65, 0, 0);
+        applyLocalOffset(leftLegBone, flex * 1.15, 0, 0);
+        applyLocalOffset(rightUpLegBone, -flex * 0.65, 0, 0);
+        applyLocalOffset(rightLegBone, flex * 1.15, 0, 0);
+      }
+    }
 
     // 1. Heal procedural bandage-wrapping animation + spinning cloth bands
     if (currentState === 'heal') {
@@ -1955,6 +2022,7 @@ export async function createCharacterRigInstance(
     stopEmote,
     setAnimState,
     setMoveSpeed,
+    setLocomotionContext,
     setWeaponVisible: (v: boolean) => {
       wantsWeaponVisible = v;
       if (weaponPivot) weaponPivot.visible = !unarmedMode && v && currentState !== 'heal' && currentState !== 'emote';

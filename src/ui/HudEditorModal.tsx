@@ -10,6 +10,7 @@ import {
   Save,
   Shield,
   Smile,
+  Wind,
   X,
   Zap,
 } from 'lucide-react';
@@ -143,11 +144,18 @@ export function HudEditorModal({ layoutState, lang, onChangeState, onClose }: Hu
             </div>
           </div>
         );
+      case 'run':
+        return (
+          <div className={`w-12 h-12 rounded-full bg-[#0d1227]/85 border-2 border-[#38bdf8] flex flex-col items-center justify-center ${isSel ? 'ring-2 ring-[#fbbf24]' : ''}`}>
+            <Wind className="w-4.5 h-4.5 text-[#38bdf8]" />
+            <span className="text-[7px] font-bold text-[#38bdf8] leading-none">+30%</span>
+          </div>
+        );
       case 'sprint':
         return (
           <div className={`w-11 h-11 rounded-full bg-[#0d1227]/85 flex flex-col items-center justify-center ${ring}`}>
             <Zap className="w-4.5 h-4.5 text-[#fbbf24]" />
-            <span className="text-[7px] font-bold text-[#fbbf24] leading-none">{isAr ? 'ركض' : 'RUN'}</span>
+            <span className="text-[7px] font-bold text-[#fbbf24] leading-none">{isAr ? 'قفل' : 'LOCK'}</span>
           </div>
         );
       case 'emote':

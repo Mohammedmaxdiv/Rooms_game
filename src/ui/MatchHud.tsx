@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Cross,
   Crosshair,
+  DoorOpen,
   Eye,
   Footprints,
   Heart,
@@ -10,6 +11,8 @@ import {
   RefreshCw,
   Shield,
   Smile,
+  Wind,
+  Zap,
 } from 'lucide-react';
 import { EMOTE_CATALOG } from '../data/characters';
 import { MatchHudSnapshot, MatchInputState } from '../game/MatchEngine';
@@ -348,7 +351,9 @@ export function MatchHud({
         if (fireKnobRef.current) fireKnobRef.current.style.transform = 'translate(0px, 0px)';
         if (fireLeftKnobRef.current) fireLeftKnobRef.current.style.transform = 'translate(0px, 0px)';
         onFirePanVelocityRef.current?.(0, 0);
-        onInput({ isFiring: false, moveX: 0, moveY: 0 });
+        onInput({ isFiring: false, isRunningHold: false, moveX: 0, moveY: 0 });
+      } else {
+        onInput({ isRunningHold: false });
       }
     };
     window.addEventListener('blur', clearStalePointers);
@@ -567,6 +572,27 @@ export function MatchHud({
         ctx.stroke();
       }
     }
+    // Shrinking Safe Zone circles (current storm ring + next target dashed ring)
+    if (hud.zoneRadius > 0) {
+      const zx = half + hud.zoneCenterX * scale;
+      const zz = half + hud.zoneCenterZ * scale;
+      const curR = Math.max(2, hud.zoneRadius * scale);
+      const nextR = Math.max(2, hud.zoneTargetRadius * scale);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(zx, zz, curR, 0, Math.PI * 2);
+      ctx.strokeStyle = hud.zoneIsShrinking || hud.zoneStage >= 3 ? '#fb7185' : '#22d3ee';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.setLineDash([3, 3]);
+      ctx.arc(zx, zz, nextR, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+      ctx.restore();
+    }
   }, [
     hud.minimapActors,
     hud.minimapWalls,
@@ -575,6 +601,12 @@ export function MatchHud({
     hud.arenaHalfSize,
     hud.arenaHalfX,
     hud.arenaHalfZ,
+    hud.zoneRadius,
+    hud.zoneTargetRadius,
+    hud.zoneCenterX,
+    hud.zoneCenterZ,
+    hud.zoneIsShrinking,
+    hud.zoneStage,
   ]);
 
   const placeStyle = (id: HudControlId): React.CSSProperties => {
@@ -999,11 +1031,41 @@ export function MatchHud({
               {formatTimer(hud.roundTimeLeftSec)}
             </span>
           </div>
+          <div
+            data-testid="hud-zone-indicator"
+            className={`flex items-center gap-1 font-mono px-1.5 py-0 rounded border ${
+              hud.isOutsideZone
+                ? 'bg-[#dc2626]/90 border-[#fecaca] text-white animate-pulse'
+                : hud.zoneIsShrinking
+                  ? 'bg-[#881337]/85 border-[#fb7185] text-[#fecdd3]'
+                  : 'bg-[#083344]/85 border-[#22d3ee]/60 text-[#67e8f9]'
+            }`}
+          >
+            <span>Z{hud.zoneStage}</span>
+            <span>{formatTimer(hud.zoneTimeLeftSec)}</span>
+            {hud.isOutsideZone && (
+              <span className="text-[8px]">{hud.zoneDistOutside}m</span>
+            )}
+          </div>
           <div className="flex items-center gap-1 text-[#f87171]">
             <span className="font-mono text-[11px] text-white">{hud.bravoScore}</span>
             <span>B</span>
           </div>
         </div>
+        {(hud.energyBuffSec > 0 || hud.legSlowActive) && (
+          <div className="flex items-center gap-1.5 text-[9px] font-mono font-extrabold">
+            {hud.energyBuffSec > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-[#78350f]/90 border border-[#fbbf24] text-[#fde68a] flex items-center gap-0.5">
+                <Zap className="w-2.5 h-2.5" />+10% {hud.energyBuffSec}s
+              </span>
+            )}
+            {hud.legSlowActive && (
+              <span className="px-1.5 py-0.5 rounded bg-[#7f1d1d]/90 border border-[#f87171] text-[#fecaca]">
+                {isAr ? 'تباطؤ ساق' : 'SLOW'}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Top-Right ALIVE / KILL Counter + Audio + Pause (Localized & compact) */}
@@ -1073,9 +1135,9 @@ export function MatchHud({
         </div>
       )}
 
-      {/* Top-Left Square Minimap (10Hz) */}
-      <div style={placeStyle('minimap')} className="pointer-events-none z-[20]">
-        <div className="overflow-hidden rounded border border-[#3b82f6]/55 bg-[#070916] shadow-lg">
+      {/* Top-Left Square Minimap (10Hz) + Compact Consumable Quick-Select Strip beside it */}
+      <div style={placeStyle('minimap')} className="pointer-events-auto z-[20] relative flex items-center">
+        <div className="overflow-hidden rounded border border-[#3b82f6]/55 bg-[#070916] shadow-lg pointer-events-none shrink-0">
           <canvas
             ref={minimapCanvasRef}
             width={88}
@@ -1083,6 +1145,39 @@ export function MatchHud({
             className="block w-[72px] h-[72px] sm:w-[88px] sm:h-[88px]"
           />
         </div>
+        {!hud.isSpectating && (
+          <div
+            data-testid="hud-consumable-strip"
+            className="absolute left-[calc(100%+5px)] top-0 flex flex-col items-stretch gap-0.5 bg-[#0b1024]/90 border border-white/25 rounded p-0.5 text-[8.5px] font-mono font-extrabold shadow-md"
+          >
+            {(
+              [
+                { id: 'bandage', label: 'B', count: hud.bandages, activeCls: 'bg-[#10b981] text-[#052e16]' },
+                { id: 'medkit', label: 'M', count: hud.medkits, activeCls: 'bg-[#34d399] text-[#052e16]' },
+                { id: 'energy', label: 'E', count: hud.energyDrinks, activeCls: 'bg-[#fbbf24] text-[#451a03]' },
+              ] as const
+            ).map((c) => {
+              const active = hud.activeConsumable === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  data-testid={`hud-cons-${c.id}`}
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onInput({ selectConsumable: c.id });
+                  }}
+                  className={`px-1.5 py-0.5 rounded cursor-pointer touch-none leading-none whitespace-nowrap ${
+                    active ? c.activeCls : 'text-white/85 hover:bg-white/10'
+                  } ${c.count <= 0 ? 'opacity-40' : ''}`}
+                >
+                  {c.label}:{c.count}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Heal Channeling Progress & Blocked Warning */}
@@ -1200,6 +1295,18 @@ export function MatchHud({
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        data-testid="hud-switch-btn"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          onInput({ switchWeaponQueued: true });
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-[#3b82f6]/25 border border-[#60a5fa]/60 text-[9px] font-extrabold text-white cursor-pointer whitespace-nowrap"
+                      >
+                        {isAr ? 'تبديل' : 'SWAP'}
+                      </button>
                       <span className="text-base font-mono font-black text-white">∞</span>
                       <FistIcon className="w-6 h-6 text-[#fbbf24]" />
                     </div>
@@ -1216,24 +1323,38 @@ export function MatchHud({
                             /{hud.reserveAmmo}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onPointerDown={(e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            onInput({ reloadQueued: true });
-                          }}
-                          className="mt-0.5 min-h-[26px] px-2 py-0.5 rounded bg-[#f59e0b]/15 border border-[#f59e0b]/45 text-[10px] font-extrabold text-[#fbbf24] hover:text-white cursor-pointer leading-tight tracking-normal whitespace-nowrap"
-                        >
-                          {hud.isReloading
-                            ? isAr ? 'جاري التلقيم...' : 'Reloading...'
-                            : isAr ? 'تلقيم سريع' : 'Quick Reload'}
-                        </button>
+                        <div className="mt-0.5 flex items-center gap-1">
+                          <button
+                            type="button"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              onInput({ reloadQueued: true });
+                            }}
+                            className="min-h-[24px] px-1.5 py-0.5 rounded bg-[#f59e0b]/15 border border-[#f59e0b]/45 text-[9px] font-extrabold text-[#fbbf24] hover:text-white cursor-pointer leading-tight tracking-normal whitespace-nowrap"
+                          >
+                            {hud.isReloading
+                              ? isAr ? 'جاري...' : 'Reload...'
+                              : isAr ? 'تلقيم' : 'Reload'}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="hud-switch-btn"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              onInput({ switchWeaponQueued: true });
+                            }}
+                            className="min-h-[24px] px-1.5 py-0.5 rounded bg-[#3b82f6]/25 border border-[#60a5fa]/60 text-[9px] font-extrabold text-white cursor-pointer leading-tight whitespace-nowrap"
+                          >
+                            {isAr ? 'تبديل' : 'SWAP'}
+                          </button>
+                        </div>
                       </div>
 
                       <WeaponGlyph
                         weaponId={weapon.id}
-                        className="w-[66px] sm:w-[86px] h-6 sm:h-7 text-white shrink-0"
+                        className="w-[62px] sm:w-[80px] h-6 sm:h-7 text-white shrink-0"
                       />
                     </div>
 
@@ -1546,15 +1667,59 @@ export function MatchHud({
             }`}
             aria-label={isAr ? 'علاج' : 'Medkit'}
           >
-            <Cross className="w-4.5 h-4.5 shrink-0" />
-            <span className="text-[8px] font-mono font-extrabold leading-none">
+            {hud.activeConsumable === 'energy' ? (
+              <Zap className="w-4.5 h-4.5 shrink-0 text-[#fbbf24]" />
+            ) : (
+              <Cross className="w-4.5 h-4.5 shrink-0" />
+            )}
+            <span className="text-[7.5px] font-mono font-extrabold leading-none">
               {hud.isHealing
                 ? `${Math.round(hud.healProgress01 * 100)}%`
                 : hud.healCooldownSec > 0
                   ? `${hud.healCooldownSec.toFixed(1)}s`
-                  : isAr
-                    ? 'علاج'
-                    : 'HEAL'}
+                  : hud.activeConsumable === 'bandage'
+                    ? `+20(${hud.bandages})`
+                    : hud.activeConsumable === 'energy'
+                      ? `E(${hud.energyDrinks})`
+                      : `+100(${hud.medkits})`}
+            </span>
+          </button>
+
+          {/* Hold Run Button (+30% Speed Boost while held) */}
+          <button
+            type="button"
+            data-testid="hud-run-btn"
+            style={placeStyle('run')}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
+              onInput({ isRunningHold: true });
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              onInput({ isRunningHold: false });
+            }}
+            onPointerCancel={() => {
+              onInput({ isRunningHold: false });
+            }}
+            onPointerLeave={(e) => {
+              if (e.buttons === 0) onInput({ isRunningHold: false });
+            }}
+            className={`w-12 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 shadow-md ${
+              hud.isRunningHold
+                ? 'bg-[#0284c7] text-white border-white'
+                : 'bg-[#0b1024]/92 text-[#38bdf8] border-[#38bdf8]/80'
+            }`}
+            aria-label={isAr ? 'جري (+30%)' : 'Run (+30%)'}
+          >
+            <Wind className="w-4.5 h-4.5 shrink-0" />
+            <span className="text-[7px] font-extrabold leading-none">
+              {isAr ? 'جري' : 'RUN'}
             </span>
           </button>
 
@@ -1573,11 +1738,11 @@ export function MatchHud({
                 ? 'bg-[#fbbf24] text-[#070916] border-white'
                 : 'bg-[#0b1024]/90 text-white border-[#fbbf24]/70'
             }`}
-            aria-label={isAr ? 'تثبيت الجري' : 'Sprint Lock'}
+            aria-label={isAr ? 'قفل الركض' : 'Sprint Lock'}
           >
             <Footprints className="w-4 h-4 shrink-0" />
             <span className="text-[7px] font-extrabold leading-none">
-              {isAr ? 'جري' : 'RUN'}
+              {isAr ? 'قفل' : 'LOCK'}
             </span>
           </button>
 
@@ -1651,12 +1816,12 @@ export function MatchHud({
               {hud.unlimitedGloo ? '∞' : hud.glooCharges}
             </span>
             <span
-              className={`text-[8px] font-bold leading-none whitespace-nowrap ${
+              className={`text-[8px] font-mono font-bold leading-none whitespace-nowrap ${
                 hud.isGlooPreviewing ? 'text-[#070916]/85' : 'text-[#fbbf24]'
               }`}
               title={isAr ? 'الجدران النشطة على الأرض (الحد 4)' : 'Active walls (max 4)'}
             >
-              {isAr ? `نشط ${hud.activeGlooCount}/4` : `${hud.activeGlooCount}/4`}
+              {hud.activeGlooCount}/4
             </span>
           </button>
 
@@ -1692,6 +1857,50 @@ export function MatchHud({
               >
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
+            </div>
+          )}
+          {/* Contextual Interact Prompts (Door [F] & Loot [E]) */}
+          {(hud.nearbyDoorOpen !== null || hud.hasNearbyLoot) && (
+            <div
+              dir={isAr ? 'rtl' : 'ltr'}
+              className="fixed left-1/2 bottom-[20%] -translate-x-1/2 flex items-center gap-2 z-[34] pointer-events-auto"
+            >
+              {hud.nearbyDoorOpen !== null && (
+                <button
+                  type="button"
+                  data-testid="hud-door-btn"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onInput({ doorInteractQueued: true });
+                  }}
+                  className="px-3 h-9 rounded-lg bg-[#0b1024]/92 border-2 border-[#fbbf24] text-white flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
+                >
+                  <DoorOpen className="w-4 h-4 text-[#fbbf24] shrink-0" />
+                  <span className="text-[11px] font-extrabold">
+                    {hud.nearbyDoorOpen
+                      ? isAr ? 'إغلاق الباب [F]' : 'Close Door [F]'
+                      : isAr ? 'فتح الباب [F]' : 'Open Door [F]'}
+                  </span>
+                </button>
+              )}
+              {hud.hasNearbyLoot && (
+                <button
+                  type="button"
+                  data-testid="hud-loot-btn"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    onInput({ lootQueued: true, lootItemKind: 'all' });
+                  }}
+                  className="px-3 h-9 rounded-lg bg-[#0b1024]/92 border-2 border-[#34d399] text-white flex items-center gap-1.5 shadow-lg cursor-pointer whitespace-nowrap"
+                >
+                  <PackageOpen className="w-4 h-4 text-[#34d399] shrink-0" />
+                  <span className="text-[11px] font-extrabold">
+                    {isAr ? 'التقاط [E]' : 'Pick Up [E]'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
         </div>

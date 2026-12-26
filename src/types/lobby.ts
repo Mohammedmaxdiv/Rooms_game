@@ -34,7 +34,7 @@ export type GameMode = '1v1' | '2v2' | '3v3' | '4v4';
 
 export type BotDifficulty = 'easy' | 'medium' | 'hard' | 'pro';
 
-export type MapId = 'white_room' | 'small_island' | 'tower_room' | 'jungle_ruins';
+export type MapId = 'battle_island' | 'white_room' | 'small_island' | 'tower_room' | 'jungle_ruins';
 
 export type VoiceMode = 'off' | 'listen' | 'talk' | 'both';
 

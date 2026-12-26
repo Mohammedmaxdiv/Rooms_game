@@ -1,13 +1,20 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MapId } from '../types/lobby';
-import { AabbCollider, MAP_DEFS, MapDefinition, WindowOpening } from './mapDefs';
+import { AabbCollider, InteractiveDoorDef, MAP_DEFS, MapDefinition, WindowOpening } from './mapDefs';
+import {
+  getBuildingFootprintTerrainStats,
+  getTerrainHeight,
+  getTerrainSlopeInfo,
+  TerrainSlopeInfo,
+} from './terrainHeightMap';
 
 export interface BuiltMap {
   def: MapDefinition;
   group: THREE.Group;
   colliders: AabbCollider[];
   windows: WindowOpening[];
+  doors: InteractiveDoorDef[];
   bulletMeshes: THREE.Object3D[];
   update?: (elapsed: number) => void;
   dispose: () => void;
@@ -123,6 +130,7 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
   const group = new THREE.Group();
   const colliders: AabbCollider[] = [];
   const windows: WindowOpening[] = [];
+  const doors: InteractiveDoorDef[] = [];
   const bulletMeshes: THREE.Object3D[] = [];
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -814,6 +822,931 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     addBox('si_rk4', 48, 0, -38, 3.4, 1.7, 3.2, rockMat);
 
     addPerimeterTrees(54, 83, 93, '#3d6f3d');
+  } else if (mapId === 'battle_island') {
+    // 1. Multi-Zone 300×300m Terrain Base Layer (Flat City, Rolling Hills 5–15°, Mountains 15–45°, Sandy Coast)
+    const detailGrainTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          const img = ctx.createImageData(s, s);
+          const data = img.data;
+          const twoPi = Math.PI * 2;
+          for (let py = 0; py < s; py++) {
+            const ty = (py / s) * twoPi;
+            for (let px = 0; px < s; px++) {
+              const tx = (px / s) * twoPi;
+              const n1 = fbmCloud2D(Math.cos(tx) * 2.2 + 7.1, Math.sin(ty) * 2.2 + 3.4);
+              const n2 = valueNoise2D(Math.sin(tx * 2) * 3.8 + 11.2, Math.cos(ty * 2) * 3.8 + 5.7);
+              const grain = hash2(px * 3.17, py * 5.43);
+              const shade = Math.round(212 + (n1 - 0.5) * 42 + (n2 - 0.5) * 26 + (grain - 0.5) * 18);
+              const clamped = Math.max(165, Math.min(255, shade));
+              const idx = (py * s + px) * 4;
+              data[idx] = clamped;
+              data[idx + 1] = Math.max(160, Math.min(255, Math.round(clamped * 0.99)));
+              data[idx + 2] = Math.max(152, Math.min(255, Math.round(clamped * 0.95)));
+              data[idx + 3] = 255;
+            }
+          }
+          ctx.putImageData(img, 0, 0);
+        },
+        36,
+        36,
+        maxAniso,
+        128,
+      ),
+    );
+
+    const terrainGeo = trackGeo(new THREE.PlaneGeometry(340, 340, 92, 92));
+    terrainGeo.rotateX(-Math.PI / 2);
+    const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
+    const vColors = new Float32Array(posAttr.count * 3);
+    const tmpSlope: TerrainSlopeInfo = {
+      height: 0,
+      nx: 0,
+      ny: 1,
+      nz: 0,
+      gradX: 0,
+      gradZ: 0,
+      slopeDeg: 0,
+      zone: 'city',
+      surface: 'dirt',
+    };
+
+    const cSand = new THREE.Color('#d2b982');
+    const cGrass = new THREE.Color('#51733b');
+    const cDirt = new THREE.Color('#7a5f42');
+    const cRock = new THREE.Color('#666b73');
+    const cAsphalt = new THREE.Color('#414752');
+    const cCityLot = new THREE.Color('#6d6b62');
+    const cBlend = new THREE.Color();
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vz = posAttr.getZ(i);
+      getTerrainSlopeInfo('battle_island', vx, vz, tmpSlope);
+      posAttr.setY(i, tmpSlope.height);
+
+      if (tmpSlope.zone === 'water' || tmpSlope.zone === 'coast') {
+        const sandMix = Math.max(0, Math.min(1, (1.8 - tmpSlope.height) / 1.4));
+        cBlend.copy(cGrass).lerp(cSand, Math.max(0.45, sandMix));
+      } else if (tmpSlope.zone === 'city') {
+        if (tmpSlope.surface === 'asphalt') {
+          cBlend.copy(cAsphalt);
+        } else {
+          cBlend.copy(cCityLot).lerp(cGrass, 0.22);
+        }
+      } else if (tmpSlope.zone === 'mountain') {
+        const rockT = Math.max(0, Math.min(1, (tmpSlope.slopeDeg - 15) / 16));
+        cBlend.copy(cDirt).lerp(cRock, Math.max(rockT, tmpSlope.height > 14 ? 0.8 : 0.2));
+      } else {
+        const dirtT = Math.max(0, Math.min(1, (tmpSlope.slopeDeg - 9) / 10));
+        cBlend.copy(cGrass).lerp(cDirt, dirtT * 0.72);
+      }
+      vColors[i * 3] = cBlend.r;
+      vColors[i * 3 + 1] = cBlend.g;
+      vColors[i * 3 + 2] = cBlend.b;
+    }
+    terrainGeo.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
+    terrainGeo.computeVertexNormals();
+
+    const terrainMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: detailGrainTex,
+        vertexColors: true,
+        roughness: 0.92,
+        metalness: 0.03,
+      }),
+    );
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    group.add(terrainMesh);
+    bulletMeshes.push(terrainMesh);
+
+    const ocean = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(760, 760)),
+      trackMat(new THREE.MeshStandardMaterial({ color: '#175a78', roughness: 0.22, metalness: 0.32 })),
+    );
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.y = -0.45;
+    group.add(ocean);
+
+    // Urban road surface ribbons & center lane markings inside Flat City Basin (y = 2.02m)
+    const roadMat = trackMat(new THREE.MeshStandardMaterial({ color: '#39414d', roughness: 0.88 }));
+    const roadStripeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.72 }));
+    addBox('bi_road_ns', 0, 1.98, 6, 8.8, 0.05, 86, roadMat, {
+      noCollider: true,
+      blocksBullets: false,
+      castShadow: false,
+      walkableTop: false,
+    });
+    addBox('bi_road_ew', 0, 1.985, 6, 88, 0.05, 8.8, roadMat, {
+      noCollider: true,
+      blocksBullets: false,
+      castShadow: false,
+      walkableTop: false,
+    });
+    for (let z = -30; z <= 42; z += 7.5) {
+      if (Math.abs(z - 6) < 6) continue;
+      addBox(`bi_rstripe_ns_${z}`, 0, 2.02, z, 0.28, 0.025, 3.6, roadStripeMat, {
+        noCollider: true,
+        blocksBullets: false,
+        castShadow: false,
+        walkableTop: false,
+      });
+    }
+    for (let x = -38; x <= 38; x += 7.5) {
+      if (Math.abs(x) < 6) continue;
+      addBox(`bi_rstripe_ew_${x}`, x, 2.02, 6, 3.6, 0.025, 0.28, roadStripeMat, {
+        noCollider: true,
+        blocksBullets: false,
+        castShadow: false,
+        walkableTop: false,
+      });
+    }
+
+    // Building & Prop Materials
+    const stuccoTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#dfd8cb';
+          ctx.fillRect(0, 0, s, s);
+          ctx.fillStyle = '#cfc7b9';
+          for (let y = 0; y < s; y += 32) ctx.fillRect(0, y, s, 2);
+        },
+        4,
+        2,
+        maxAniso,
+      ),
+    );
+    const woodRoofTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#7c4c2c';
+          ctx.fillRect(0, 0, s, s);
+          ctx.strokeStyle = 'rgba(42,22,10,0.45)';
+          ctx.lineWidth = 4;
+          for (let y = 0; y < s; y += 22) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(s, y);
+            ctx.stroke();
+          }
+        },
+        6,
+        4,
+        maxAniso,
+      ),
+    );
+    const metalWallTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(0, 0, s, s);
+          ctx.fillStyle = '#334155';
+          for (let x = 0; x < s; x += 16) ctx.fillRect(x, 0, 5, s);
+          ctx.fillStyle = 'rgba(203,213,225,0.14)';
+          for (let x = 5; x < s; x += 16) ctx.fillRect(x, 0, 2, s);
+        },
+        8,
+        3,
+        maxAniso,
+      ),
+    );
+    const crateTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#7b5b3c';
+          ctx.fillRect(0, 0, s, s);
+          ctx.strokeStyle = '#3f2c18';
+          ctx.lineWidth = 10;
+          ctx.strokeRect(5, 5, s - 10, s - 10);
+          ctx.beginPath();
+          ctx.moveTo(12, 12);
+          ctx.lineTo(s - 12, s - 12);
+          ctx.stroke();
+        },
+        1,
+        1,
+        maxAniso,
+      ),
+    );
+
+    const concreteMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6b7280', roughness: 0.85 }));
+    const retainingMat = trackMat(new THREE.MeshStandardMaterial({ color: '#525866', roughness: 0.88 }));
+    const stuccoMat = trackMat(new THREE.MeshStandardMaterial({ map: stuccoTex, color: '#e4ddd0', roughness: 0.8 }));
+    const stuccoMidMat = trackMat(new THREE.MeshStandardMaterial({ map: stuccoTex, color: '#d0d7df', roughness: 0.78 }));
+    const woodRoofMat = trackMat(new THREE.MeshStandardMaterial({ map: woodRoofTex, roughness: 0.76 }));
+    const trimWoodMat = trackMat(new THREE.MeshStandardMaterial({ color: '#47301e', roughness: 0.74 }));
+    const doorWoodMat = trackMat(new THREE.MeshStandardMaterial({ color: '#6b4226', roughness: 0.64 }));
+    const doorHandleMat = trackMat(new THREE.MeshStandardMaterial({ color: '#fbbf24', roughness: 0.28, metalness: 0.85 }));
+    const stairMat = trackMat(new THREE.MeshStandardMaterial({ color: '#7a6348', roughness: 0.76 }));
+    const warehouseWallMat = trackMat(new THREE.MeshStandardMaterial({ map: metalWallTex, roughness: 0.58, metalness: 0.42 }));
+    const warehouseRoofMat = trackMat(new THREE.MeshStandardMaterial({ map: metalWallTex, color: '#64748b', roughness: 0.5, metalness: 0.52 }));
+    const steelBeamMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.65 }));
+    const warehouseDoorMat = trackMat(new THREE.MeshStandardMaterial({ map: metalWallTex, color: '#94a3b8', roughness: 0.42, metalness: 0.55 }));
+    const storageCrateMat = trackMat(new THREE.MeshStandardMaterial({ map: crateTex, roughness: 0.82 }));
+    const cargoCrateAltMat = trackMat(new THREE.MeshStandardMaterial({ color: '#3b5249', roughness: 0.68, metalness: 0.2 }));
+
+    const addSegmentedWallWithTrim = (
+      baseId: string,
+      cx: number,
+      cz: number,
+      spanLen: number,
+      alongAxis: 'x' | 'z',
+      floorY: number,
+      storyH: number,
+      thickness: number,
+      mat: THREE.Material,
+      trimMat: THREE.Material,
+      openings: {
+        offset: number;
+        width: number;
+        sillH: number;
+        topH: number;
+        isWindow?: boolean;
+      }[],
+    ) => {
+      const halfSpan = spanLen / 2;
+      const sorted = openings.slice().sort((a, b) => a.offset - b.offset);
+      let cursor = -halfSpan;
+      let segIdx = 0;
+
+      const placeRect = (
+        localCenter: number,
+        segLen: number,
+        baseY: number,
+        segH: number,
+        tag: string,
+      ) => {
+        if (segLen <= 0.04 || segH <= 0.04) return;
+        const wx = alongAxis === 'x' ? cx + localCenter : cx;
+        const wz = alongAxis === 'x' ? cz : cz + localCenter;
+        const w = alongAxis === 'x' ? segLen : thickness;
+        const d = alongAxis === 'x' ? thickness : segLen;
+        addBox(`${baseId}_${tag}_${segIdx++}`, wx, baseY, wz, w, segH, d, mat);
+      };
+
+      for (const op of sorted) {
+        const opStart = op.offset - op.width / 2;
+        const opEnd = op.offset + op.width / 2;
+        if (opStart > cursor + 0.04) {
+          const solidLen = opStart - cursor;
+          placeRect(cursor + solidLen / 2, solidLen, floorY, storyH, 's');
+        }
+        if (op.sillH > 0.04) {
+          placeRect(op.offset, op.width, floorY, op.sillH, 'sill');
+        }
+        const headerH = storyH - op.topH;
+        if (headerH > 0.04) {
+          placeRect(op.offset, op.width, floorY + op.topH, headerH, 'hdr');
+        }
+
+        const wx = alongAxis === 'x' ? cx + op.offset : cx;
+        const wz = alongAxis === 'x' ? cz : cz + op.offset;
+        const fw = alongAxis === 'x' ? op.width + 0.14 : thickness + 0.12;
+        const fd = alongAxis === 'x' ? thickness + 0.12 : op.width + 0.14;
+        if (op.sillH > 0.04) {
+          addBox(`${baseId}_trimS_${segIdx}`, wx, floorY + op.sillH - 0.06, wz, fw, 0.08, fd, trimMat, {
+            noCollider: true,
+            blocksBullets: false,
+            castShadow: false,
+          });
+        }
+        addBox(`${baseId}_trimT_${segIdx}`, wx, floorY + op.topH, wz, fw, 0.09, fd, trimMat, {
+          noCollider: true,
+          blocksBullets: false,
+          castShadow: false,
+        });
+
+        if (op.isWindow) {
+          windows.push({
+            id: `${baseId}_win_${windows.length}`,
+            x: wx,
+            z: wz,
+            crossAxis: alongAxis === 'x' ? 'z' : 'x',
+            width: op.width,
+            wallHalfThickness: thickness * 0.5,
+            floorY,
+            sillY: floorY + op.sillH,
+            topY: floorY + op.topH,
+          });
+        }
+        cursor = Math.max(cursor, opEnd);
+      }
+      if (cursor < halfSpan - 0.04) {
+        const solidLen = halfSpan - cursor;
+        placeRect(cursor + solidLen / 2, solidLen, floorY, storyH, 'e');
+      }
+    };
+
+    const addInteractiveHingedDoor = (
+      id: string,
+      cx: number,
+      floorY: number,
+      cz: number,
+      doorW: number,
+      doorH: number,
+      alongAxis: 'x' | 'z',
+    ) => {
+      const hingeGroup = new THREE.Group();
+      const panelThick = 0.1;
+      const hingeOffset = -doorW / 2 + 0.04;
+      hingeGroup.position.set(
+        alongAxis === 'x' ? cx + hingeOffset : cx,
+        floorY,
+        alongAxis === 'x' ? cz : cz + hingeOffset,
+      );
+
+      const leafGeo = trackGeo(
+        alongAxis === 'x'
+          ? new THREE.BoxGeometry(doorW - 0.06, doorH - 0.06, panelThick)
+          : new THREE.BoxGeometry(panelThick, doorH - 0.06, doorW - 0.06),
+      );
+      const leafMesh = new THREE.Mesh(leafGeo, doorWoodMat);
+      leafMesh.position.set(
+        alongAxis === 'x' ? (doorW - 0.06) / 2 : 0,
+        doorH / 2,
+        alongAxis === 'x' ? 0 : (doorW - 0.06) / 2,
+      );
+      leafMesh.castShadow = true;
+      leafMesh.receiveShadow = true;
+      hingeGroup.add(leafMesh);
+
+      const handleGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.06, 0.18));
+      const handle = new THREE.Mesh(handleGeo, doorHandleMat);
+      handle.position.set(
+        alongAxis === 'x' ? doorW - 0.24 : 0,
+        1.05,
+        alongAxis === 'x' ? 0 : doorW - 0.24,
+      );
+      hingeGroup.add(handle);
+
+      group.add(hingeGroup);
+      bulletMeshes.push(leafMesh);
+
+      const col: AabbCollider = {
+        id: `${id}_col`,
+        minX: cx - (alongAxis === 'x' ? doorW / 2 : 0.16),
+        maxX: cx + (alongAxis === 'x' ? doorW / 2 : 0.16),
+        minY: floorY,
+        maxY: floorY + doorH,
+        minZ: cz - (alongAxis === 'x' ? 0.16 : doorW / 2),
+        maxZ: cz + (alongAxis === 'x' ? 0.16 : doorW / 2),
+        isWalkableTop: false,
+        blocksBullets: true,
+        disabled: false,
+      };
+      colliders.push(col);
+
+      doors.push({
+        id,
+        x: cx,
+        y: floorY,
+        z: cz,
+        kind: 'hinged',
+        crossAxis: alongAxis === 'x' ? 'z' : 'x',
+        width: doorW,
+        isOpen: false,
+        openProgress01: 0,
+        collider: col,
+        pivot: hingeGroup,
+      });
+    };
+
+    const addInteractiveDoubleBayDoor = (
+      id: string,
+      cx: number,
+      floorY: number,
+      cz: number,
+      totalW: number,
+      doorH: number,
+      alongAxis: 'x' | 'z',
+    ) => {
+      const halfW = totalW / 2;
+      const thick = 0.14;
+      const geo = trackGeo(
+        alongAxis === 'x'
+          ? new THREE.BoxGeometry(halfW - 0.03, doorH - 0.05, thick)
+          : new THREE.BoxGeometry(thick, doorH - 0.05, halfW - 0.03),
+      );
+      const panelA = new THREE.Mesh(geo, warehouseDoorMat);
+      const panelB = new THREE.Mesh(geo, warehouseDoorMat);
+      panelA.castShadow = true;
+      panelB.castShadow = true;
+
+      const offsetClose = halfW / 2;
+      panelA.position.set(
+        alongAxis === 'x' ? cx - offsetClose : cx,
+        floorY + doorH / 2,
+        alongAxis === 'x' ? cz : cz - offsetClose,
+      );
+      panelB.position.set(
+        alongAxis === 'x' ? cx + offsetClose : cx,
+        floorY + doorH / 2,
+        alongAxis === 'x' ? cz : cz + offsetClose,
+      );
+      group.add(panelA, panelB);
+      bulletMeshes.push(panelA, panelB);
+
+      const col: AabbCollider = {
+        id: `${id}_col`,
+        minX: cx - (alongAxis === 'x' ? halfW : 0.22),
+        maxX: cx + (alongAxis === 'x' ? halfW : 0.22),
+        minY: floorY,
+        maxY: floorY + doorH,
+        minZ: cz - (alongAxis === 'x' ? 0.22 : halfW),
+        maxZ: cz + (alongAxis === 'x' ? 0.22 : halfW),
+        isWalkableTop: false,
+        blocksBullets: true,
+        disabled: false,
+      };
+      colliders.push(col);
+
+      doors.push({
+        id,
+        x: cx,
+        y: floorY,
+        z: cz,
+        kind: 'sliding_double',
+        crossAxis: alongAxis === 'x' ? 'z' : 'x',
+        width: totalW,
+        isOpen: false,
+        openProgress01: 0,
+        collider: col,
+        pivot: panelA,
+        secondaryPanel: panelB,
+        closedOffsetA: alongAxis === 'x' ? cx : cz,
+        openOffsetA: halfW * 0.94,
+        slideAxis: alongAxis,
+      });
+    };
+
+    const addSlopeAdaptiveFoundation = (
+      id: string,
+      cx: number,
+      cz: number,
+      W: number,
+      D: number,
+      doorDirZ: 1 | -1,
+    ): {
+      floorY: number;
+      slopeMode: 'flush' | 'pillars' | 'retaining';
+      lowerDeckY: number;
+    } => {
+      const stats = getBuildingFootprintTerrainStats('battle_island', cx, cz, W * 0.5, D * 0.5);
+      const baseDepth = stats.minH - 1.6;
+
+      if (stats.avgSlopeDeg < 15) {
+        const floorY = stats.centerH + 0.22;
+        const plinthH = floorY - baseDepth;
+        addBox(`${id}_plinth`, cx, baseDepth, cz, W + 0.5, plinthH, D + 0.5, concreteMat, {
+          walkableTop: true,
+          stepClimbable: true,
+          castShadow: false,
+        });
+        return { floorY, slopeMode: 'flush', lowerDeckY: floorY };
+      }
+
+      if (stats.avgSlopeDeg <= 30) {
+        // Medium slope (15°–30°): Elevated Structural Concrete Pillars + Downhill Entry Steps
+        const floorY = stats.maxH + 0.22;
+        addBox(`${id}_deck`, cx, floorY - 0.36, cz, W + 0.4, 0.36, D + 0.4, concreteMat, {
+          walkableTop: true,
+          stepClimbable: true,
+        });
+        for (const sx of [-1, 0, 1]) {
+          for (const sz of [-1, 1]) {
+            const px = cx + sx * (W * 0.44);
+            const pz = cz + sz * (D * 0.44);
+            const pilH = floorY - 0.36 - baseDepth;
+            addBox(`${id}_pil_${sx}_${sz}`, px, baseDepth, pz, 0.72, pilH, 0.72, retainingMat, {
+              walkableTop: false,
+              castShadow: false,
+            });
+          }
+        }
+        const entryZ = cz + doorDirZ * (D * 0.5 + 0.4);
+        const groundAtEntry = getTerrainHeight('battle_island', cx, entryZ + doorDirZ * 2.2);
+        const rise = Math.max(0.25, floorY - groundAtEntry);
+        const stepCount = Math.min(12, Math.max(3, Math.ceil(rise / 0.35)));
+        for (let s = 0; s < stepCount; s++) {
+          const frac = (stepCount - s) / stepCount;
+          const sz = entryZ + doorDirZ * (s * 0.62 + 0.35);
+          const sy = groundAtEntry + rise * frac;
+          addBox(`${id}_ent_st_${s}`, cx, baseDepth, sz, 2.8, sy - baseDepth, 0.66, stairMat, {
+            walkableTop: true,
+            stepClimbable: true,
+            castShadow: false,
+          });
+        }
+        return { floorY, slopeMode: 'pillars', lowerDeckY: floorY };
+      }
+
+      // Steep slope (> 30°): Multi-level stepped foundation + deep downhill Retaining Walls
+      const upperY = stats.maxH + 0.16;
+      const lowerY = Math.max(stats.minH + 0.75, upperY - 1.15);
+      addBox(`${id}_ret_wall`, cx, baseDepth, cz, W + 0.7, lowerY - baseDepth, D + 0.7, retainingMat, {
+        walkableTop: true,
+        stepClimbable: true,
+      });
+      const porchZ = cz + doorDirZ * (D * 0.5 + 1.45);
+      addBox(`${id}_low_terrace`, cx, baseDepth, porchZ, W + 0.5, lowerY - baseDepth, 2.6, concreteMat, {
+        walkableTop: true,
+        stepClimbable: true,
+      });
+      addBox(`${id}_up_terrace`, cx, lowerY - 0.1, cz - doorDirZ * 0.4, W + 0.3, upperY - lowerY + 0.1, D - 0.8, concreteMat, {
+        walkableTop: true,
+        stepClimbable: true,
+      });
+      for (let s = 0; s < 4; s++) {
+        const stepTop = lowerY + ((upperY - lowerY) * (4 - s)) / 4;
+        addBox(
+          `${id}_ml_st_${s}`,
+          cx + 1.2,
+          baseDepth,
+          porchZ + doorDirZ * (s * 0.58 + 0.4),
+          2.6,
+          stepTop - baseDepth,
+          0.62,
+          stairMat,
+          { walkableTop: true, stepClimbable: true, castShadow: false },
+        );
+      }
+      return { floorY: upperY, slopeMode: 'retaining', lowerDeckY: lowerY };
+    };
+
+    // Archetype 1: Small House (6×8m, 3m height, triangular pitched wood roof, 3 open vaultable windows, 1 interactive hinged door)
+    const addSmallHouse = (id: string, cx: number, cz: number, doorFace: 'south' | 'north' = 'south') => {
+      const W = 6.0;
+      const D = 8.0;
+      const storyH = 3.0;
+      const wallT = 0.36;
+      const doorDirZ: 1 | -1 = doorFace === 'south' ? 1 : -1;
+      const { floorY } = addSlopeAdaptiveFoundation(id, cx, cz, W, D, doorDirZ);
+
+      const frontZ = cz + doorDirZ * (D * 0.5);
+      const backZ = cz - doorDirZ * (D * 0.5);
+
+      addSegmentedWallWithTrim(`${id}_f`, cx, frontZ, W, 'x', floorY, storyH, wallT, stuccoMat, trimWoodMat, [
+        { offset: 0, width: 1.7, sillH: 0, topH: 2.38, isWindow: false },
+      ]);
+      addInteractiveHingedDoor(`${id}_door`, cx, floorY, frontZ, 1.7, 2.38, 'x');
+
+      addSegmentedWallWithTrim(`${id}_b`, cx, backZ, W, 'x', floorY, storyH, wallT, stuccoMat, trimWoodMat, [
+        { offset: 0, width: 2.2, sillH: 0.9, topH: 2.32, isWindow: true },
+      ]);
+      addSegmentedWallWithTrim(`${id}_w`, cx - W * 0.5, cz, D, 'z', floorY, storyH, wallT, stuccoMat, trimWoodMat, [
+        { offset: 0, width: 2.4, sillH: 0.9, topH: 2.32, isWindow: true },
+      ]);
+      addSegmentedWallWithTrim(`${id}_e`, cx + W * 0.5, cz, D, 'z', floorY, storyH, wallT, stuccoMat, trimWoodMat, [
+        { offset: 0, width: 2.4, sillH: 0.9, topH: 2.32, isWindow: true },
+      ]);
+
+      const roofBaseY = floorY + storyH;
+      const roofPeakH = 1.65;
+      const halfSpanX = W * 0.5 + 0.55;
+      const slopeLen = Math.hypot(halfSpanX, roofPeakH);
+      const slopeAng = Math.atan2(roofPeakH, halfSpanX);
+      for (const side of [-1, 1]) {
+        const slopeGeo = new THREE.BoxGeometry(slopeLen, 0.18, D + 1.0);
+        enqueueStaticGeo(
+          slopeGeo,
+          cx + side * (halfSpanX * 0.5 - 0.12),
+          roofBaseY + roofPeakH * 0.5 + 0.04,
+          cz,
+          0,
+          0,
+          -side * slopeAng,
+          woodRoofMat,
+          true,
+          true,
+          true,
+        );
+      }
+      const gableShape = new THREE.Shape();
+      gableShape.moveTo(-W * 0.5, 0);
+      gableShape.lineTo(W * 0.5, 0);
+      gableShape.lineTo(0, roofPeakH);
+      gableShape.closePath();
+      const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.3, bevelEnabled: false });
+      for (const sz of [-1, 1]) {
+        enqueueStaticGeo(gableGeo, cx, roofBaseY, cz + sz * (D * 0.5) - 0.15, 0, 0, 0, stuccoMat, true, true, true);
+      }
+    };
+
+    // Archetype 2: Medium Residential Building (12×20m, 3 stories = 9.6m tall, flat sniper rooftop + parapet, windows & switchback stairs)
+    const addResidentialBlock = (id: string, cx: number, cz: number, doorFace: 'south' | 'north' = 'south') => {
+      const W = 12.0;
+      const D = 20.0;
+      const stories = 3;
+      const storyH = 3.2;
+      const wallT = 0.42;
+      const doorDirZ: 1 | -1 = doorFace === 'south' ? 1 : -1;
+      const { floorY } = addSlopeAdaptiveFoundation(id, cx, cz, W, D, doorDirZ);
+
+      const stairW = 2.6;
+      const stairZMin = cz - 4.0;
+      const stairZMax = cz + 4.0;
+      const stairRun = 5.4;
+
+      for (let st = 0; st < stories; st++) {
+        const sy = floorY + st * storyH;
+        const frontZ = cz + doorDirZ * (D * 0.5);
+        const backZ = cz - doorDirZ * (D * 0.5);
+
+        addSegmentedWallWithTrim(
+          `${id}_s${st}_f`,
+          cx,
+          frontZ,
+          W,
+          'x',
+          sy,
+          storyH,
+          wallT,
+          stuccoMidMat,
+          steelBeamMat,
+          st === 0
+            ? [
+                { offset: -2.9, width: 2.4, sillH: 0.92, topH: 2.38, isWindow: true },
+                { offset: 0, width: 2.0, sillH: 0, topH: 2.45, isWindow: false },
+                { offset: 2.9, width: 2.4, sillH: 0.92, topH: 2.38, isWindow: true },
+              ]
+            : [
+                { offset: -3.2, width: 2.4, sillH: 0.92, topH: 2.38, isWindow: true },
+                { offset: 0, width: 2.4, sillH: 0.92, topH: 2.38, isWindow: true },
+                { offset: 3.2, width: 2.4, sillH: 0.92, topH: 2.38, isWindow: true },
+              ],
+        );
+        addSegmentedWallWithTrim(
+          `${id}_s${st}_b`,
+          cx,
+          backZ,
+          W,
+          'x',
+          sy,
+          storyH,
+          wallT,
+          stuccoMidMat,
+          steelBeamMat,
+          st === 0
+            ? [
+                { offset: -2.8, width: 2.4, sillH: 0.92, topH: 2.38, isWindow: true },
+                { offset: 0, width: 2.0, sillH: 0, topH: 2.45, isWindow: false },
+                { offset: 2.8, width: 2.4, sillH: 0.92, topH: 2.38, isWindow: true },
+              ]
+            : [
+                { offset: -3.2, width: 2.4, sillH: 0.92, topH: 2.38, isWindow: true },
+                { offset: 3.2, width: 2.4, sillH: 0.92, topH: 2.38, isWindow: true },
+              ],
+        );
+        if (st === 0) {
+          addInteractiveHingedDoor(`${id}_door_f`, cx, sy, frontZ, 2.0, 2.45, 'x');
+          addInteractiveHingedDoor(`${id}_door_b`, cx, sy, backZ, 2.0, 2.45, 'x');
+        }
+
+        addSegmentedWallWithTrim(`${id}_s${st}_w`, cx - W * 0.5, cz, D, 'z', sy, storyH, wallT, stuccoMidMat, steelBeamMat, [
+          { offset: -5.8, width: 2.5, sillH: 0.92, topH: 2.38, isWindow: true },
+          { offset: 0, width: 2.5, sillH: 0.92, topH: 2.38, isWindow: true },
+          { offset: 5.8, width: 2.5, sillH: 0.92, topH: 2.38, isWindow: true },
+        ]);
+        addSegmentedWallWithTrim(`${id}_s${st}_e`, cx + W * 0.5, cz, D, 'z', sy, storyH, wallT, stuccoMidMat, steelBeamMat, [
+          { offset: -5.8, width: 2.5, sillH: 0.92, topH: 2.38, isWindow: true },
+          { offset: 0, width: 2.5, sillH: 0.92, topH: 2.38, isWindow: true },
+          { offset: 5.8, width: 2.5, sillH: 0.92, topH: 2.38, isWindow: true },
+        ]);
+
+        const nextY = sy + storyH;
+        addBox(`${id}_slab_${st}_n`, cx, nextY - 0.24, cz - 7.0, W - 0.2, 0.24, 6.0, concreteMat, { walkableTop: true });
+        addBox(`${id}_slab_${st}_s`, cx, nextY - 0.24, cz + 7.0, W - 0.2, 0.24, 6.0, concreteMat, { walkableTop: true });
+        addBox(`${id}_slab_${st}_w`, cx - 1.8, nextY - 0.24, cz, W - 3.8, 0.24, 8.0, concreteMat, { walkableTop: true });
+
+        const steps = 11;
+        const dirSign = st % 2 === 0 ? -1 : 1;
+        const startZ = dirSign < 0 ? stairZMax - 0.9 : stairZMin + 0.9;
+        const stepRun = stairRun / steps;
+        const stepRise = storyH / steps;
+        for (let s = 0; s < steps; s++) {
+          const sz = startZ + dirSign * (s + 0.5) * stepRun;
+          const topY = sy + (s + 1) * stepRise;
+          addBox(`${id}_st_${st}_${s}`, cx + 4.3, sy, sz, stairW, topY - sy, stepRun + 0.08, stairMat, {
+            walkableTop: true,
+            stepClimbable: true,
+            castShadow: false,
+          });
+        }
+      }
+
+      const roofY = floorY + stories * storyH;
+      addBox(`${id}_rp_n`, cx, roofY, cz - D * 0.5 + 0.18, W, 0.98, 0.36, concreteMat, { walkableTop: false });
+      addBox(`${id}_rp_s`, cx, roofY, cz + D * 0.5 - 0.18, W, 0.98, 0.36, concreteMat, { walkableTop: false });
+      addBox(`${id}_rp_w`, cx - W * 0.5 + 0.18, roofY, cz, 0.36, 0.98, D, concreteMat, { walkableTop: false });
+      addBox(`${id}_rp_e`, cx + W * 0.5 - 0.18, roofY, cz, 0.36, 0.98, D, concreteMat, { walkableTop: false });
+    };
+
+    // Archetype 3: Industrial Warehouse (30×40m, 15m tall, sloped metal roof, double-bay sliding doors, interior cover crates)
+    const addIndustrialWarehouse = (id: string, cx: number, cz: number) => {
+      const W = 30.0;
+      const D = 40.0;
+      const eaveH = 11.4;
+      const ridgeH = 15.0;
+      const wallT = 0.52;
+      const { floorY } = addSlopeAdaptiveFoundation(id, cx, cz, W, D, 1);
+
+      addSegmentedWallWithTrim(`${id}_s`, cx, cz + D * 0.5, W, 'x', floorY, eaveH, wallT, warehouseWallMat, steelBeamMat, [
+        { offset: -9.5, width: 2.6, sillH: 1.0, topH: 2.5, isWindow: true },
+        { offset: 0, width: 4.4, sillH: 0, topH: 3.8, isWindow: false },
+        { offset: 9.5, width: 2.6, sillH: 1.0, topH: 2.5, isWindow: true },
+      ]);
+      addSegmentedWallWithTrim(`${id}_n`, cx, cz - D * 0.5, W, 'x', floorY, eaveH, wallT, warehouseWallMat, steelBeamMat, [
+        { offset: -9.5, width: 2.6, sillH: 1.0, topH: 2.5, isWindow: true },
+        { offset: 0, width: 4.4, sillH: 0, topH: 3.8, isWindow: false },
+        { offset: 9.5, width: 2.6, sillH: 1.0, topH: 2.5, isWindow: true },
+      ]);
+      addInteractiveDoubleBayDoor(`${id}_bay_s`, cx, floorY, cz + D * 0.5, 4.4, 3.8, 'x');
+      addInteractiveDoubleBayDoor(`${id}_bay_n`, cx, floorY, cz - D * 0.5, 4.4, 3.8, 'x');
+
+      addSegmentedWallWithTrim(`${id}_w`, cx - W * 0.5, cz, D, 'z', floorY, eaveH, wallT, warehouseWallMat, steelBeamMat, [
+        { offset: -12, width: 2.2, sillH: 0, topH: 2.55, isWindow: false },
+        { offset: 0, width: 3.0, sillH: 1.0, topH: 2.5, isWindow: true },
+        { offset: 12, width: 3.0, sillH: 1.0, topH: 2.5, isWindow: true },
+      ]);
+      addSegmentedWallWithTrim(`${id}_e`, cx + W * 0.5, cz, D, 'z', floorY, eaveH, wallT, warehouseWallMat, steelBeamMat, [
+        { offset: -12, width: 3.0, sillH: 1.0, topH: 2.5, isWindow: true },
+        { offset: 0, width: 3.0, sillH: 1.0, topH: 2.5, isWindow: true },
+        { offset: 12, width: 2.2, sillH: 0, topH: 2.55, isWindow: false },
+      ]);
+      addInteractiveHingedDoor(`${id}_side_w`, cx - W * 0.5, floorY, cz - 12, 2.2, 2.55, 'z');
+      addInteractiveHingedDoor(`${id}_side_e`, cx + W * 0.5, floorY, cz + 12, 2.2, 2.55, 'z');
+
+      const roofPeakAdd = ridgeH - eaveH;
+      const halfSpanX = W * 0.5 + 0.9;
+      const slopeLen = Math.hypot(halfSpanX, roofPeakAdd);
+      const slopeAng = Math.atan2(roofPeakAdd, halfSpanX);
+      for (const side of [-1, 1]) {
+        const roofGeo = new THREE.BoxGeometry(slopeLen, 0.28, D + 1.2);
+        enqueueStaticGeo(
+          roofGeo,
+          cx + side * (halfSpanX * 0.5 - 0.15),
+          floorY + eaveH + roofPeakAdd * 0.5,
+          cz,
+          0,
+          0,
+          -side * slopeAng,
+          warehouseRoofMat,
+          true,
+          true,
+          true,
+        );
+      }
+      const whGableShape = new THREE.Shape();
+      whGableShape.moveTo(-W * 0.5, 0);
+      whGableShape.lineTo(W * 0.5, 0);
+      whGableShape.lineTo(0, roofPeakAdd);
+      whGableShape.closePath();
+      const whGableGeo = new THREE.ExtrudeGeometry(whGableShape, { depth: 0.42, bevelEnabled: false });
+      for (const sz of [-1, 1]) {
+        enqueueStaticGeo(whGableGeo, cx, floorY + eaveH, cz + sz * (D * 0.5) - 0.21, 0, 0, 0, warehouseWallMat, true, true, true);
+      }
+
+      for (const rz of [-12, 0, 12]) {
+        addBox(`${id}_col_w_${rz}`, cx - 9.5, floorY, cz + rz, 0.58, eaveH, 0.58, steelBeamMat);
+        addBox(`${id}_col_e_${rz}`, cx + 9.5, floorY, cz + rz, 0.58, eaveH, 0.58, steelBeamMat);
+      }
+
+      addBox(`${id}_cr1`, cx - 5.5, floorY, cz - 8.5, 3.8, 1.55, 2.4, storageCrateMat);
+      addBox(`${id}_cr2`, cx + 5.5, floorY, cz - 8.5, 3.8, 1.55, 2.4, cargoCrateAltMat);
+      addBox(`${id}_cr3`, cx - 5.5, floorY, cz + 8.5, 3.8, 1.55, 2.4, cargoCrateAltMat);
+      addBox(`${id}_cr4`, cx + 5.5, floorY, cz + 8.5, 3.8, 1.55, 2.4, storageCrateMat);
+      addBox(`${id}_cr5`, cx - 10.5, floorY, cz + 2.0, 2.8, 2.5, 6.2, cargoCrateAltMat);
+      addBox(`${id}_cr6`, cx + 10.5, floorY, cz - 2.0, 2.8, 2.5, 6.2, storageCrateMat);
+      addBox(`${id}_cr7`, cx - 2.5, floorY, cz, 1.8, 1.35, 2.2, storageCrateMat);
+      addBox(`${id}_cr8`, cx + 2.5, floorY, cz, 1.8, 1.35, 2.2, storageCrateMat);
+    };
+
+    // Archetype 4: Watch Tower (6×6m, 14–18m tall, internal switchback stairs, upper sniper platform)
+    const addWatchTower = (id: string, cx: number, cz: number, towerHeight = 14.4) => {
+      const W = 6.0;
+      const D = 6.0;
+      const { floorY } = addSlopeAdaptiveFoundation(id, cx, cz, W, D, 1);
+
+      const colH = towerHeight;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          addBox(`${id}_col_${sx}_${sz}`, cx + sx * 2.75, floorY, cz + sz * 2.75, 0.5, colH, 0.5, steelBeamMat);
+        }
+      }
+
+      const deckY = floorY + (colH - 2.4);
+      const flights = Math.max(4, Math.round((deckY - floorY) / 3.0));
+      const flightRise = (deckY - floorY) / flights;
+      const stepsPerFlight = 9;
+
+      for (let f = 0; f < flights; f++) {
+        const fBaseY = floorY + f * flightRise;
+        const fTopY = floorY + (f + 1) * flightRise;
+        const side = f % 2 === 0 ? -1 : 1;
+        const stairX = cx + side * 1.1;
+        const dirZ = f % 2 === 0 ? -1 : 1;
+        const landingZ = cz + dirZ * 1.85;
+
+        for (let s = 0; s < stepsPerFlight; s++) {
+          const t = (s + 0.5) / stepsPerFlight;
+          const sz = cz - dirZ * 1.35 + dirZ * (t * 2.7);
+          const stepY = fBaseY + ((s + 1) / stepsPerFlight) * flightRise;
+          addBox(`${id}_f${f}_s${s}`, stairX, fBaseY, sz, 2.0, stepY - fBaseY, 0.38, stairMat, {
+            walkableTop: true,
+            stepClimbable: true,
+            castShadow: false,
+          });
+        }
+        if (f < flights - 1) {
+          addBox(`${id}_f${f}_land`, cx, fTopY - 0.22, landingZ, 4.4, 0.22, 1.45, concreteMat, {
+            walkableTop: true,
+            stepClimbable: true,
+            castShadow: false,
+          });
+        }
+      }
+
+      addBox(`${id}_deck_w`, cx - 1.1, deckY - 0.24, cz, 2.6, 0.24, 5.4, concreteMat, { walkableTop: true });
+      addBox(`${id}_deck_n`, cx + 1.1, deckY - 0.24, cz - 1.85, 2.0, 0.24, 1.7, concreteMat, { walkableTop: true });
+      addBox(`${id}_deck_s`, cx + 1.1, deckY - 0.24, cz + 1.85, 2.0, 0.24, 1.7, concreteMat, { walkableTop: true });
+
+      addBox(`${id}_rail_n`, cx, deckY, cz - 2.8, 5.6, 0.96, 0.22, steelBeamMat, { walkableTop: false });
+      addBox(`${id}_rail_s`, cx, deckY, cz + 2.8, 5.6, 0.96, 0.22, steelBeamMat, { walkableTop: false });
+      addBox(`${id}_rail_w`, cx - 2.8, deckY, cz, 0.22, 0.96, 5.6, steelBeamMat, { walkableTop: false });
+      addBox(`${id}_rail_e`, cx + 2.8, deckY, cz, 0.22, 0.96, 5.6, steelBeamMat, { walkableTop: false });
+
+      addBox(`${id}_roof`, cx, floorY + colH, cz, 6.4, 0.24, 6.4, woodRoofMat, { walkableTop: true });
+    };
+
+    // A) Flat City Zone (0°–4° slope)
+    addResidentialBlock('bi_res_1', 18, 22, 'north');
+    addResidentialBlock('bi_res_2', -18, -18, 'south');
+    addSmallHouse('bi_sh_city1', -20, 22, 'south');
+    addSmallHouse('bi_sh_city2', 18, -18, 'south');
+    addSmallHouse('bi_sh_city3', -38, -16, 'south');
+
+    // B) East Industrial Zone (30×40m Warehouse with sliding double doors & interior cover crates)
+    addIndustrialWarehouse('bi_wh_east', 88, -4);
+
+    // C) Gentle Hills Zone (5°–15°)
+    addWatchTower('bi_wt_west_hill', -96, 4, 14.4);
+    addSmallHouse('bi_sh_hill_nw', -80, -34, 'south');
+
+    // D) Medium & Steep Mountain Zone (15°–30° Pillars + >30° Multi-Level Retaining Walls)
+    addSmallHouse('bi_sh_med_slope', -52, -88, 'south');
+    addWatchTower('bi_wt_mtn_nw', -68, -98, 16.4);
+    addSmallHouse('bi_sh_steep_slope', 66, -88, 'south');
+    addWatchTower('bi_wt_mtn_ne', 84, -96, 17.6);
+
+    // E) Coastal Beach Zone
+    addSmallHouse('bi_sh_coast_w', -36, 90, 'north');
+    addSmallHouse('bi_sh_coast_e', 36, 90, 'north');
+    addWatchTower('bi_wt_coast', 0, 98, 13.6);
+
+    // Terrain-hugging instanced trees
+    const treeCount = 72;
+    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.36, 3.2, 6));
+    const crownGeo = trackGeo(new THREE.ConeGeometry(1.9, 4.2, 7));
+    const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4a3525', roughness: 0.9 }));
+    const crownMat = trackMat(new THREE.MeshStandardMaterial({ color: '#3b6837', roughness: 0.82 }));
+    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
+    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
+    trunks.castShadow = false;
+    crowns.castShadow = false;
+    let placedTrees = 0;
+    for (let i = 0; i < 220 && placedTrees < treeCount; i++) {
+      const ang = (i * 137.5 * Math.PI) / 180;
+      const rad = 52 + ((i * 29) % 88);
+      const px = Math.cos(ang) * rad;
+      const pz = Math.sin(ang) * rad;
+      if (Math.abs(px) < 48 && Math.abs(pz) < 44) continue;
+      if (px > 68 && px < 110 && pz > -28 && pz < 22) continue;
+      if (Math.hypot(px - -96, pz - 4) < 8 || Math.hypot(px - -68, pz - -98) < 8 || Math.hypot(px - 84, pz - -96) < 8) continue;
+      const gy = getTerrainHeight('battle_island', px, pz);
+      if (gy < 1.2 || gy > 16.0) continue;
+      const scale = 0.85 + ((i * 13) % 30) / 100;
+      _dummy.position.set(px, gy + 1.5 * scale, pz);
+      _dummy.scale.set(scale, scale, scale);
+      _dummy.rotation.set(0, ang, 0);
+      _dummy.updateMatrix();
+      trunks.setMatrixAt(placedTrees, _dummy.matrix);
+      _dummy.position.set(px, gy + 4.3 * scale, pz);
+      _dummy.scale.set(scale * 1.1, scale, scale * 1.1);
+      _dummy.updateMatrix();
+      crowns.setMatrixAt(placedTrees, _dummy.matrix);
+      _tmpCol.set('#3b6837').offsetHSL(0, 0, ((placedTrees % 5) - 2) * 0.028);
+      crowns.setColorAt(placedTrees, _tmpCol);
+      placedTrees++;
+    }
+    trunks.count = placedTrees;
+    crowns.count = placedTrees;
+    trunks.instanceMatrix.needsUpdate = true;
+    crowns.instanceMatrix.needsUpdate = true;
+    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+    trunks.computeBoundingSphere();
+    crowns.computeBoundingSphere();
+    group.add(trunks, crowns);
   } else if (mapId === 'tower_room') {
     const floorTex = trackTex(
       createCanvasTexture(
@@ -1105,6 +2038,7 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     group,
     colliders,
     windows,
+    doors,
     bulletMeshes,
     update,
     dispose: () => {

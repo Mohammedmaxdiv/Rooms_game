@@ -340,6 +340,7 @@ export default function App() {
         moveX: mx,
         moveY: my,
         isCrouching: keys.has('KeyC'),
+        isRunningHold: keys.has('ShiftLeft') || keys.has('ShiftRight'),
       });
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -359,6 +360,7 @@ export default function App() {
         if (e.code === 'KeyG') engine.setInputState({ glooQueued: true });
         if (e.code === 'KeyX') engine.setInputState({ glooCancelQueued: true });
         if (e.code === 'KeyE') engine.setInputState({ lootQueued: true });
+        if (e.code === 'KeyF') engine.setInputState({ doorInteractQueued: true });
         if (e.code === 'KeyQ') engine.setInputState({ switchWeaponQueued: true });
       }
       syncKeys();

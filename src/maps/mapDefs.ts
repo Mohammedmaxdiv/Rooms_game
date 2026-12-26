@@ -17,6 +17,7 @@ export interface AabbCollider {
   isWalkableTop?: boolean;
   stepClimbable?: boolean;
   blocksBullets?: boolean;
+  disabled?: boolean;
 }
 
 export interface WindowOpening {
@@ -32,6 +33,26 @@ export interface WindowOpening {
   floorY: number;
   sillY: number;
   topY: number;
+}
+
+export interface InteractiveDoorDef {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  kind: 'hinged' | 'sliding_double';
+  crossAxis: 'x' | 'z';
+  width: number;
+  isOpen: boolean;
+  openProgress01: number;
+  collider: AabbCollider;
+  /** Animated Object3D (hinge pivot for hinged doors; or main sliding panel) */
+  pivot: unknown;
+  /** Optional second door wing for warehouse double-bay sliding doors */
+  secondaryPanel?: unknown;
+  closedOffsetA?: number;
+  openOffsetA?: number;
+  slideAxis?: 'x' | 'z';
 }
 
 export interface MapDefinition {
@@ -53,6 +74,60 @@ export interface MapDefinition {
 }
 
 export const MAP_DEFS: Record<MapId, MapDefinition> = {
+  battle_island: {
+    id: 'battle_island',
+    nameAr: 'جزيرة المعركة 300×300',
+    nameEn: 'BATTLE ISLAND 300×300',
+    subtitleAr: 'خريطة باتل رويال 300×300م: مدينة مسطحة، تلال، جبال منحدرة، ساحل، مستودعات، وأبراج مراقبة',
+    subtitleEn: '300×300m BR terrain: flat city, rolling hills, steep mountains, coast, warehouses & watch towers',
+    arenaHalfSize: 150,
+    skyTopHex: '#1d568a',
+    skyHorizonHex: '#c6e2f5',
+    fogHex: '#b4d3e8',
+    fogDensity: 0.0018,
+    alphaSpawns: [
+      { x: -36, y: 2.0, z: 20 },
+      { x: -36, y: 2.0, z: 30 },
+      { x: -44, y: 2.0, z: 16 },
+      { x: -28, y: 2.0, z: 36 },
+    ],
+    bravoSpawns: [
+      { x: 36, y: 2.0, z: -14 },
+      { x: 36, y: 2.0, z: -24 },
+      { x: 44, y: 2.0, z: -12 },
+      { x: 28, y: 2.0, z: -30 },
+    ],
+    lootSpawns: [
+      // City small houses & 3-story residential floors (High density)
+      { x: -20, y: 2.25, z: 22 },
+      { x: 18, y: 2.25, z: -18 },
+      { x: 18, y: 5.5, z: 24 },
+      { x: -18, y: 5.5, z: -18 },
+      { x: 18, y: 12.1, z: 24 },
+      { x: 0, y: 2.25, z: 6 },
+      { x: -12, y: 2.25, z: -4 },
+      { x: 10, y: 2.25, z: 12 },
+      // East Industrial Warehouse (Very High density: 30x40m interior storage crate lanes)
+      { x: 88, y: 2.8, z: -4 },
+      { x: 96, y: 2.8, z: 6 },
+      { x: 80, y: 2.8, z: -14 },
+      { x: 92, y: 2.8, z: -14 },
+      { x: 84, y: 2.8, z: 10 },
+      { x: 98, y: 2.8, z: -4 },
+      // West Hills house, forest & Watch Tower (Medium density)
+      { x: -96, y: 10.2, z: 4 },
+      { x: -80, y: 5.4, z: -34 },
+      { x: -64, y: 4.5, z: 28 },
+      { x: -72, y: 6.0, z: -6 },
+      // North Mountain Outposts & Watch Towers (Low density)
+      { x: -68, y: 16.8, z: -98 },
+      { x: 84, y: 21.0, z: -96 },
+      // South Coastal Houses & Bay Watch Tower (Medium density)
+      { x: -36, y: 2.0, z: 90 },
+      { x: 36, y: 2.0, z: 90 },
+      { x: 0, y: 2.0, z: 78 },
+    ],
+  },
   white_room: {
     id: 'white_room',
     nameAr: 'الغرفة البيضاء',
@@ -202,6 +277,7 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
 };
 
 export const MAP_LIST: MapDefinition[] = [
+  MAP_DEFS.battle_island,
   MAP_DEFS.white_room,
   MAP_DEFS.small_island,
   MAP_DEFS.tower_room,

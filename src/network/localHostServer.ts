@@ -48,6 +48,9 @@ type BroadcastPacket =
       weaponIndex?: number;
       isFiring?: boolean;
       healActive?: boolean;
+      moveState?: 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch';
+      reviveState?: 'alive' | 'downed' | 'reviving' | 'dead';
+      reviveProgress01?: number;
       emoteId?: string | null;
       ts?: number;
     }
@@ -288,6 +291,9 @@ export class EmbeddedRoomSession {
       weaponIndex?: number;
       isFiring?: boolean;
       healActive?: boolean;
+      moveState?: 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch';
+      reviveState?: 'alive' | 'downed' | 'reviving' | 'dead';
+      reviveProgress01?: number;
       emoteId?: string | null;
       ts?: number;
     }) => void;
@@ -375,6 +381,9 @@ export class EmbeddedRoomSession {
           weaponIndex: pkt.weaponIndex,
           isFiring: pkt.isFiring,
           healActive: pkt.healActive,
+          moveState: pkt.moveState,
+          reviveState: pkt.reviveState,
+          reviveProgress01: pkt.reviveProgress01,
           emoteId: pkt.emoteId,
           ts: pkt.ts,
         });
@@ -445,6 +454,25 @@ export class EmbeddedRoomSession {
         weaponIndex: Number.isFinite(Number(payload.weaponIndex)) ? Number(payload.weaponIndex) : undefined,
         isFiring: typeof payload.isFiring === 'boolean' ? payload.isFiring : undefined,
         healActive: typeof payload.healActive === 'boolean' ? payload.healActive : undefined,
+        moveState:
+          payload.moveState === 'idle' ||
+          payload.moveState === 'walk' ||
+          payload.moveState === 'run' ||
+          payload.moveState === 'sprint' ||
+          payload.moveState === 'jump' ||
+          payload.moveState === 'crouch'
+            ? payload.moveState
+            : undefined,
+        reviveState:
+          payload.reviveState === 'alive' ||
+          payload.reviveState === 'downed' ||
+          payload.reviveState === 'reviving' ||
+          payload.reviveState === 'dead'
+            ? payload.reviveState
+            : undefined,
+        reviveProgress01: Number.isFinite(Number(payload.reviveProgress01))
+          ? Math.max(0, Math.min(1, Number(payload.reviveProgress01)))
+          : undefined,
         emoteId: typeof payload.emoteId === 'string' || payload.emoteId === null ? payload.emoteId : undefined,
         ts: Number.isFinite(Number(payload.ts)) ? Number(payload.ts) : undefined,
       } satisfies BroadcastPacket);

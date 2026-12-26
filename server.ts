@@ -26,7 +26,7 @@ const ALLOWED_MODES = new Map<string, number>([
   ['4v4', 8],
 ]);
 
-const ALLOWED_MAPS = new Set(['white_room', 'small_island', 'tower_room', 'jungle_ruins']);
+const ALLOWED_MAPS = new Set(['battle_island', 'white_room', 'small_island', 'tower_room', 'jungle_ruins']);
 const ALLOWED_CHARS = new Set([
   'swat_guy',
   'swat_ops',
@@ -772,6 +772,26 @@ async function startServer(): Promise<void> {
         if (weaponIndex !== undefined) relayPayload.weaponIndex = Math.round(weaponIndex);
         if (typeof msg.isFiring === 'boolean') relayPayload.isFiring = msg.isFiring;
         if (typeof msg.healActive === 'boolean') relayPayload.healActive = msg.healActive;
+        if (
+          msg.moveState === 'idle' ||
+          msg.moveState === 'walk' ||
+          msg.moveState === 'run' ||
+          msg.moveState === 'sprint' ||
+          msg.moveState === 'jump' ||
+          msg.moveState === 'crouch'
+        ) {
+          relayPayload.moveState = msg.moveState;
+        }
+        if (
+          msg.reviveState === 'alive' ||
+          msg.reviveState === 'downed' ||
+          msg.reviveState === 'reviving' ||
+          msg.reviveState === 'dead'
+        ) {
+          relayPayload.reviveState = msg.reviveState;
+        }
+        const reviveProgress01 = clampOpt(msg.reviveProgress01, 0, 1);
+        if (reviveProgress01 !== undefined) relayPayload.reviveProgress01 = reviveProgress01;
         if (typeof msg.emoteId === 'string' && msg.emoteId.length <= 32) {
           relayPayload.emoteId = msg.emoteId;
         } else if (msg.emoteId === null) {
@@ -802,7 +822,10 @@ async function startServer(): Promise<void> {
           kind !== 'round_end' &&
           kind !== 'emote' &&
           kind !== 'death' &&
-          kind !== 'weapon_switch'
+          kind !== 'weapon_switch' &&
+          kind !== 'door_toggle' &&
+          kind !== 'revive_start' &&
+          kind !== 'revive_complete'
         ) {
           return;
         }

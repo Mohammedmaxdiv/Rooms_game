@@ -808,6 +808,7 @@ export const CHARACTER_MAP: Record<CharacterId, CharacterDef> = CHARACTERS.reduc
 );
 
 export const MAPS_CATALOG = [
+  { id: 'battle_island' as const, nameAr: 'جزيرة المعركة 300×300', nameEn: 'Battle Island 300×300' },
   { id: 'white_room' as const, nameAr: 'الغرفة البيضاء', nameEn: 'White Room' },
   { id: 'small_island' as const, nameAr: 'الجزيرة الصغيرة', nameEn: 'Small Island' },
   { id: 'tower_room' as const, nameAr: 'غرفة الأبراج', nameEn: 'Tower Room' },
