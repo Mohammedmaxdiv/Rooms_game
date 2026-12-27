@@ -1,4 +1,4 @@
-import { Language } from '../types/lobby';
+import { Language } from '../shared/types/lobby';
 
 export interface Translations {
   dir: 'rtl' | 'ltr';

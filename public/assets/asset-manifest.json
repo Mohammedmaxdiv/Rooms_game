@@ -1,35 +1,283 @@
 {
-  "manifestVersion": "4.0.0",
+  "manifestVersion": "5.0.0",
   "project": "ROOM GAMES",
-  "generatedAt": "2026-12-21",
-  "policy": "Locally bundled, ultra-high-poly realistic humanoid 3D characters, Mixamo motion-capture animations, and CC0 3D weapons. No external runtime dependencies.",
-  "characters": [
-    { "id": "swat_guy", "name": "Apex SWAT", "path": "/models/characters/swat_guy.glb", "tris": 46301, "joints": 65, "source": "Mixamo (SWAT Guy)", "status": "integrated" },
-    { "id": "swat_ops", "name": "SWAT Ops", "path": "/models/characters/swat_ops.glb", "tris": 19450, "joints": 69, "source": "Mixamo (SWAT)", "status": "integrated" },
-    { "id": "ely_commando", "name": "Wolf Commando", "path": "/models/characters/ely_commando.glb", "tris": 14808, "joints": 67, "source": "Mixamo (Ely Vanguard)", "status": "integrated" },
-    { "id": "remy_pro", "name": "Karim", "path": "/models/characters/remy_pro.glb", "tris": 35196, "joints": 67, "source": "Mixamo (Remy)", "status": "integrated" },
-    { "id": "alex_hunter", "name": "Alex Hunter", "path": "/models/characters/alex_hunter.glb", "tris": 41532, "joints": 65, "source": "Mixamo (Alex)", "status": "integrated" },
-    { "id": "david_striker", "name": "Tarek", "path": "/models/characters/david_striker.glb", "tris": 47869, "joints": 65, "source": "Mixamo (David)", "status": "integrated" },
-    { "id": "racer_apex", "name": "Apex Racer", "path": "/models/characters/racer_apex.glb", "tris": 49867, "joints": 65, "source": "Mixamo (Racer)", "status": "integrated" },
-    { "id": "ninja_shade", "name": "Phantom Ops", "path": "/models/characters/ninja_shade.glb", "tris": 24780, "joints": 65, "source": "Mixamo (Ninja)", "status": "integrated" }
+  "generatedAt": "2026-12-27",
+  "loadingStrategy": "on-demand (lobby loads only core animations + active character + equipped weapon; matches preload only room participants)",
+  "excludedFromProductionBuild": [
+    "/assets/aistudio (dev reference screenshots/video stripped from dist/)"
   ],
-  "animations": [
-    { "id": "idle", "path": "/models/animations/idle.fbx" },
-    { "id": "rifle_idle", "path": "/models/animations/rifle_idle.fbx" },
-    { "id": "walk", "path": "/models/animations/walk.fbx" },
-    { "id": "run", "path": "/models/animations/run.fbx" },
-    { "id": "rifle_run", "path": "/models/animations/rifle_run.fbx" },
-    { "id": "rifle_fire", "path": "/models/animations/rifle_fire.fbx" },
-    { "id": "jump", "path": "/models/animations/jump.fbx" },
-    { "id": "death", "path": "/models/animations/death.fbx" }
+  "characters": [
+    {
+      "id": "akira_crimson",
+      "path": "/models/characters/akira_crimson.glb",
+      "bytes": 6503344,
+      "format": "DRACO+WebP GLB",
+      "group": "character:akira_crimson"
+    },
+    {
+      "id": "alex_hunter",
+      "path": "/models/characters/alex_hunter.glb",
+      "bytes": 2048004,
+      "format": "GLB",
+      "group": "character:alex_hunter"
+    },
+    {
+      "id": "david_striker",
+      "path": "/models/characters/david_striker.glb",
+      "bytes": 3635032,
+      "format": "GLB",
+      "group": "character:david_striker"
+    },
+    {
+      "id": "ely_commando",
+      "path": "/models/characters/ely_commando.glb",
+      "bytes": 2039400,
+      "format": "GLB",
+      "group": "character:ely_commando"
+    },
+    {
+      "id": "hana_samurai",
+      "path": "/models/characters/hana_samurai.glb",
+      "bytes": 5704352,
+      "format": "DRACO+WebP GLB",
+      "group": "character:hana_samurai"
+    },
+    {
+      "id": "hayabusa_x",
+      "path": "/models/characters/hayabusa_x.glb",
+      "bytes": 7314964,
+      "format": "DRACO+WebP GLB",
+      "group": "character:hayabusa_x"
+    },
+    {
+      "id": "iron_daimyo",
+      "path": "/models/characters/iron_daimyo.glb",
+      "bytes": 7013256,
+      "format": "DRACO+WebP GLB",
+      "group": "character:iron_daimyo"
+    },
+    {
+      "id": "ninja_shade",
+      "path": "/models/characters/ninja_shade.glb",
+      "bytes": 1375456,
+      "format": "GLB",
+      "group": "character:ninja_shade"
+    },
+    {
+      "id": "racer_apex",
+      "path": "/models/characters/racer_apex.glb",
+      "bytes": 2368764,
+      "format": "GLB",
+      "group": "character:racer_apex"
+    },
+    {
+      "id": "remy_pro",
+      "path": "/models/characters/remy_pro.glb",
+      "bytes": 5894968,
+      "format": "GLB",
+      "group": "character:remy_pro"
+    },
+    {
+      "id": "rohan_cyber",
+      "path": "/models/characters/rohan_cyber.glb",
+      "bytes": 5237336,
+      "format": "DRACO+WebP GLB",
+      "group": "character:rohan_cyber"
+    },
+    {
+      "id": "swat_guy",
+      "path": "/models/characters/swat_guy.glb",
+      "bytes": 3445484,
+      "format": "GLB",
+      "group": "character:swat_guy"
+    },
+    {
+      "id": "swat_ops",
+      "path": "/models/characters/swat_ops.glb",
+      "bytes": 2073580,
+      "format": "GLB",
+      "group": "character:swat_ops"
+    }
   ],
   "weapons": [
-    { "id": "ar_tactical", "path": "/models/weapons/ar_tactical.glb", "license": "CC0 1.0" },
-    { "id": "ar_heavy", "path": "/models/weapons/ar_heavy.glb", "license": "CC0 1.0" },
-    { "id": "smg_rapid", "path": "/models/weapons/smg_rapid.glb", "license": "CC0 1.0" },
-    { "id": "shotgun_pump", "path": "/models/weapons/shotgun_pump.glb", "license": "CC0 1.0" },
-    { "id": "sniper_elite", "path": "/models/weapons/sniper_elite.glb", "license": "CC0 1.0" },
-    { "id": "uzi_gold", "path": "/models/weapons/uzi_gold.glb", "license": "CC0 1.0" },
-    { "id": "pistol_ops", "path": "/models/weapons/pistol_ops.glb", "license": "CC0 1.0" }
+    {
+      "id": "ar_heavy",
+      "path": "/models/weapons/ar_heavy.glb",
+      "bytes": 74732,
+      "format": "GLB",
+      "group": "weapon:ar_heavy"
+    },
+    {
+      "id": "ar_tactical",
+      "path": "/models/weapons/ar_tactical.glb",
+      "bytes": 69492,
+      "format": "GLB",
+      "group": "weapon:ar_tactical"
+    },
+    {
+      "id": "awm",
+      "path": "/models/weapons/awm.glb",
+      "bytes": 122696,
+      "format": "GLB",
+      "group": "weapon:awm"
+    },
+    {
+      "id": "m1911",
+      "path": "/models/weapons/m1911.glb",
+      "bytes": 105272,
+      "format": "GLB",
+      "group": "weapon:m1911"
+    },
+    {
+      "id": "m24",
+      "path": "/models/weapons/m24.glb",
+      "bytes": 165304,
+      "format": "GLB",
+      "group": "weapon:m24"
+    },
+    {
+      "id": "m4a1",
+      "path": "/models/weapons/m4a1.glb",
+      "bytes": 785644,
+      "format": "GLB",
+      "group": "weapon:m4a1"
+    },
+    {
+      "id": "mp5a5",
+      "path": "/models/weapons/mp5a5.glb",
+      "bytes": 84524,
+      "format": "GLB",
+      "group": "weapon:mp5a5"
+    },
+    {
+      "id": "pistol_ops",
+      "path": "/models/weapons/pistol_ops.glb",
+      "bytes": 61520,
+      "format": "GLB",
+      "group": "weapon:pistol_ops"
+    },
+    {
+      "id": "scarl",
+      "path": "/models/weapons/scarl.glb",
+      "bytes": 178044,
+      "format": "GLB",
+      "group": "weapon:scarl"
+    },
+    {
+      "id": "shotgun_pump",
+      "path": "/models/weapons/shotgun_pump.glb",
+      "bytes": 67768,
+      "format": "GLB",
+      "group": "weapon:shotgun_pump"
+    },
+    {
+      "id": "smg_rapid",
+      "path": "/models/weapons/smg_rapid.glb",
+      "bytes": 62980,
+      "format": "GLB",
+      "group": "weapon:smg_rapid"
+    },
+    {
+      "id": "sniper_elite",
+      "path": "/models/weapons/sniper_elite.glb",
+      "bytes": 79524,
+      "format": "GLB",
+      "group": "weapon:sniper_elite"
+    }
+  ],
+  "animations": [
+    {
+      "id": "death",
+      "path": "/models/animations/death.fbx",
+      "bytes": 602928,
+      "format": "FBX",
+      "group": "core"
+    },
+    {
+      "id": "idle",
+      "path": "/models/animations/idle.fbx",
+      "bytes": 671536,
+      "format": "FBX",
+      "group": "core"
+    },
+    {
+      "id": "jump",
+      "path": "/models/animations/jump.fbx",
+      "bytes": 506832,
+      "format": "FBX",
+      "group": "core"
+    },
+    {
+      "id": "rifle_fire",
+      "path": "/models/animations/rifle_fire.fbx",
+      "bytes": 408736,
+      "format": "FBX",
+      "group": "core"
+    },
+    {
+      "id": "rifle_idle",
+      "path": "/models/animations/rifle_idle.fbx",
+      "bytes": 817088,
+      "format": "FBX",
+      "group": "core"
+    },
+    {
+      "id": "rifle_run",
+      "path": "/models/animations/rifle_run.fbx",
+      "bytes": 315136,
+      "format": "FBX",
+      "group": "core"
+    },
+    {
+      "id": "walk",
+      "path": "/models/animations/walk.fbx",
+      "bytes": 418384,
+      "format": "FBX",
+      "group": "core"
+    }
+  ],
+  "outfits": [
+    {
+      "id": "hoodie_black",
+      "path": "/assets/outfits/hoodie_black.webp",
+      "bytes": 6888,
+      "format": "WEBP",
+      "group": "outfit:hoodie_black"
+    },
+    {
+      "id": "hoodie_blue",
+      "path": "/assets/outfits/hoodie_blue.webp",
+      "bytes": 9746,
+      "format": "WEBP",
+      "group": "outfit:hoodie_blue"
+    },
+    {
+      "id": "hoodie_green",
+      "path": "/assets/outfits/hoodie_green.webp",
+      "bytes": 8458,
+      "format": "WEBP",
+      "group": "outfit:hoodie_green"
+    },
+    {
+      "id": "hoodie_red",
+      "path": "/assets/outfits/hoodie_red.webp",
+      "bytes": 10154,
+      "format": "WEBP",
+      "group": "outfit:hoodie_red"
+    },
+    {
+      "id": "hoodie_yellow",
+      "path": "/assets/outfits/hoodie_yellow.webp",
+      "bytes": 10780,
+      "format": "WEBP",
+      "group": "outfit:hoodie_yellow"
+    },
+    {
+      "id": "tshirt_black",
+      "path": "/assets/outfits/tshirt_black.webp",
+      "bytes": 3828,
+      "format": "WEBP",
+      "group": "outfit:tshirt_black"
+    }
   ]
 }

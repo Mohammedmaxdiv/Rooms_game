@@ -36,6 +36,11 @@ const ALLOWED_CHARS = new Set([
   'david_striker',
   'racer_apex',
   'ninja_shade',
+  'hayabusa_x',
+  'iron_daimyo',
+  'hana_samurai',
+  'rohan_cyber',
+  'akira_crimson',
 ]);
 
 type TeamId = 'alpha' | 'bravo' | 'spectator';

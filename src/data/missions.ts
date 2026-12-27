@@ -1,4 +1,4 @@
-import { ItemRarity, PlayerStats } from '../types/lobby';
+import { ItemRarity, PlayerStats } from '../shared/types/lobby';
 
 export type MissionCategory = 'daily' | 'weekly' | 'monthly' | 'event';
 

@@ -1,44 +1,45 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, RotateCw } from 'lucide-react';
-import { playUiTone } from './audio/uiAudio';
-import { CharactersPage } from './components/CharactersPage';
-import { CreateRoomModal } from './components/CreateRoomModal';
-import { JoinRoomsScreen } from './components/JoinRoomsScreen';
-import { LobbyViewport } from './components/LobbyViewport';
-import { MainLobbyOverlay } from './components/MainLobbyOverlay';
-import { RoomLobbyScreen } from './components/RoomLobbyScreen';
+import { playUiTone } from './systems/audio/uiAudio';
+import { CharactersPage } from './systems/player/CharactersPage';
+import { CreateRoomModal } from './systems/lobby/CreateRoomModal';
+import { JoinRoomsScreen } from './systems/lobby/JoinRoomsScreen';
+import { LobbyViewport } from './systems/lobby/LobbyViewport';
+import { MainLobbyOverlay } from './systems/lobby/MainLobbyOverlay';
+import { RoomLobbyScreen } from './systems/lobby/RoomLobbyScreen';
 const CustomizeCharacterModal = lazy(() =>
-  import('./components/CustomizeCharacterModal').then((m) => ({
+  import('./systems/player/CustomizeCharacterModal').then((m) => ({
     default: m.CustomizeCharacterModal,
   })),
 );
 const InventoryModal = lazy(() =>
-  import('./components/InventoryModal').then((m) => ({ default: m.InventoryModal })),
+  import('./systems/shop/InventoryModal').then((m) => ({ default: m.InventoryModal })),
 );
 const SettingsModal = lazy(() =>
-  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+  import('./systems/ui/SettingsModal').then((m) => ({ default: m.SettingsModal })),
 );
 const StatsModal = lazy(() =>
-  import('./components/StatsModal').then((m) => ({ default: m.StatsModal })),
+  import('./systems/ui/StatsModal').then((m) => ({ default: m.StatsModal })),
 );
 const StoreModal = lazy(() =>
-  import('./components/StoreModal').then((m) => ({ default: m.StoreModal })),
+  import('./systems/shop/StoreModal').then((m) => ({ default: m.StoreModal })),
 );
 const MissionsModal = lazy(() =>
-  import('./components/MissionsModal').then((m) => ({ default: m.MissionsModal })),
+  import('./systems/ui/MissionsModal').then((m) => ({ default: m.MissionsModal })),
 );
 const RewardsModal = lazy(() =>
-  import('./components/RewardsModal').then((m) => ({ default: m.RewardsModal })),
+  import('./systems/ui/RewardsModal').then((m) => ({ default: m.RewardsModal })),
 );
 const ModesModal = lazy(() =>
-  import('./components/ModesModal').then((m) => ({ default: m.ModesModal })),
+  import('./systems/lobby/ModesModal').then((m) => ({ default: m.ModesModal })),
 );
-import { CHARACTERS, CHARACTER_MAP } from './data/characters';
+import { CHARACTERS, CHARACTER_MAP } from './data/characters/characters';
 import { TRANSLATIONS } from './data/i18n';
-import { startBackgroundAssetPreload } from './game/assetPreloader';
-import { MatchEngine, MatchHudSnapshot, MatchInputState } from './game/MatchEngine';
-import { DEFAULT_ROOM_SETTINGS, RoomCustomSettings } from './types/roomSettings';
-import { RoundShopOverlay } from './ui/RoundShopOverlay';
+import { preloadMatchAssets, startBackgroundAssetPreload } from './systems/game/assetPreloader';
+import { MatchEngine, MatchHudSnapshot, MatchInputState } from './systems/game/MatchEngine';
+import { clearUnusedMapCache } from './systems/maps/mapLoader';
+import { DEFAULT_ROOM_SETTINGS, RoomCustomSettings } from './shared/types/roomSettings';
+import { RoundShopOverlay } from './systems/shop/RoundShopOverlay';
 import {
   buildWsUrl,
   closeLocalRoom,
@@ -47,15 +48,15 @@ import {
   fetchNetworkInfo,
   resolveRoomEndpoint,
   RoomSocketClient,
-} from './network/roomClient';
+} from './systems/network/roomClient';
 import {
   getActiveHudControls,
   HudLayoutState,
   loadHudLayoutState,
   saveHudLayoutState,
-} from './storage/hudLayoutStore';
-import { usePlayerData } from './storage/playerDataStore';
-import { CameraPreset } from './three/LobbyScene';
+} from './systems/player/hudLayoutStore';
+import { usePlayerData } from './systems/player/playerDataStore';
+import { CameraPreset } from './systems/lobby/LobbyScene';
 import {
   BotDifficulty,
   CharacterId,
@@ -70,12 +71,12 @@ import {
   RoomParticipant,
   RoomSummary,
   VoiceMode,
-} from './types/lobby';
-import { HudEditorModal } from './ui/HudEditorModal';
-import { MatchHud } from './ui/MatchHud';
-import { MatchResultsModal } from './ui/MatchResultsModal';
-import { ProfileModal } from './ui/ProfileModal';
-import { RoomsGatewayPage } from './ui/RoomsGatewayPage';
+} from './shared/types/lobby';
+import { HudEditorModal } from './systems/ui/HudEditorModal';
+import { MatchHud } from './systems/ui/MatchHud';
+import { MatchResultsModal } from './systems/ui/MatchResultsModal';
+import { ProfileModal } from './systems/ui/ProfileModal';
+import { RoomsGatewayPage } from './systems/lobby/RoomsGatewayPage';
 
 function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
   const activeHumans = room.participants.filter((p) => p.team === 'alpha' || p.team === 'bravo');
@@ -297,6 +298,11 @@ export default function App() {
     const mountEl = matchMountRef.current;
     const participants = buildMatchParticipants(activeMatchRoom);
     const localCustom = effectiveCustomization;
+    clearUnusedMapCache(activeMatchRoom.mapId);
+    void preloadMatchAssets({
+      mapId: activeMatchRoom.mapId,
+      characterIds: participants.map((p) => p.characterId),
+    });
 
     const engine = new MatchEngine(mountEl, {
       roomName: activeMatchRoom.name,
