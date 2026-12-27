@@ -1399,47 +1399,21 @@ export class MatchEngine {
     }
   }
 
-  private buildTacticalProxyVisual(team: 'alpha' | 'bravo'): THREE.Group {
-    const g = new THREE.Group();
-    const teamHex = team === 'alpha' ? '#3b82f6' : '#f97316';
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6, metalness: 0.25 });
-    const teamMat = new THREE.MeshStandardMaterial({ color: teamHex, roughness: 0.35, metalness: 0.5 });
-
-    // Torso
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.6, 0.26), darkMat);
-    torso.position.y = 1.16;
-    // Team chest plate
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.29), teamMat);
-    vest.position.y = 1.2;
-    // Head with tactical helmet
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), teamMat);
-    head.position.y = 1.62;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.06), darkMat);
-    visor.position.set(0, 1.62, 0.11);
-    // Legs
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.82, 0.19), darkMat);
-    legL.position.set(-0.13, 0.41, 0);
-    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.82, 0.19), darkMat);
-    legR.position.set(0.13, 0.41, 0);
-    // Arms holding rifle
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.5, 0.13), darkMat);
-    armR.position.set(0.27, 1.1, 0.12);
-    armR.rotation.x = Math.PI * 0.28;
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.5, 0.13), darkMat);
-    armL.position.set(-0.24, 1.12, 0.16);
-    armL.rotation.x = Math.PI * 0.32;
-    // Rifle silhouette
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.68), darkMat);
-    gun.position.set(0.08, 1.16, 0.36);
-
-    g.add(torso, vest, head, visor, legL, legR, armR, armL, gun);
-    g.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.castShadow = true;
-        o.receiveShadow = false;
+  private async loadActorRigWithFallback(
+    preferredId: CharacterId,
+    customization: CharacterCustomization,
+  ): Promise<RigInstance | null> {
+    const fallbacks: CharacterId[] = ['swat_ops', 'alex_hunter', 'swat_guy', 'david_striker'];
+    const queue = Array.from(new Set<CharacterId>([preferredId, ...fallbacks]));
+    for (const candidateId of queue) {
+      if (this.disposed) return null;
+      try {
+        return await createCharacterRigInstance(candidateId, customization);
+      } catch (err) {
+        console.warn('[MatchEngine] Rig load failed, trying fallback:', candidateId, err);
       }
-    });
-    return g;
+    }
+    return null;
   }
 
   private spawnParticipants(): void {
@@ -1638,40 +1612,22 @@ export class MatchEngine {
         hitProxy,
         nameBar: marker,
       };
-      const proxy = this.buildTacticalProxyVisual(team);
-      proxy.position.set(spawn.x, spawn.y, spawn.z);
-      proxy.quaternion.setFromAxisAngle(_upAxis, actor.visualYaw);
-      this.scene.add(proxy);
-      actor.proxyVisual = proxy;
-
       this.actors.push(actor);
       if (isLocal) this.localActor = actor;
 
-      void createCharacterRigInstance(p.characterId, actorCustom)
-        .then((rig) => {
-          if (this.disposed) {
-            rig.dispose();
-            return;
-          }
-          if (actor.proxyVisual) {
-            this.scene.remove(actor.proxyVisual);
-            actor.proxyVisual.traverse((o) => {
-              if (o instanceof THREE.Mesh) {
-                o.geometry.dispose();
-                const ms = Array.isArray(o.material) ? o.material : [o.material];
-                for (const m of ms) m.dispose();
-              }
-            });
-            actor.proxyVisual = undefined;
-          }
-          actor.rig = rig;
-          rig.root.position.set(actor.x, actor.y, actor.z);
-          rig.root.quaternion.setFromAxisAngle(_upAxis, actor.visualYaw);
-          this.scene.add(rig.root);
-        })
-        .catch((err) => {
-          console.error('[MatchEngine] createCharacterRigInstance failed:', p.characterId, err);
-        });
+      void this.loadActorRigWithFallback(p.characterId, actorCustom).then((rig) => {
+        if (!rig) return;
+        if (this.disposed) {
+          rig.dispose();
+          return;
+        }
+        actor.rig = rig;
+        rig.root.visible = actor.alive || actor.corpseTimer < 1.0;
+        rig.root.position.set(actor.x, actor.y, actor.z);
+        rig.root.quaternion.setFromAxisAngle(_upAxis, actor.visualYaw);
+        this.scene.add(rig.root);
+        this.syncActorWeaponModel(actor);
+      });
     }
   }
 
@@ -5924,7 +5880,8 @@ export class MatchEngine {
           if (a.isLocal) {
             a.rig?.setAiming?.((this.input.isFiring || this.input.isAiming) && !a.unarmed);
           } else if (a.isBot) {
-            a.rig?.setAiming?.(false);
+            const botAiming = a.alive && !a.unarmed && (a.fireCooldown > 0.05 || a.aiAction === 'attack' || a.aiAction === 'snipe');
+            a.rig?.setAiming?.(botAiming);
           }
         }
 

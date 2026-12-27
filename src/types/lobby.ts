@@ -10,7 +10,12 @@ export type CharacterId =
   | 'alex_hunter'
   | 'david_striker'
   | 'racer_apex'
-  | 'ninja_shade';
+  | 'ninja_shade'
+  | 'hayabusa_x'
+  | 'iron_daimyo'
+  | 'hana_samurai'
+  | 'rohan_cyber'
+  | 'akira_crimson';
 
 export type WeaponSlotId =
   | 'ak'
@@ -143,6 +148,7 @@ export interface CharacterDef {
   targetHeight: number;
   hasSeparateHairMesh: boolean;
   hasVisorMesh: boolean;
+  preservePbrMaps?: boolean;
   badgeColor: string;
   defaultCustomization: CharacterCustomization;
 }

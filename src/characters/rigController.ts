@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -32,7 +33,10 @@ export type AnimState =
   | 'reviving'
   | 'death';
 
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('/draco/gltf/');
 const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(dracoLoader);
 const fbxLoader = new FBXLoader();
 const gltfCache = new Map<string, Promise<GLTF>>();
 interface BoneRestInfo {
@@ -1032,6 +1036,14 @@ export async function createCharacterRigInstance(
               clone.depthWrite = true;
               clone.roughness = 0.2;
               clone.metalness = 0.65;
+            } else if (def.preservePbrMaps) {
+              clone.transparent = false;
+              clone.depthWrite = true;
+              clone.alphaTest = 0;
+              clone.side = THREE.FrontSide;
+              clone.roughness = clone.roughnessMap ? 1.0 : 0.58;
+              clone.metalness = clone.metalnessMap ? 1.0 : 0.18;
+              clone.envMapIntensity = 0.72;
             } else {
               clone.transparent = false;
               clone.depthWrite = true;

@@ -86,8 +86,8 @@ function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
   const alphaCount = activeHumans.filter((p) => p.team === 'alpha').length;
   const bravoCount = activeHumans.filter((p) => p.team === 'bravo').length;
 
-  const ALPHA_BOT_CHARS: CharacterId[] = ['swat_ops', 'david_striker'];
-  const BRAVO_BOT_CHARS: CharacterId[] = ['alex_hunter', 'ely_commando'];
+  const ALPHA_BOT_CHARS: CharacterId[] = ['hayabusa_x', 'rohan_cyber', 'swat_ops', 'david_striker'];
+  const BRAVO_BOT_CHARS: CharacterId[] = ['iron_daimyo', 'hana_samurai', 'akira_crimson', 'alex_hunter'];
   const pickBotChar = (seed: number, team: 'alpha' | 'bravo'): CharacterId => {
     const list = team === 'alpha' ? ALPHA_BOT_CHARS : BRAVO_BOT_CHARS;
     return list[seed % list.length];

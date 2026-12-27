@@ -31,9 +31,19 @@ export function startBackgroundAssetPreload(
     if (selectedCharacterId) {
       void preloadCharacterModel(selectedCharacterId);
     }
-    void preloadCharacterModel('alex_hunter');
     void preloadCharacterModel('swat_ops');
-  }, 200);
+    void preloadCharacterModel('alex_hunter');
+    void preloadCharacterModel('hayabusa_x');
+    void preloadCharacterModel('hana_samurai');
+    void preloadCharacterModel('iron_daimyo');
+  }, 150);
+
+  window.setTimeout(() => {
+    runWhenIdle(() => {
+      void preloadCharacterModel('rohan_cyber');
+      void preloadCharacterModel('akira_crimson');
+    }, 150);
+  }, 900);
 
   const equippedUrl =
     equippedWeaponId && equippedWeaponId !== 'none'
