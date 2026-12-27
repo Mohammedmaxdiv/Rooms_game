@@ -755,6 +755,7 @@ export default function App() {
               onSelectLoadout={(ids) => matchEngineRef.current?.selectLoadout(ids)}
               onClose={() => matchEngineRef.current?.setRoundShopOpen(false)}
               onReopen={() => matchEngineRef.current?.setRoundShopOpen(true)}
+              sfxEnabled={settings.sfxEnabled}
             />
           )}
 

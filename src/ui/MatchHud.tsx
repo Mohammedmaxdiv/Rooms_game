@@ -17,6 +17,7 @@ import {
   Wind,
   Zap,
 } from 'lucide-react';
+import { playUiTone } from '../audio/uiAudio';
 import { EMOTE_CATALOG } from '../data/characters';
 import { MatchHudSnapshot, MatchInputState } from '../game/MatchEngine';
 import { HudControlId, HudControlPlacement } from '../storage/hudLayoutStore';
@@ -86,6 +87,17 @@ function ScopeLensIcon({ className }: { className?: string }) {
         strokeLinecap="round"
       />
       <circle cx="14" cy="14" r="1.4" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Flat-silhouette prone shooter icon matching Free Fire Clash Squad HUD */
+function PronePersonIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 36 24" fill="currentColor" className={className} aria-hidden="true">
+      <circle cx="24" cy="9" r="3" />
+      <path d="M5 18.5c-.6 0-1-.45-1-1s.4-1 1-1h8.8l3.6-4.2c.55-.65 1.45-.85 2.25-.5l3.7 1.6 5.9-1.1c.6-.1 1.15.3 1.25.9.1.6-.3 1.15-.9 1.25l-5.6 1.05v.5h5.2c.55 0 1 .45 1 1s-.45 1-1 1H5Z" />
+      <path d="M27.5 11.2h5.2a.8.8 0 0 1 0 1.6h-5.2a.8.8 0 0 1 0-1.6Z" />
     </svg>
   );
 }
@@ -326,6 +338,9 @@ export function MatchHud({
   const lookRef = useRef<{ id: number; lastX: number; lastY: number } | null>(null);
   const knobRef = useRef<HTMLDivElement | null>(null);
   const joyRingRef = useRef<HTMLDivElement | null>(null);
+  const sprintBtnRef = useRef<HTMLButtonElement | null>(null);
+  const runBtnRef = useRef<HTMLButtonElement | null>(null);
+  const swipeSprintArmedRef = useRef(true);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Joystick-style drag-to-aim Fire buttons (zero React re-render during drag, dt-driven pan via MatchEngine)
@@ -688,6 +703,30 @@ export function MatchHud({
   // Virtual Joystick Helper & Handlers (6% deadzone, immediate 0ms touch response, Walk/Run/Sprint curve)
   const applyJoySample = (clientX: number, clientY: number) => {
     if (!joystickRef.current) return;
+
+    // Free Fire style swipe-over-Sprint / Run trigger: dragging thumb across button immediately locks sprint
+    if (swipeSprintArmedRef.current) {
+      const hitPad = 10;
+      const inRect = (el: HTMLElement | null) => {
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        return (
+          r.width > 0 &&
+          clientX >= r.left - hitPad &&
+          clientX <= r.right + hitPad &&
+          clientY >= r.top - hitPad &&
+          clientY <= r.bottom + hitPad
+        );
+      };
+      if (inRect(sprintBtnRef.current) || inRect(runBtnRef.current)) {
+        swipeSprintArmedRef.current = false;
+        playUiTone('sprint_lock', true);
+        if (!hud.isSprintLocked) {
+          onInput({ sprintToggleQueued: true, isProne: false, isCrouching: false });
+        }
+      }
+    }
+
     const maxR = 44;
     let dx = clientX - joystickRef.current.cx;
     let dy = clientY - joystickRef.current.cy;
@@ -710,7 +749,7 @@ export function MatchHud({
     const ux = dist > 0 ? dx / dist : 0;
     const uy = dist > 0 ? dy / dist : 0;
     if (joyRingRef.current) {
-      joyRingRef.current.style.borderColor = clampedNorm >= 0.88 ? 'rgba(251,191,36,0.95)' : '';
+      joyRingRef.current.style.borderColor = clampedNorm >= 0.88 ? 'rgba(0,149,255,0.95)' : '';
     }
     onInput({ moveX: ux * clampedNorm, moveY: -uy * clampedNorm });
   };
@@ -718,6 +757,7 @@ export function MatchHud({
   const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     e.preventDefault();
+    swipeSprintArmedRef.current = true;
     const rect = e.currentTarget.getBoundingClientRect();
     joystickRef.current = {
       id: e.pointerId,
@@ -738,6 +778,7 @@ export function MatchHud({
   const onJoyUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (joystickRef.current?.id !== e.pointerId) return;
     joystickRef.current = null;
+    swipeSprintArmedRef.current = true;
     if (knobRef.current) {
       knobRef.current.style.transform = 'translate(0px, 0px)';
     }
@@ -1021,23 +1062,73 @@ export function MatchHud({
         </div>
       )}
 
-      {/* Top-Center Wide Degree Compass + Compact Score Bar */}
+      {/* Top-Center Free Fire Clash Squad Scoreboard (Blue #0095ff vs Orange #ff6a00) */}
       <div className="fixed top-1 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5 pointer-events-none z-[20]">
-        <DegreeCompass yawDeg={hud.yawDeg} />
-        <div className="bg-[#0b1024]/90 border border-[#3b82f6]/45 rounded px-2 py-0.5 flex items-center gap-2 text-[9px] sm:text-[10px] font-extrabold tracking-wide">
-          <div className="flex items-center gap-1 text-[#60a5fa]">
-            <span>A</span>
-            <span className="font-mono text-[11px] text-white">{hud.alphaScore}</span>
+        <div className="flex items-stretch h-[30px] sm:h-[34px] drop-shadow-[0_3px_10px_rgba(0,0,0,0.65)]">
+          {/* Alpha Blue Team Score + Segmented Round Pips */}
+          <div className="flex items-center gap-1.5 pl-2.5 pr-1.5 bg-gradient-to-r from-[#005eb8]/90 via-[#0095ff]/95 to-[#29b6f6]/95 border-y border-l border-[#93e1ff]/65 rounded-l-md -skew-x-12">
+            <div className="flex items-center gap-[3px] skew-x-12">
+              {Array.from({ length: Math.min(8, Math.max(1, hud.roundsToWin || 4)) }).map((_, i) => (
+                <span
+                  key={`ap-${i}`}
+                  className={`w-2.5 sm:w-3 h-2 rounded-[1px] border ${
+                    i < hud.alphaScore
+                      ? 'bg-[#e0f7ff] border-white shadow-[0_0_6px_rgba(255,255,255,0.9)]'
+                      : 'bg-[#032544]/55 border-[#7dd3fc]/40'
+                  }`}
+                />
+              ))}
+            </div>
+            <span className="skew-x-12 font-mono text-base sm:text-lg font-black text-white leading-none min-w-[16px] text-center drop-shadow">
+              {hud.alphaScore}
+            </span>
           </div>
-          <div className="flex items-center gap-1 font-mono">
-            <span className="text-[#fbbf24]">R{hud.roundNumber}</span>
-            <span className={hud.roundTimeLeftSec <= 15 ? 'text-[#ef4444]' : 'text-white'}>
+
+          {/* Center Dark Timer & Target Rounds */}
+          <div className="px-2.5 sm:px-3 bg-[#090d1a]/92 border-y border-white/25 flex flex-col items-center justify-center leading-none -skew-x-12 mx-[-1px] z-10">
+            <span
+              className={`skew-x-12 font-mono text-[11px] sm:text-xs font-black tracking-wider ${
+                hud.roundTimeLeftSec <= 15 ? 'text-[#ff5252] animate-pulse' : 'text-white'
+              }`}
+            >
               {formatTimer(hud.roundTimeLeftSec)}
             </span>
+            <span
+              dir={isAr ? 'rtl' : 'ltr'}
+              className="skew-x-12 text-[7.5px] sm:text-[8.5px] font-extrabold text-[#dbeafe]/90 mt-[1px] whitespace-nowrap"
+            >
+              {isAr ? `الهدف: ${hud.roundsToWin || 4}` : `FIRST TO ${hud.roundsToWin || 4}`}
+            </span>
+          </div>
+
+          {/* Bravo Orange Team Score + Segmented Round Pips */}
+          <div className="flex items-center gap-1.5 pr-2.5 pl-1.5 bg-gradient-to-l from-[#b83f00]/90 via-[#ff6a00]/95 to-[#fb923c]/95 border-y border-r border-[#fed7aa]/65 rounded-r-md -skew-x-12">
+            <span className="skew-x-12 font-mono text-base sm:text-lg font-black text-white leading-none min-w-[16px] text-center drop-shadow">
+              {hud.bravoScore}
+            </span>
+            <div className="flex items-center gap-[3px] skew-x-12">
+              {Array.from({ length: Math.min(8, Math.max(1, hud.roundsToWin || 4)) }).map((_, i) => (
+                <span
+                  key={`bp-${i}`}
+                  className={`w-2.5 sm:w-3 h-2 rounded-[1px] border ${
+                    i < hud.bravoScore
+                      ? 'bg-[#fff3e0] border-white shadow-[0_0_6px_rgba(255,255,255,0.9)]'
+                      : 'bg-[#451702]/55 border-[#fdba74]/40'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Compact Zone Indicator & Compass Strip */}
+        <div className="flex items-center gap-1.5">
+          <div className="scale-[0.82] origin-top -mb-1 hidden sm:block">
+            <DegreeCompass yawDeg={hud.yawDeg} />
           </div>
           <div
             data-testid="hud-zone-indicator"
-            className={`flex items-center gap-1 font-mono px-1.5 py-0 rounded border ${
+            className={`flex items-center gap-1 font-mono text-[9px] font-extrabold px-1.5 py-[1px] rounded border ${
               hud.isOutsideZone
                 ? 'bg-[#dc2626]/90 border-[#fecaca] text-white animate-pulse'
                 : hud.zoneIsShrinking
@@ -1045,15 +1136,11 @@ export function MatchHud({
                   : 'bg-[#083344]/85 border-[#22d3ee]/60 text-[#67e8f9]'
             }`}
           >
+            <span>R{hud.roundNumber}</span>
+            <span className="opacity-50">|</span>
             <span>Z{hud.zoneStage}</span>
             <span>{formatTimer(hud.zoneTimeLeftSec)}</span>
-            {hud.isOutsideZone && (
-              <span className="text-[8px]">{hud.zoneDistOutside}m</span>
-            )}
-          </div>
-          <div className="flex items-center gap-1 text-[#f87171]">
-            <span className="font-mono text-[11px] text-white">{hud.bravoScore}</span>
-            <span>B</span>
+            {hud.isOutsideZone && <span className="text-[8px]">{hud.zoneDistOutside}m</span>}
           </div>
         </div>
         {(hud.energyBuffSec > 0 || hud.legSlowActive) && (
@@ -1088,6 +1175,7 @@ export function MatchHud({
           type="button"
           onPointerDown={(e) => {
             e.stopPropagation();
+            playUiTone('select', true);
             onPause();
           }}
           className="w-10 h-10 rounded-lg bg-[#0b1024]/92 border border-[#f59e0b]/80 flex items-center justify-center cursor-pointer hover:bg-[#1e293b] active:scale-95"
@@ -1116,11 +1204,45 @@ export function MatchHud({
           {isAr ? `تم الإقصاء: ${hud.killBanner}` : `ELIMINATED: ${hud.killBanner}`}
         </div>
       )}
-      {hud.roundTransitionText && (
-        <div className="fixed top-1/3 left-1/2 -translate-x-1/2 rg-panel px-6 py-3 text-base font-extrabold text-[#f2cf66] pointer-events-none z-[22]">
-          {hud.roundTransitionText}
-        </div>
-      )}
+      {hud.roundTransitionText && (() => {
+        const isVictory = /نصر|فوز|victory|win/i.test(hud.roundTransitionText);
+        return (
+          <div className="fixed top-[28%] inset-x-0 flex flex-col items-center pointer-events-none z-[24]">
+            {isVictory && (
+              <div
+                className="w-[min(86vw,540px)] py-1 text-center font-black text-base sm:text-xl tracking-wide text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+                style={{
+                  background:
+                    'linear-gradient(90deg, rgba(217,119,6,0) 0%, rgba(245,158,11,0.92) 22%, rgba(251,191,36,0.98) 50%, rgba(245,158,11,0.92) 78%, rgba(217,119,6,0) 100%)',
+                }}
+              >
+                {isAr ? 'النصر' : 'VICTORY'}
+              </div>
+            )}
+            <div
+              className="w-[min(92vw,600px)] px-8 py-3 sm:py-4 flex flex-col items-center justify-center relative overflow-hidden border-y border-white/55 shadow-[0_8px_32px_rgba(0,0,0,0.55)]"
+              style={{
+                background:
+                  'linear-gradient(108deg, rgba(0,149,255,0) 0%, rgba(0,149,255,0.88) 12%, rgba(0,149,255,0.92) 48.2%, rgba(255,255,255,0.95) 49.5%, rgba(255,255,255,0.95) 50.5%, rgba(255,106,0,0.92) 51.8%, rgba(255,106,0,0.88) 88%, rgba(255,106,0,0) 100%)',
+              }}
+            >
+              <div
+                dir={isAr ? 'rtl' : 'ltr'}
+                className="text-xl sm:text-3xl font-black text-white tracking-wide drop-shadow-[0_3px_10px_rgba(0,0,0,0.7)]"
+              >
+                {hud.roundTransitionText}
+              </div>
+              {isVictory && (
+                <div className="mt-1 flex items-center gap-6 font-mono text-2xl sm:text-3xl font-black text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)]">
+                  <span>{hud.alphaScore}</span>
+                  <span className="text-white/60 text-lg">-</span>
+                  <span>{hud.bravoScore}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Team Quick-Chat Toast Banner */}
       {hud.teamPingText && (
@@ -1353,6 +1475,7 @@ export function MatchHud({
                         onPointerDown={(e) => {
                           e.stopPropagation();
                           e.preventDefault();
+                          playUiTone('select', true);
                           onInput({ switchWeaponQueued: true });
                         }}
                         className="px-1.5 py-0.5 rounded bg-[#3b82f6]/25 border border-[#60a5fa]/60 text-[9px] font-extrabold text-white cursor-pointer whitespace-nowrap"
@@ -1381,6 +1504,7 @@ export function MatchHud({
                             onPointerDown={(e) => {
                               e.stopPropagation();
                               e.preventDefault();
+                              playUiTone('select', true);
                               onInput({ reloadQueued: true });
                             }}
                             className="min-h-[24px] px-1.5 py-0.5 rounded bg-[#f59e0b]/15 border border-[#f59e0b]/45 text-[9px] font-extrabold text-[#fbbf24] hover:text-white cursor-pointer leading-tight tracking-normal whitespace-nowrap"
@@ -1395,6 +1519,7 @@ export function MatchHud({
                             onPointerDown={(e) => {
                               e.stopPropagation();
                               e.preventDefault();
+                              playUiTone('select', true);
                               onInput({ switchWeaponQueued: true });
                             }}
                             className="min-h-[24px] px-1.5 py-0.5 rounded bg-[#3b82f6]/25 border border-[#60a5fa]/60 text-[9px] font-extrabold text-white cursor-pointer leading-tight whitespace-nowrap"
@@ -1632,12 +1757,13 @@ export function MatchHud({
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
+              playUiTone('select', true);
               onInput({ isAiming: !hud.isAiming });
             }}
             className={`w-12 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer touch-none z-[30] shadow-md ${
               hud.isAiming
-                ? 'bg-[#f59e0b] text-[#070916] border-white'
-                : 'bg-[#0b1024]/92 text-white border-[#60a5fa]/85'
+                ? 'bg-[#0095ff] text-white border-white shadow-[0_0_12px_rgba(0,149,255,0.65)]'
+                : 'bg-[#090d1a]/72 text-white border-white/55'
             }`}
             aria-label={isAr ? 'سكوب' : 'Scope'}
           >
@@ -1649,38 +1775,69 @@ export function MatchHud({
             )}
           </button>
 
-          {/* Jump (High-contrast navy + blue rim so always crisp over White Room floor/walls) */}
+          {/* Jump (Free Fire CS crisp dark circle + white silhouette) */}
           <button
             type="button"
             style={placeStyle('jump')}
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
-              onInput({ jumpQueued: true });
+              playUiTone('select', true);
+              onInput({ jumpQueued: true, isProne: false, isCrouching: false });
             }}
-            className="w-11.5 h-11.5 rounded-full bg-[#0b1024]/94 border-2 border-[#60a5fa]/90 shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center justify-center cursor-pointer touch-none z-[30]"
+            className="w-11.5 h-11.5 rounded-full bg-[#090d1a]/72 border-2 border-white/60 shadow-[0_2px_10px_rgba(0,0,0,0.65)] flex items-center justify-center cursor-pointer touch-none z-[30] active:bg-[#0095ff] active:scale-95 transition-transform"
             aria-label="Jump"
           >
             <JumpPersonIcon className="w-6 h-6 text-white" />
           </button>
 
-          {/* Crouch (High-contrast navy + blue rim) */}
+          {/* Crouch (Free Fire CS crisp dark circle + white silhouette) */}
           <button
             type="button"
             style={placeStyle('crouch')}
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
-              onInput({ isCrouching: !hud.isCrouching });
+              playUiTone('select', true);
+              const nextCrouch = !hud.isCrouching;
+              onInput({ isCrouching: nextCrouch, ...(nextCrouch ? { isProne: false } : {}) });
             }}
-            className={`w-11.5 h-11.5 rounded-full flex items-center justify-center border-2 shadow-[0_2px_10px_rgba(0,0,0,0.65)] cursor-pointer touch-none z-[30] ${
+            className={`w-11.5 h-11.5 rounded-full flex items-center justify-center border-2 shadow-[0_2px_10px_rgba(0,0,0,0.65)] cursor-pointer touch-none z-[30] active:scale-95 transition-transform ${
               hud.isCrouching
-                ? 'bg-[#f59e0b] text-[#070916] border-white'
-                : 'bg-[#0b1024]/94 text-white border-[#60a5fa]/90'
+                ? 'bg-[#0095ff] text-white border-white shadow-[0_0_12px_rgba(0,149,255,0.65)]'
+                : 'bg-[#090d1a]/72 text-white border-white/60'
             }`}
             aria-label="Crouch"
           >
             <CrouchPersonIcon className="w-6 h-6" />
+          </button>
+
+          {/* Prone (انبطاح) beside Crouch — zero change to existing HUD sliders/layout schema */}
+          <button
+            type="button"
+            data-testid="hud-prone-btn"
+            style={{
+              position: 'fixed',
+              left: `calc(${layout.crouch.xPct}% - ${Math.round(54 * layout.crouch.scale)}px)`,
+              top: `${layout.crouch.yPct}%`,
+              transform: `translate(-50%, -50%) scale(${layout.crouch.scale})`,
+              opacity: layout.crouch.opacity,
+            }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              playUiTone('select', true);
+              const nextProne = !hud.isProne;
+              onInput({ isProne: nextProne, ...(nextProne ? { isCrouching: false } : {}) });
+            }}
+            className={`w-11 h-11 rounded-full flex items-center justify-center border-2 shadow-[0_2px_10px_rgba(0,0,0,0.65)] cursor-pointer touch-none z-[30] active:scale-95 transition-transform ${
+              hud.isProne
+                ? 'bg-[#0095ff] text-white border-white shadow-[0_0_12px_rgba(0,149,255,0.65)]'
+                : 'bg-[#090d1a]/72 text-white border-white/60'
+            }`}
+            aria-label={isAr ? 'انبطاح' : 'Prone'}
+          >
+            <PronePersonIcon className="w-6.5 h-5" />
           </button>
 
           {/* Reload */}
@@ -1690,12 +1847,13 @@ export function MatchHud({
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
+              playUiTone('select', true);
               onInput({ reloadQueued: true });
             }}
-            className="w-10 h-10 rounded-full bg-[#0b1024]/85 border border-[#f59e0b]/70 flex items-center justify-center cursor-pointer touch-none z-[30]"
+            className="w-10 h-10 rounded-full bg-[#090d1a]/75 border border-white/55 flex items-center justify-center cursor-pointer touch-none z-[30] active:scale-95"
             aria-label="Reload"
           >
-            <RefreshCw className={`w-4 h-4 text-[#fbbf24] ${hud.isReloading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 text-white ${hud.isReloading ? 'animate-spin text-[#29b6f6]' : ''}`} />
           </button>
 
           {/* Medkit Heal Button (Dedicated HUD Heal + Channeling + Cooldown) */}
@@ -1737,20 +1895,22 @@ export function MatchHud({
             </span>
           </button>
 
-          {/* Hold Run Button (+30% Speed Boost while held) */}
+          {/* Hold Run Button (+30% Speed Boost while held; also supports swipe-from-joystick) */}
           <button
+            ref={runBtnRef}
             type="button"
             data-testid="hud-run-btn"
             style={placeStyle('run')}
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
+              playUiTone('sprint_lock', true);
               try {
                 e.currentTarget.setPointerCapture(e.pointerId);
               } catch {
                 // ignore
               }
-              onInput({ isRunningHold: true });
+              onInput({ isRunningHold: true, isProne: false, isCrouching: false });
             }}
             onPointerUp={(e) => {
               e.stopPropagation();
@@ -1764,8 +1924,8 @@ export function MatchHud({
             }}
             className={`w-12 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 shadow-md ${
               hud.isRunningHold
-                ? 'bg-[#0284c7] text-white border-white'
-                : 'bg-[#0b1024]/92 text-[#38bdf8] border-[#38bdf8]/80'
+                ? 'bg-[#0095ff] text-white border-white shadow-[0_0_12px_rgba(0,149,255,0.7)]'
+                : 'bg-[#090d1a]/78 text-[#38bdf8] border-[#38bdf8]/80'
             }`}
             aria-label={isAr ? 'جري (+30%)' : 'Run (+30%)'}
           >
@@ -1775,20 +1935,22 @@ export function MatchHud({
             </span>
           </button>
 
-          {/* Sprint Lock Button (Auto-Run) */}
+          {/* Sprint Lock Button (Auto-Run; tap OR drag thumb across from joystick) */}
           <button
+            ref={sprintBtnRef}
             type="button"
             data-testid="hud-sprint-btn"
             style={placeStyle('sprint')}
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
-              onInput({ sprintToggleQueued: true });
+              playUiTone('sprint_lock', true);
+              onInput({ sprintToggleQueued: true, isProne: false, isCrouching: false });
             }}
             className={`w-11 h-11 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 shadow-md ${
               hud.isSprintLocked
-                ? 'bg-[#fbbf24] text-[#070916] border-white'
-                : 'bg-[#0b1024]/90 text-white border-[#fbbf24]/70'
+                ? 'bg-[#0095ff] text-white border-white shadow-[0_0_12px_rgba(0,149,255,0.7)]'
+                : 'bg-[#090d1a]/78 text-white border-white/60'
             }`}
             aria-label={isAr ? 'قفل الركض' : 'Sprint Lock'}
           >
@@ -1806,6 +1968,7 @@ export function MatchHud({
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
+              playUiTone('select', true);
               setEmoteMenuOpen((v) => !v);
             }}
             className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer touch-none z-[30] border-2 shadow-md ${
@@ -1832,6 +1995,7 @@ export function MatchHud({
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     e.preventDefault();
+                    playUiTone('select', true);
                     onInput({ emoteId: em.id as EmoteId });
                     setEmoteMenuOpen(false);
                   }}
@@ -1850,6 +2014,7 @@ export function MatchHud({
             onPointerDown={(e) => {
               e.stopPropagation();
               e.preventDefault();
+              playUiTone('select', true);
               onInput({ glooQueued: true });
             }}
             className={`w-12 h-12 sm:w-13 sm:h-13 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 ${

@@ -22,6 +22,7 @@ export type AnimState =
   | 'run'
   | 'jump'
   | 'crouch'
+  | 'prone'
   | 'aim'
   | 'fire'
   | 'reload'
@@ -1393,6 +1394,7 @@ export async function createCharacterRigInstance(
   let fireKick = 0;
   let currentMoveSpeed = 0;
   let crouchBlend = 0;
+  let proneBlend = 0;
   let aimPitchRad = 0;
   let isAimingFlag = false;
   let unarmedMode = false;
@@ -1821,7 +1823,9 @@ export async function createCharacterRigInstance(
     mixer.update(delta);
 
     const targetCrouch = currentState === 'crouch' || jumpPhase === 'prejump' ? 1 : 0;
-    crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, jumpPhase === 'prejump' ? 28 : 14, delta);
+    const targetProne = currentState === 'prone' ? 1 : 0;
+    crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, jumpPhase === 'prejump' ? 30 : 16, delta);
+    proneBlend = THREE.MathUtils.damp(proneBlend, targetProne, 12, delta);
     modelWrap.scale.y = 1;
 
     // Grounded stride anchor: keep lowest foot planted on the floor during run/walk so legs never float in mid-air
@@ -1838,8 +1842,7 @@ export async function createCharacterRigInstance(
         minLocalFootY = Math.min(minLocalFootY, _tmpV1.y - root.position.y);
       }
       if (Number.isFinite(minLocalFootY)) {
-        // Subtract previous frame's offset & crouch shift to read raw animated foot height above floor
-        const rawMinLocalFootY = minLocalFootY - footGroundOffsetSmoothed + crouchBlend * 0.24;
+        const rawMinLocalFootY = minLocalFootY - footGroundOffsetSmoothed + crouchBlend * 0.28;
         const liftAboveGround = rawMinLocalFootY - footSoleOffsetY;
         desiredFootOffset = THREE.MathUtils.clamp(-liftAboveGround, -0.18, 0.04);
       }
@@ -1849,21 +1852,21 @@ export async function createCharacterRigInstance(
     footGroundOffsetSmoothed = THREE.MathUtils.damp(
       footGroundOffsetSmoothed,
       desiredFootOffset,
-      currentState === 'run' ? 20 : 14,
+      currentState === 'run' ? 22 : 15,
       delta,
     );
-    smoothedLandingDip = THREE.MathUtils.damp(smoothedLandingDip, landingImpact01, 20, delta);
+    smoothedLandingDip = THREE.MathUtils.damp(smoothedLandingDip, landingImpact01, 22, delta);
     const vaultTuckY = jumpPhase === 'vault' ? Math.sin(jumpVaultT * Math.PI) * 0.14 : 0;
     clonedScene.position.y =
       baseGroundedY -
-      crouchBlend * 0.22 -
+      crouchBlend * 0.28 -
+      proneBlend * 0.72 -
       smoothedLandingDip * 0.16 +
-      footGroundOffsetSmoothed +
+      footGroundOffsetSmoothed * (1 - proneBlend) +
       vaultTuckY;
 
     const slopeIntensity = THREE.MathUtils.clamp((terrainSlopeDeg - 8) / 30, 0, 1);
     const isMoving = currentState === 'walk' || currentState === 'run' || currentState === 'crouch';
-    // Exact spec: Uphill = 10° (0.1745 rad) forward lean | Downhill = 5° (0.087 rad) backward lean
     const rawSlopeLean =
       isMoving && jumpPhase === 'none'
         ? slopeIntensity * (terrainSlopeForwardDot > 0.12 ? 0.175 : terrainSlopeForwardDot < -0.12 ? -0.087 : 0)
@@ -1876,35 +1879,39 @@ export async function createCharacterRigInstance(
     const targetTilt =
       currentState === 'death' && !actions.death
         ? Math.PI * 0.48
-        : currentState === 'downed'
-          ? 0.42
-          : currentState === 'reviving'
-            ? 0.36
-            : jumpPhase === 'vault'
-              ? 0.48 * Math.sin(jumpVaultT * Math.PI)
-              : jumpPhase === 'prejump'
-                ? 0.22
-                : currentState === 'run' && !isCombatAimState
-                  ? -0.16 + smoothedSlopeLean + smoothedDecelLean * 0.18
-                  : crouchBlend * 0.2 + smoothedSlopeLean + smoothedDecelLean * 0.18 + smoothedLandingDip * 0.14;
-    modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 16, delta);
+        : proneBlend > 0.1
+          ? proneBlend * 1.38
+          : currentState === 'downed'
+            ? 0.42
+            : currentState === 'reviving'
+              ? 0.36
+              : jumpPhase === 'vault'
+                ? 0.48 * Math.sin(jumpVaultT * Math.PI)
+                : jumpPhase === 'prejump'
+                  ? 0.24
+                  : currentState === 'run' && !isCombatAimState
+                    ? -0.22 + smoothedSlopeLean + smoothedDecelLean * 0.18
+                    : crouchBlend * 0.26 + smoothedSlopeLean + smoothedDecelLean * 0.18 + smoothedLandingDip * 0.14;
+    modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 18, delta);
 
     // 0.5 Exact Procedural Leg IK:
-    // - Takeoff (prejump): 30° (0.52 rad) knee bend
-    // - Airborne: extended legs
-    // - Landing: 45° (0.785 rad) knee bend shock absorption
-    // - Uphill: high knee lift | Downhill: extended front leg | Cross-slope: upper leg lifted, lower extended
     if (currentState !== 'death') {
-      if (jumpPhase === 'prejump') {
-        applyLocalOffset(leftUpLegBone, -0.34, 0, 0);
-        applyLocalOffset(leftLegBone, 0.52, 0, 0); // 30° knee bend
-        applyLocalOffset(rightUpLegBone, -0.34, 0, 0);
-        applyLocalOffset(rightLegBone, 0.52, 0, 0);
+      if (proneBlend > 0.25) {
+        // Flat prone legs extended backward behind character
+        applyLocalOffset(leftUpLegBone, 0.08, 0, -0.08);
+        applyLocalOffset(leftLegBone, 0.14, 0, 0);
+        applyLocalOffset(rightUpLegBone, 0.08, 0, 0.08);
+        applyLocalOffset(rightLegBone, 0.14, 0, 0);
+      } else if (jumpPhase === 'prejump') {
+        applyLocalOffset(leftUpLegBone, -0.38, 0, 0);
+        applyLocalOffset(leftLegBone, 0.58, 0, 0);
+        applyLocalOffset(rightUpLegBone, -0.38, 0, 0);
+        applyLocalOffset(rightLegBone, 0.58, 0, 0);
       } else if (jumpPhase === 'airborne') {
-        applyLocalOffset(leftUpLegBone, 0.16, 0, 0);
-        applyLocalOffset(leftLegBone, -0.12, 0, 0);
-        applyLocalOffset(rightUpLegBone, 0.22, 0, 0);
-        applyLocalOffset(rightLegBone, -0.15, 0, 0);
+        applyLocalOffset(leftUpLegBone, 0.22, 0, 0);
+        applyLocalOffset(leftLegBone, 0.28, 0, 0);
+        applyLocalOffset(rightUpLegBone, -0.18, 0, 0);
+        applyLocalOffset(rightLegBone, 0.42, 0, 0);
       } else if (currentState === 'downed') {
         applyLocalOffset(leftUpLegBone, -0.95, 0, 0);
         applyLocalOffset(leftLegBone, 1.35, 0, 0);
@@ -1916,15 +1923,20 @@ export async function createCharacterRigInstance(
         applyLocalOffset(rightUpLegBone, -0.68, 0, 0);
         applyLocalOffset(rightLegBone, 0.98, 0, 0);
       } else {
-        // Continuous natural running & walking leg stride (alternating hip swing + knee flexion)
+        // Continuous natural agile Free-Fire-style stride (snappy hip swing + knee flexion)
         if (isMoving && jumpPhase === 'none') {
-          const strideRate = runningHoldFlag || currentState === 'run' ? 14.5 : 9.5;
+          const strideRate = runningHoldFlag || currentState === 'run' ? 16.2 : 10.5;
           const legCycle = Math.sin(elapsed * strideRate);
-          const legSwingAmp = currentState === 'run' ? 0.44 : 0.26;
+          const legSwingAmp = currentState === 'run' ? 0.52 : 0.30;
           applyLocalOffset(leftUpLegBone, legCycle * legSwingAmp, 0, 0);
-          applyLocalOffset(leftLegBone, Math.max(0, -legCycle) * legSwingAmp * 1.35, 0, 0);
+          applyLocalOffset(leftLegBone, Math.max(0, -legCycle) * legSwingAmp * 1.4, 0, 0);
           applyLocalOffset(rightUpLegBone, -legCycle * legSwingAmp, 0, 0);
-          applyLocalOffset(rightLegBone, Math.max(0, legCycle) * legSwingAmp * 1.35, 0, 0);
+          applyLocalOffset(rightLegBone, Math.max(0, legCycle) * legSwingAmp * 1.4, 0, 0);
+        } else if (crouchBlend > 0.2) {
+          applyLocalOffset(leftUpLegBone, -0.62 * crouchBlend, 0, 0);
+          applyLocalOffset(leftLegBone, 1.1 * crouchBlend, 0, 0);
+          applyLocalOffset(rightUpLegBone, -0.52 * crouchBlend, 0, 0);
+          applyLocalOffset(rightLegBone, 0.95 * crouchBlend, 0, 0);
         }
 
         const uphillFactor =

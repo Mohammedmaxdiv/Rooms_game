@@ -3,8 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { WEAPON_CATALOG, WeaponDef } from '../weapons/weaponCatalog';
 import { prepareWeaponHierarchy } from './weaponMaterials';
 
-const CACHE_PREFIX = 'rg_wpn_thumb_v4_';
-const WIDTH = 240;
+const CACHE_PREFIX = 'rg_wpn_thumb_v5_';
+const WIDTH = 280;
 const HEIGHT = 136;
 
 const memoryCache = new Map<string, string>();
@@ -173,8 +173,8 @@ export function requestWeaponThumbnail(weaponId: WeaponDef['id']): Promise<strin
 
         scene.add(pivot);
 
-        const camera = new THREE.PerspectiveCamera(28, WIDTH / HEIGHT, 0.05, 20);
-        camera.position.set(0, 0.08, 2.25);
+        const camera = new THREE.PerspectiveCamera(26, WIDTH / HEIGHT, 0.05, 20);
+        camera.position.set(0, 0.06, 2.05);
         camera.lookAt(0, 0, 0);
 
         renderer.render(scene, camera);

@@ -154,6 +154,7 @@ export interface MatchHudSnapshot {
   scopeFov: number;
   crosshairSpreadPx: number;
   isCrouching: boolean;
+  isProne?: boolean;
   isRunningHold: boolean;
   isSprintLocked: boolean;
   isHealing: boolean;
@@ -268,6 +269,7 @@ export interface MatchInputState {
   isFiring: boolean;
   isAiming: boolean;
   isCrouching: boolean;
+  isProne?: boolean;
   isRunningHold?: boolean;
   jumpQueued: boolean;
   reloadQueued: boolean;
@@ -390,6 +392,7 @@ interface ActorEntity {
   alive: boolean;
   grounded: boolean;
   crouching: boolean;
+  prone?: boolean;
   weaponIndex: number;
   unarmed: boolean;
   unlockedWeapons: number[];
@@ -714,6 +717,7 @@ export class MatchEngine {
     isFiring: false,
     isAiming: false,
     isCrouching: false,
+    isProne: false,
     isRunningHold: false,
     jumpQueued: false,
     reloadQueued: false,
@@ -1204,16 +1208,19 @@ export class MatchEngine {
           varying vec2 vUv;
           varying vec3 vLocalPos;
           void main() {
-            // Strong vivid red at bottom fading smoothly upward to completely transparent at top
+            // Vivid vertical gradient: strong saturated energy at bottom fading smoothly to transparent at top
             float h01 = clamp((vLocalPos.y + ${(cubeH / 2).toFixed(2)}) / ${cubeH.toFixed(2)}, 0.0, 1.0);
-            float verticalGrad = pow(1.0 - h01, 1.65);
-            float pulse = 0.92 + 0.08 * sin(uTime * 2.4 + h01 * 5.0);
-            float grid = smoothstep(0.95, 1.0, abs(sin(vLocalPos.x * 1.4))) * 0.14
-                       + smoothstep(0.95, 1.0, abs(sin(vLocalPos.z * 1.4))) * 0.14
-                       + smoothstep(0.96, 1.0, abs(sin(vLocalPos.y * 2.0 - uTime * 1.2))) * 0.16;
-            float baseGlow = smoothstep(0.14, 0.0, h01) * 0.35;
-            vec3 col = mix(uColorBottom, uColorTop, h01) + vec3(1.0, 0.28, 0.28) * (grid + baseGlow);
-            float alpha = clamp((verticalGrad * 0.72 + grid * (1.0 - h01) * 0.55 + baseGlow) * pulse * uOpacity, 0.0, 0.88);
+            float verticalGrad = pow(1.0 - h01, 1.55);
+            float pulse = 0.90 + 0.10 * sin(uTime * 3.0 + h01 * 6.0);
+            // Electric shimmer & subtle vertical energy streaks inspired by Clash Squad pre-round shield
+            float streak = pow(max(0.0, sin(vLocalPos.x * 2.4 + sin(vLocalPos.y * 1.8 - uTime * 2.6))), 12.0) * 0.42
+                         + pow(max(0.0, sin(vLocalPos.z * 2.4 + sin(vLocalPos.y * 1.8 - uTime * 2.2))), 12.0) * 0.42;
+            float grid = smoothstep(0.95, 1.0, abs(sin(vLocalPos.x * 1.35))) * 0.12
+                       + smoothstep(0.95, 1.0, abs(sin(vLocalPos.z * 1.35))) * 0.12
+                       + smoothstep(0.96, 1.0, abs(sin(vLocalPos.y * 2.1 - uTime * 1.4))) * 0.15;
+            float baseGlow = smoothstep(0.18, 0.0, h01) * 0.45;
+            vec3 col = mix(uColorBottom, uColorTop, h01) + vec3(1.0, 0.55, 0.55) * (grid + baseGlow) + vec3(1.0, 0.85, 0.85) * streak * (1.0 - h01 * 0.65);
+            float alpha = clamp((verticalGrad * 0.72 + grid * (1.0 - h01) * 0.5 + baseGlow + streak * (1.0 - h01 * 0.45) * 0.5) * pulse * uOpacity, 0.0, 0.9);
             if (alpha < 0.008) discard;
             gl_FragColor = vec4(col, alpha);
           }
@@ -2642,7 +2649,11 @@ export class MatchEngine {
     }
 
     // Raycast hitscan origin from eye/shoulder line + visual muzzle start from actual barrel socket
-    const origin = _v1.set(shooter.x, shooter.y + (shooter.crouching ? 1.12 : 1.48), shooter.z);
+    const origin = _v1.set(
+      shooter.x,
+      shooter.y + (shooter.prone ? 0.62 : shooter.crouching ? 1.12 : 1.48),
+      shooter.z,
+    );
     if (shooter.rig && (!shooter.isLocal || !this.input.isAiming)) {
       shooter.rig.getMuzzleWorldPosition(_muzzlePos);
     } else {
@@ -2702,7 +2713,7 @@ export class MatchEngine {
       };
       const catKick = kickByCat[weapon.category] ?? 0.012;
       const aimDamp = this.input.isAiming ? 0.65 : 1.0;
-      const crouchDamp = shooter.crouching ? 0.78 : 1.0;
+      const crouchDamp = shooter.prone ? 0.6 : shooter.crouching ? 0.78 : 1.0;
       const finalKick = catKick * aimDamp * crouchDamp;
       this.recoilKick = Math.min(0.08, this.recoilKick + finalKick);
       this.lastRecoilKick = finalKick;
@@ -4100,13 +4111,14 @@ export class MatchEngine {
         if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) mx -= 1;
         if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) mx += 1;
 
-        a.crouching = this.input.isCrouching || this.keysDown.has('KeyC');
-        const isHoldingRun = Boolean(this.input.isRunningHold) && !a.crouching && !this.input.isAiming;
+        a.prone = Boolean(this.input.isProne || this.keysDown.has('KeyZ'));
+        a.crouching = !a.prone && (this.input.isCrouching || this.keysDown.has('KeyC'));
+        const isHoldingRun = Boolean(this.input.isRunningHold) && !a.crouching && !a.prone && !this.input.isAiming;
 
-        // Cancel Sprint Lock automatically on backpedal, firing, ADS scope, or crouch
+        // Cancel Sprint Lock automatically on backpedal, firing, ADS scope, crouch, or prone
         if (
           this.sprintLocked &&
-          (my < -0.35 || this.input.isFiring || this.input.isAiming || a.crouching)
+          (my < -0.35 || this.input.isFiring || this.input.isAiming || a.crouching || a.prone)
         ) {
           this.sprintLocked = false;
         }
@@ -4131,22 +4143,25 @@ export class MatchEngine {
         this.localSlopeDeg = effectiveSlopeDeg;
         this.localTerrainZone = slopeInfo.zone;
 
-        // Exact speed tiers: Walk 6.8 m/s | Hold-Run +30% (8.84 m/s) | Fast Sprint Lock 11.2 m/s
+        // Agile Free-Fire-style speed tiers (crisp & light even on large 300x300 maps)
+        const speedSettingMult = (this.roomSettings.movementSpeedPct ?? 100) / 100;
         const slopePenalty =
-          effectiveSlopeDeg > 30 ? 0.6 : effectiveSlopeDeg > 15 ? 0.8 : 1.0;
-        const unarmedBoost = a.unarmed ? 1.22 : 1.0;
-        const energyBoost = a.energyBuffTimer > 0 ? 1.10 : 1.0; // Energy Drink +10% run speed
-        const legSlowMult = a.legSlowTimer > 0 ? 0.8 : 1.0;    // Leg hit 20% slow penalty
-        const baseTierSpeed = a.crouching
-          ? 4.3
-          : this.input.isAiming && !a.unarmed
-            ? 5.1
-            : this.sprintLocked
-              ? 11.2
-              : isHoldingRun
-                ? 6.8 * 1.3
-                : 6.8;
-        const maxTierSpeed = baseTierSpeed * unarmedBoost * slopePenalty * energyBoost * legSlowMult;
+          effectiveSlopeDeg > 30 ? 0.65 : effectiveSlopeDeg > 15 ? 0.84 : 1.0;
+        const unarmedBoost = a.unarmed ? 1.24 : 1.0;
+        const energyBoost = a.energyBuffTimer > 0 ? 1.12 : 1.0;
+        const legSlowMult = a.legSlowTimer > 0 ? 0.8 : 1.0;
+        const baseTierSpeed = a.prone
+          ? 2.25
+          : a.crouching
+            ? 5.0
+            : this.input.isAiming && !a.unarmed
+              ? 5.6
+              : this.sprintLocked
+                ? 12.2
+                : isHoldingRun
+                  ? 10.4
+                  : 7.8;
+        const maxTierSpeed = baseTierSpeed * unarmedBoost * slopePenalty * energyBoost * legSlowMult * speedSettingMult;
 
         const forwardX = Math.sin(a.yaw);
         const forwardZ = Math.cos(a.yaw);
@@ -4464,6 +4479,9 @@ export class MatchEngine {
         } else if (!a.grounded) {
           a.rig?.setJumpPhase?.('airborne');
           a.rig?.setAnimState('jump');
+        } else if (a.prone) {
+          a.rig?.setJumpPhase?.('none');
+          a.rig?.setAnimState('prone');
         } else if (a.crouching) {
           a.rig?.setJumpPhase?.('none');
           a.rig?.setAnimState('crouch');
@@ -4904,7 +4922,7 @@ export class MatchEngine {
     const isActive = this.input.isFiring || this.input.isAiming;
     const maxDist = Math.min(weapon.range, 60);
     const ox = local.x;
-    const oy = local.y + (local.crouching ? 1.15 : 1.48);
+    const oy = local.y + (local.prone ? 0.62 : local.crouching ? 1.15 : 1.48);
     const oz = local.z;
     const fwdX = Math.sin(local.yaw) * Math.cos(local.pitch);
     const fwdY = Math.sin(local.pitch);
@@ -5607,7 +5625,8 @@ export class MatchEngine {
         ),
       ),
       isCrouching: this.localActor.crouching,
-      isRunningHold: Boolean(this.input.isRunningHold) && !this.localActor.crouching && !this.input.isAiming,
+      isProne: Boolean(this.localActor.prone),
+      isRunningHold: Boolean(this.input.isRunningHold) && !this.localActor.crouching && !this.localActor.prone && !this.input.isAiming,
       isSprintLocked: this.sprintLocked,
       isHealing: this.localActor.healActive,
       healProgress01: this.localActor.healActive
