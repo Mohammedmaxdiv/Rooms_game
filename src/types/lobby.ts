@@ -236,6 +236,17 @@ export interface AppSettings {
   footstepVolume?: number;
   ambientVolume?: number;
   teamVolume?: number;
+  killNotifyVolume?: number;
+  characterVoicesEnabled?: boolean;
+  myEmoteAudioOnly?: boolean;
+  pushToTalkEnabled?: boolean;
+  minimapMode?: 'rotate' | 'north_up';
+  hdTexturesEnabled?: boolean;
+  visualEffectsEnabled?: boolean;
+  notchScreenEnabled?: boolean;
+  lobbyStyle?: 'dynamic' | 'classic';
+  showOwnLobby?: boolean;
+  showLeaderLobby?: boolean;
   sensitivity: number;
   aimSensitivity: number;
   aimPrecision: AimPrecisionMode;

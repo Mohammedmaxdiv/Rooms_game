@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bomb,
+  Coins,
   Cross,
   Crosshair,
   DoorOpen,
@@ -13,6 +14,7 @@ import {
   Pause,
   RefreshCw,
   Shield,
+  Skull,
   Smile,
   Wind,
   Zap,
@@ -37,6 +39,7 @@ interface MatchHudProps {
   layout: Record<HudControlId, HudControlPlacement>;
   lang: Language;
   voiceMode: VoiceMode;
+  minimapMode?: 'rotate' | 'north_up';
   onInput: (patch: Partial<MatchInputState>) => void;
   onLookDelta: (dx: number, dy: number) => void;
   onFirePanVelocity?: (vx: number, vy: number) => void;
@@ -325,6 +328,7 @@ export function MatchHud({
   layout,
   lang,
   voiceMode: _voiceMode,
+  minimapMode = 'rotate',
   onInput,
   onLookDelta,
   onFirePanVelocity,
@@ -964,7 +968,7 @@ export function MatchHud({
         </div>
       )}
 
-      {/* 4-Line Dynamic Blooming Crosshair + White/Red Hitmarker (Flexbox center-locked) */}
+      {/* Exact Free Fire Clash Squad Crosshair: Crisp Circular Ring + Solid Center Dot */}
       {!hud.isSpectating && !hud.isLocalDead && (
         <div className="fixed inset-0 pointer-events-none z-[10] flex items-center justify-center">
           {hud.hitConfirmKind !== 'none' && (
@@ -987,73 +991,48 @@ export function MatchHud({
             const gap = hud.isAiming
               ? Math.max(3, Math.round(hud.crosshairSpreadPx * 0.55))
               : hud.crosshairSpreadPx;
-            const barColor =
+            const ringDiameter = Math.max(26, Math.min(44, 22 + gap * 1.45));
+            const dotColor =
               hud.hitConfirmKind !== 'none'
                 ? hitColor
                 : hud.isEnemyTargetLocked
-                  ? '#ef4444'
+                  ? '#ff2d2d'
+                  : '#ffffff';
+            const ringBorderColor =
+              hud.hitConfirmKind !== 'none'
+                ? hitColor
+                : hud.isEnemyTargetLocked
+                  ? 'rgba(255,45,45,0.95)'
                   : hud.isFiring
-                    ? '#fbbf24'
-                    : '#ffffff';
-            const barShadow = hud.isEnemyTargetLocked
-              ? '0 0 5px rgba(239,68,68,0.95), 0 0 2px rgba(0,0,0,0.95)'
+                    ? 'rgba(255,255,255,0.96)'
+                    : 'rgba(255,255,255,0.82)';
+            const ringShadow = hud.isEnemyTargetLocked
+              ? '0 0 8px rgba(255,45,45,0.85), inset 0 0 4px rgba(255,45,45,0.35)'
+              : '0 0 0 1px rgba(0,0,0,0.42), inset 0 0 0 1px rgba(0,0,0,0.28)';
+            const dotShadow = hud.isEnemyTargetLocked
+              ? '0 0 6px rgba(255,45,45,1)'
               : '0 0 2px rgba(0,0,0,0.95)';
             return (
-              <div className="relative w-0 h-0">
-                {hud.isEnemyTargetLocked && (
-                  <div
-                    className="absolute rounded-full border border-[#ef4444]"
-                    style={{
-                      width: `${Math.max(22, gap * 2 + 12)}px`,
-                      height: `${Math.max(22, gap * 2 + 12)}px`,
-                      left: '50%',
-                      top: '50%',
-                      transform: 'translate(-50%, -50%)',
-                    }}
-                  />
-                )}
+              <div
+                data-testid="hud-crosshair"
+                className="relative flex items-center justify-center"
+              >
+                {/* Thin circular outer ring matching reference screenshots */}
                 <div
-                  className="absolute w-[4px] h-[4px] rounded-full"
-                  style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%)', backgroundColor: barColor, boxShadow: barShadow }}
-                />
-                <div
-                  className="absolute w-[2.5px] h-[6.5px] rounded-full"
+                  className="rounded-full transition-[width,height,border-color] duration-75"
                   style={{
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    bottom: `${gap}px`,
-                    backgroundColor: barColor,
-                    boxShadow: barShadow,
+                    width: `${ringDiameter}px`,
+                    height: `${ringDiameter}px`,
+                    border: `1.5px solid ${ringBorderColor}`,
+                    boxShadow: ringShadow,
                   }}
                 />
+                {/* Crisp solid center dot */}
                 <div
-                  className="absolute w-[2.5px] h-[6.5px] rounded-full"
+                  className="absolute w-[3.5px] h-[3.5px] rounded-full"
                   style={{
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    top: `${gap}px`,
-                    backgroundColor: barColor,
-                    boxShadow: barShadow,
-                  }}
-                />
-                <div
-                  className="absolute h-[2.5px] w-[6.5px] rounded-full"
-                  style={{
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    right: `${gap}px`,
-                    backgroundColor: barColor,
-                    boxShadow: barShadow,
-                  }}
-                />
-                <div
-                  className="absolute h-[2.5px] w-[6.5px] rounded-full"
-                  style={{
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    left: `${gap}px`,
-                    backgroundColor: barColor,
-                    boxShadow: barShadow,
+                    backgroundColor: dotColor,
+                    boxShadow: dotShadow,
                   }}
                 />
               </div>
@@ -1159,8 +1138,12 @@ export function MatchHud({
         )}
       </div>
 
-      {/* Top-Right ALIVE / KILL Counter + Audio + Pause (Localized & compact) */}
+      {/* Top-Right Round Coins + ALIVE / KILL Counter + Pause */}
       <div className="fixed top-1 right-2 flex items-center gap-1 pointer-events-auto z-[25]">
+        <div className="px-1.5 py-1 rounded border border-[#fbbf24]/60 bg-[#090d1a]/88 flex items-center gap-1 text-[10px] font-mono font-black text-[#fbbf24] shadow-md">
+          <Coins className="w-3 h-3 text-[#fbbf24]" />
+          <span>{hud.roundCoins ?? 0}</span>
+        </div>
         <div className="flex items-stretch rounded overflow-hidden border border-white/25 bg-[#0b1024]/92 text-[9px] sm:text-[10px] font-bold leading-none shadow-md">
           <div className="px-1.5 py-1 flex items-center gap-1 bg-[#128987] text-white border-r border-white/20">
             <span className="opacity-95">{isAr ? 'أحياء' : 'ALIVE'}</span>
@@ -1178,10 +1161,10 @@ export function MatchHud({
             playUiTone('select', true);
             onPause();
           }}
-          className="w-10 h-10 rounded-lg bg-[#0b1024]/92 border border-[#f59e0b]/80 flex items-center justify-center cursor-pointer hover:bg-[#1e293b] active:scale-95"
+          className="w-9 h-9 rounded-lg bg-[#090d1a]/88 border border-white/40 flex items-center justify-center cursor-pointer hover:bg-[#1e293b] active:scale-95"
           aria-label="Pause"
         >
-          <Pause className="w-4.5 h-4.5 text-[#fbbf24]" />
+          <Pause className="w-4 h-4 text-white" />
         </button>
       </div>
 
@@ -1309,45 +1292,103 @@ export function MatchHud({
         </div>
       )}
 
-      {/* Top-Left Square Minimap (10Hz) + Compact Consumable Quick-Select Strip beside it */}
-      <div style={placeStyle('minimap')} className="pointer-events-auto z-[20] relative flex items-center">
-        <div className="overflow-hidden rounded border border-[#3b82f6]/55 bg-[#070916] shadow-lg pointer-events-none shrink-0">
-          <canvas
-            ref={minimapCanvasRef}
-            width={88}
-            height={88}
-            className="block w-[72px] h-[72px] sm:w-[88px] sm:h-[88px]"
-          />
+      {/* Top-Left Square Minimap (10Hz) + Squad Member Panel + Consumable Quick-Select Strip */}
+      <div style={placeStyle('minimap')} className="pointer-events-auto z-[20] relative flex flex-col items-start gap-1">
+        <div className="relative flex items-start">
+          <div className="overflow-hidden rounded border border-white/40 bg-[#070916] shadow-lg pointer-events-none shrink-0">
+            <canvas
+              ref={minimapCanvasRef}
+              width={88}
+              height={88}
+              style={
+                minimapMode === 'rotate'
+                  ? { transform: `rotate(${hud.yawDeg}deg) scale(1.18)` }
+                  : undefined
+              }
+              className="block w-[72px] h-[72px] sm:w-[86px] sm:h-[86px] transition-transform duration-100"
+            />
+          </div>
+          {!hud.isSpectating && (
+            <div
+              data-testid="hud-consumable-strip"
+              className="absolute left-[calc(100%+5px)] top-0 flex flex-col items-stretch gap-0.5 bg-[#090d1a]/82 border border-white/25 rounded p-0.5 text-[8.5px] font-mono font-extrabold shadow-md"
+            >
+              {(
+                [
+                  { id: 'bandage', label: 'B', count: hud.bandages, activeCls: 'bg-[#10b981] text-[#052e16]' },
+                  { id: 'medkit', label: 'M', count: hud.medkits, activeCls: 'bg-[#34d399] text-[#052e16]' },
+                  { id: 'energy', label: 'E', count: hud.energyDrinks, activeCls: 'bg-[#fbbf24] text-[#451a03]' },
+                ] as const
+              ).map((c) => {
+                const active = hud.activeConsumable === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    data-testid={`hud-cons-${c.id}`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      playUiTone('select', true);
+                      onInput({ selectConsumable: c.id });
+                    }}
+                    className={`px-1.5 py-0.5 rounded cursor-pointer touch-none leading-none whitespace-nowrap ${
+                      active ? c.activeCls : 'text-white/85 hover:bg-white/10'
+                    } ${c.count <= 0 ? 'opacity-40' : ''}`}
+                  >
+                    {c.label}:{c.count}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
-        {!hud.isSpectating && (
-          <div
-            data-testid="hud-consumable-strip"
-            className="absolute left-[calc(100%+5px)] top-0 flex flex-col items-stretch gap-0.5 bg-[#0b1024]/90 border border-white/25 rounded p-0.5 text-[8.5px] font-mono font-extrabold shadow-md"
-          >
-            {(
-              [
-                { id: 'bandage', label: 'B', count: hud.bandages, activeCls: 'bg-[#10b981] text-[#052e16]' },
-                { id: 'medkit', label: 'M', count: hud.medkits, activeCls: 'bg-[#34d399] text-[#052e16]' },
-                { id: 'energy', label: 'E', count: hud.energyDrinks, activeCls: 'bg-[#fbbf24] text-[#451a03]' },
-              ] as const
-            ).map((c) => {
-              const active = hud.activeConsumable === c.id;
+
+        {/* Free Fire Clash Squad 4-Row Squad Member List directly underneath minimap */}
+        {hud.squadMembers && hud.squadMembers.length > 0 && (
+          <div className="flex flex-col gap-[2px] w-[108px] sm:w-[126px] pointer-events-none select-none">
+            {hud.squadMembers.map((m) => {
+              const slotColors = ['#22d3ee', '#fbbf24', '#f472b6', '#a78bfa'];
+              const badgeHex = slotColors[(m.slotNumber - 1) % slotColors.length];
+              const hpPct = m.maxHp > 0 ? Math.max(0, Math.min(100, (m.hp / m.maxHp) * 100)) : 0;
               return (
-                <button
-                  key={c.id}
-                  type="button"
-                  data-testid={`hud-cons-${c.id}`}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                    onInput({ selectConsumable: c.id });
-                  }}
-                  className={`px-1.5 py-0.5 rounded cursor-pointer touch-none leading-none whitespace-nowrap ${
-                    active ? c.activeCls : 'text-white/85 hover:bg-white/10'
-                  } ${c.count <= 0 ? 'opacity-40' : ''}`}
+                <div
+                  key={m.id}
+                  className={`flex items-center gap-1 pr-1 rounded-sm overflow-hidden bg-gradient-to-r from-[#090d1a]/88 to-[#090d1a]/45 ${
+                    !m.alive ? 'opacity-55' : ''
+                  }`}
                 >
-                  {c.label}:{c.count}
-                </button>
+                  <span
+                    className="w-3.5 h-4 flex items-center justify-center text-[9px] font-black text-[#050506] shrink-0"
+                    style={{ backgroundColor: badgeHex }}
+                  >
+                    {m.slotNumber}
+                  </span>
+                  <div className="flex-1 min-w-0 py-[1px]">
+                    <div className="flex items-center justify-between gap-1 leading-none">
+                      <span className="text-[8.5px] font-bold text-white truncate drop-shadow">
+                        {m.name}
+                      </span>
+                      {m.kills > 0 && (
+                        <span className="text-[8px] font-mono font-black text-[#bae6fd] shrink-0">
+                          {m.kills}x
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-[1.5px] h-[2.5px] w-full bg-black/75 overflow-hidden rounded-full">
+                      <div
+                        className="h-full transition-[width] duration-150"
+                        style={{
+                          width: `${m.alive ? hpPct : 0}%`,
+                          backgroundColor: m.isDowned ? '#ef4444' : '#ffffff',
+                        }}
+                      />
+                    </div>
+                  </div>
+                  {!m.alive && (
+                    <Skull className="w-2.5 h-2.5 text-[#facc15] shrink-0" />
+                  )}
+                </div>
               );
             })}
           </div>
@@ -1383,57 +1424,42 @@ export function MatchHud({
         </div>
       )}
 
-      {/* Bottom-Center Vitals Bar */}
+      {/* Bottom-Center Clean Free Fire CS Vitals Bar (HP 200/200) */}
       {!hud.isSpectating && (
         <div style={placeStyle('vitals')} className="pointer-events-none z-[20]">
-          <div className="flex items-end gap-2 sm:gap-2.5 rounded bg-[#070916]/75 px-2 py-1 border border-[#3b82f6]/30">
-            {/* Gold Helmet & Tactical Vest Icons */}
-            <div className="flex items-center gap-1 pb-0.5 shrink-0">
-              <HelmetIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#f2cf66]" />
-              <VestIcon className="w-5 h-5 sm:w-6 sm:h-6 text-[#f2cf66]" />
-            </div>
-
-            {/* Stacked Armor (Gold bar) + HP (White bar) */}
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] sm:text-[11px] font-extrabold text-white w-[80px] sm:w-[90px] text-right leading-none whitespace-nowrap">
-                  {isAr ? 'درع' : 'AR'}{' '}
-                  <span className="font-mono" dir="ltr">
-                    {hud.armor}/{hud.maxArmor}
-                  </span>
-                </span>
-                <div className="w-32 sm:w-44 h-[6px] bg-black/80 border border-black overflow-hidden">
+          <div className="flex flex-col gap-0.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+            {hud.armor > 0 && (
+              <div className="flex items-center gap-1.5">
+                <HelmetIcon className="w-3.5 h-3.5 text-[#f2cf66] shrink-0" />
+                <VestIcon className="w-3.5 h-3.5 text-[#f2cf66] shrink-0" />
+                <div className="w-32 sm:w-44 h-[3.5px] bg-black/70 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-[#f2cf66] transition-[width] duration-150"
+                    className="h-full bg-[#fbbf24] transition-[width] duration-150"
                     style={{ width: `${Math.min(100, (hud.armor / hud.maxArmor) * 100)}%` }}
                   />
                 </div>
               </div>
-
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] sm:text-[11px] font-extrabold text-white w-[80px] sm:w-[90px] text-right leading-none whitespace-nowrap">
-                  {isAr ? 'صحة' : 'HP'}{' '}
-                  <span className="font-mono" dir="ltr">
-                    {hud.hp}/{hud.maxHp}
-                  </span>
-                  {hud.pendingHeal > 0 && (
-                    <span className="text-[#f2cf66] ml-0.5 font-mono">+{hud.pendingHeal}</span>
-                  )}
-                </span>
-                <div className="w-40 sm:w-56 h-[10px] sm:h-[12px] bg-black/80 border border-black overflow-hidden relative">
-                  {hud.pendingHeal > 0 && (
-                    <div
-                      className="h-full bg-[#d4af37]/80 absolute inset-y-0 left-0"
-                      style={{
-                        width: `${Math.min(100, ((hud.hp + hud.pendingHeal) / hud.maxHp) * 100)}%`,
-                      }}
-                    />
-                  )}
+            )}
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] sm:text-[11px] font-mono font-black text-white leading-none whitespace-nowrap drop-shadow" dir="ltr">
+                HP {hud.hp}/{hud.maxHp}
+                {hud.pendingHeal > 0 && (
+                  <span className="text-[#fbbf24] ml-1">+{hud.pendingHeal}</span>
+                )}
+              </span>
+              <div className="w-40 sm:w-56 h-[6.5px] sm:h-[7.5px] bg-black/65 border border-white/25 rounded-[2px] overflow-hidden relative">
+                {hud.pendingHeal > 0 && (
                   <div
-                    className="h-full bg-white relative transition-[width] duration-150"
-                    style={{ width: `${Math.min(100, (hud.hp / hud.maxHp) * 100)}%` }}
+                    className="h-full bg-[#d4af37]/80 absolute inset-y-0 left-0"
+                    style={{
+                      width: `${Math.min(100, ((hud.hp + hud.pendingHeal) / hud.maxHp) * 100)}%`,
+                    }}
                   />
-                </div>
+                )}
+                <div
+                  className="h-full bg-white relative transition-[width] duration-150"
+                  style={{ width: `${Math.min(100, (hud.hp / hud.maxHp) * 100)}%` }}
+                />
               </div>
             </div>
           </div>

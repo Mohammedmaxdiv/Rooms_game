@@ -79,6 +79,18 @@ export interface MinimapActor {
   alive: boolean;
 }
 
+export interface SquadMemberSnapshot {
+  id: string;
+  name: string;
+  slotNumber: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  isDowned: boolean;
+  isSelf: boolean;
+  kills: number;
+}
+
 export interface DamageNumberSnapshot {
   id: number;
   amount: number;
@@ -222,6 +234,7 @@ export interface MatchHudSnapshot {
   equippedMeleeId?: MeleeId;
   killBanner: string;
   minimapActors: MinimapActor[];
+  squadMembers?: SquadMemberSnapshot[];
   minimapWalls?: { x: number; z: number; w: number; d: number; walkable: boolean }[];
   minimapCrates?: { x: number; z: number; opened: boolean }[];
   minimapGlooWalls?: { x: number; z: number; yaw: number; team: 'alpha' | 'bravo' }[];
@@ -393,6 +406,7 @@ interface ActorEntity {
   grounded: boolean;
   crouching: boolean;
   prone?: boolean;
+  kills?: number;
   weaponIndex: number;
   unarmed: boolean;
   unlockedWeapons: number[];
@@ -3088,6 +3102,9 @@ export class MatchEngine {
         this.sendLocalTransformSnapshot();
       }
 
+      if (attacker !== victim) {
+        attacker.kills = (attacker.kills ?? 0) + 1;
+      }
       if (attacker.isLocal) {
         this.eliminations += 1;
         this.roundCoins += this.roomSettings.coinsPerKill ?? 200;
@@ -5735,6 +5752,20 @@ export class MatchEngine {
       equippedMeleeId: this.localActor.customization.meleeId,
       killBanner: this.killBanner,
       minimapActors: this.lastMinimapActors,
+      squadMembers: this.actors
+        .filter((ac) => ac.team === this.localActor!.team)
+        .slice(0, 4)
+        .map((ac, idx) => ({
+          id: ac.id,
+          name: ac.name,
+          slotNumber: idx + 1,
+          hp: Math.max(0, Math.round(ac.hp)),
+          maxHp: ac.maxHp,
+          alive: ac.alive,
+          isDowned: ac.alive && ac.reviveState !== 'alive',
+          isSelf: ac.isLocal,
+          kills: ac.kills ?? 0,
+        })),
       minimapWalls: this.staticMinimapWalls,
       minimapCrates: this.lastMinimapCrates,
       minimapGlooWalls: this.lastMinimapGloo,

@@ -161,7 +161,7 @@ export function StoreModal({
   const equippedGloo: GlooWallSkinId = activeCustom.glooSkinId ?? 'gloo_obsidian';
 
   const [category, setCategory] = useState<StoreCategory>('weapons');
-  const [weaponFilter, setWeaponFilter] = useState<WeaponFilter>('all');
+  const [weaponFilter, setWeaponFilter] = useState<WeaponFilter>('ar');
   const [heroCamPreset, setHeroCamPreset] = useState<CameraPreset>('front');
   const [storeEmoteSignal, setStoreEmoteSignal] = useState<{ id: EmoteId; seq: number } | null>(null);
 
@@ -449,88 +449,127 @@ export function StoreModal({
 
       {/* Main 3-Zone Landscape Body */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Zone 1: Vertical Category Rail */}
-        <aside className="w-[132px] sm:w-[162px] bg-[#0b1024] border-e border-[#3b82f6]/25 flex flex-col py-1.5 shrink-0 overflow-y-auto">
-          {categories.map((item) => {
-            const active = category === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`store-cat-${item.id}`}
-                onClick={() => {
-                  setCategory(item.id);
-                  if (item.id === 'backpacks') {
-                    setSelectedVaultId(BACKPACK_CATALOG[0].id);
-                    setHeroCamPreset('back');
-                  } else if (item.id === 'melee') {
-                    setSelectedVaultId(MELEE_CATALOG[0].id);
-                    setHeroCamPreset('back');
-                  } else if (item.id === 'surfboards') {
-                    setSelectedVaultId(SURFBOARD_CATALOG[0].id);
-                    setHeroCamPreset('front');
-                  } else if (item.id === 'emotes') {
-                    setSelectedVaultId(EMOTE_CATALOG[0].id);
-                    setHeroCamPreset('front');
-                    setStoreEmoteSignal((prev) => ({
-                      id: EMOTE_CATALOG[0].id as EmoteId,
-                      seq: (prev?.seq ?? 0) + 1,
-                    }));
-                  } else if (item.id === 'hair') {
-                    setHeroCamPreset('closeup');
-                  } else {
-                    setHeroCamPreset('front');
-                  }
-                }}
-                className={`h-8 sm:h-9 px-2 sm:px-3 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] font-black tracking-wide transition-colors cursor-pointer shrink-0 ${
-                  active
-                    ? 'bg-[#fbbf24] text-[#070916]'
-                    : 'text-[#cbd5e1] hover:bg-[#121938] hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
-                </span>
-                <span
-                  className={`font-mono text-[9px] tabular-nums ${
-                    active ? 'text-[#070916]/80' : 'text-[#60a5fa]'
-                  }`}
-                >
-                  {item.count}
-                </span>
-              </button>
-            );
-          })}
+        {/* Zone 1: Vertical Category Rail (Weapons Armory sub-tabs OR Store Categories) */}
+        <aside className="w-[126px] sm:w-[154px] bg-[#0a0b12] border-e border-white/15 flex flex-col justify-between py-1.5 shrink-0 overflow-y-auto">
+          <div className="flex flex-col">
+            {category === 'weapons'
+              ? (
+                  [
+                    { id: 'ar' as WeaponFilter, labelAr: 'بنادق', labelEn: 'RIFLES' },
+                    { id: 'smg' as WeaponFilter, labelAr: 'رشاش', labelEn: 'SMG' },
+                    { id: 'lmg' as WeaponFilter, labelAr: 'رشاش خفيف', labelEn: 'LMG' },
+                    { id: 'shotgun' as WeaponFilter, labelAr: 'شوتجن', labelEn: 'SHOTGUN' },
+                    { id: 'sniper' as WeaponFilter, labelAr: 'قناصة', labelEn: 'SNIPER' },
+                    { id: 'pistol' as WeaponFilter, labelAr: 'مسدسات', labelEn: 'PISTOL' },
+                    { id: 'all' as WeaponFilter, labelAr: 'الكل', labelEn: 'ALL' },
+                  ] as const
+                ).map((wf) => {
+                  const active = weaponFilter === wf.id;
+                  return (
+                    <button
+                      key={wf.id}
+                      type="button"
+                      onClick={() => {
+                        setWeaponFilter(wf.id);
+                        const first =
+                          wf.id === 'all'
+                            ? WEAPON_CATALOG[0]
+                            : WEAPON_CATALOG.find((w) => w.category === wf.id);
+                        if (first) setSelectedWeaponId(first.id);
+                      }}
+                      className={`h-9 sm:h-10 px-3 flex items-center justify-between text-[11px] sm:text-xs font-black transition-colors cursor-pointer shrink-0 ${
+                        active
+                          ? 'bg-gradient-to-r from-[#f59e0b] to-[#fbbf24] text-[#050506]'
+                          : 'text-[#e2e8f0] hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="truncate">{isAr ? wf.labelAr : wf.labelEn}</span>
+                    </button>
+                  );
+                })
+              : null}
+
+            {/* Store Main Category Switcher */}
+            <div className={category === 'weapons' ? 'mt-2 pt-2 border-t border-white/15 flex flex-col' : 'flex flex-col'}>
+              {categories.map((item) => {
+                const active = category === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-testid={`store-cat-${item.id}`}
+                    onClick={() => {
+                      setCategory(item.id);
+                      if (item.id === 'backpacks') {
+                        setSelectedVaultId(BACKPACK_CATALOG[0].id);
+                        setHeroCamPreset('back');
+                      } else if (item.id === 'melee') {
+                        setSelectedVaultId(MELEE_CATALOG[0].id);
+                        setHeroCamPreset('back');
+                      } else if (item.id === 'surfboards') {
+                        setSelectedVaultId(SURFBOARD_CATALOG[0].id);
+                        setHeroCamPreset('front');
+                      } else if (item.id === 'emotes') {
+                        setSelectedVaultId(EMOTE_CATALOG[0].id);
+                        setHeroCamPreset('front');
+                        setStoreEmoteSignal((prev) => ({
+                          id: EMOTE_CATALOG[0].id as EmoteId,
+                          seq: (prev?.seq ?? 0) + 1,
+                        }));
+                      } else if (item.id === 'hair') {
+                        setHeroCamPreset('closeup');
+                      } else {
+                        setHeroCamPreset('front');
+                      }
+                    }}
+                    className={`h-8 sm:h-9 px-2 sm:px-3 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] font-black tracking-wide transition-colors cursor-pointer shrink-0 ${
+                      active && category !== 'weapons'
+                        ? 'bg-[#fbbf24] text-[#070916]'
+                        : active
+                          ? 'bg-[#fbbf24]/20 text-[#fbbf24] border-s-2 border-[#fbbf24]'
+                          : 'text-[#cbd5e1] hover:bg-[#121938] hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      {item.icon}
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    <span
+                      className={`font-mono text-[9px] tabular-nums ${
+                        active && category !== 'weapons' ? 'text-[#070916]/80' : 'text-[#60a5fa]'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </aside>
 
-        {/* Zone 2: Filter Dropdown + 3-Column Item Grid */}
+        {/* Zone 2: Weapon Vertical List (Armory Screenshot 164540) OR 3-Col Grid for other categories */}
         {category !== 'daily_deals' && (
-        <section className="w-[38%] sm:w-[37%] min-w-[215px] max-w-[420px] bg-[#090d1e] border-e border-[#3b82f6]/25 flex flex-col min-h-0 shrink-0">
-          <div className="h-8 px-2 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-            {category === 'weapons' ? (
-              <select
-                value={weaponFilter}
-                onChange={(e) => setWeaponFilter(e.target.value as WeaponFilter)}
-                className="flex-1 h-6 bg-[#121938] border border-[#3b82f6]/40 px-2 text-[10px] font-bold text-white cursor-pointer rounded"
-                aria-label="Filter weapons"
-              >
-                <option value="all">{isAr ? `الكل (${WEAPON_CATALOG.length} سلاح)` : `ALL WEAPONS (${WEAPON_CATALOG.length})`}</option>
-                <option value="ar">{isAr ? 'بنادق هجومية (AR)' : 'ASSAULT RIFLES (AR)'}</option>
-                <option value="lmg">{isAr ? 'رشاش ثقيل (LMG)' : 'HEAVY LMG'}</option>
-                <option value="smg">{isAr ? 'رشاشات خفيفة (SMG)' : 'SMG'}</option>
-                <option value="shotgun">{isAr ? 'شوتغن (SG)' : 'SHOTGUN (SG)'}</option>
-                <option value="sniper">{isAr ? 'قناصات (SNIPER)' : 'SNIPER'}</option>
-                <option value="pistol">{isAr ? 'مسدسات (PISTOL)' : 'PISTOL'}</option>
-              </select>
-            ) : (
+        <section
+          className={`${
+            category === 'weapons'
+              ? 'w-[122px] sm:w-[144px] bg-[#0b0a10]/95'
+              : 'w-[38%] sm:w-[37%] min-w-[215px] max-w-[420px] bg-[#090d1e]'
+          } border-e border-white/15 flex flex-col min-h-0 shrink-0`}
+        >
+          {category !== 'weapons' && (
+            <div className="h-8 px-2 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
               <div className="text-[10px] font-black text-[#93c5fd] tracking-wide">
                 {activeCategoryMeta.label} · {activeCategoryMeta.count}
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-1.5 grid grid-cols-3 gap-1.5 content-start">
+          <div
+            className={`flex-1 min-h-0 overflow-y-auto p-1.5 content-start ${
+              category === 'weapons' ? 'flex flex-col gap-1.5' : 'grid grid-cols-3 gap-1.5'
+            }`}
+          >
             {category === 'weapons' &&
               filteredWeapons.map((w) => {
                 const slot = WEAPON_ID_TO_SLOT[w.id];
@@ -539,37 +578,29 @@ export function StoreModal({
                 const isEq = equippedWeaponSlot === slot;
                 const isOwned =
                   !meta?.priceCoins && !meta?.priceGems ? true : ownedWeapons.includes(slot);
-                const rarityHex = meta?.rarity ? RARITY_COLOR[meta.rarity] : '#3b82f6';
                 return (
                   <button
                     key={w.id}
                     type="button"
                     data-testid={`store-weapon-${w.id}`}
                     onClick={() => setSelectedWeaponId(w.id)}
-                    className={`relative aspect-square p-1 flex flex-col items-center justify-between cursor-pointer transition-colors rounded ${
+                    className={`relative h-[68px] sm:h-[76px] p-1 flex flex-col justify-between cursor-pointer transition-colors overflow-hidden shrink-0 ${
                       isSelected
-                        ? 'bg-[#1b2450] border-2 border-[#fbbf24]'
-                        : 'bg-[#121938] border border-white/15 hover:border-[#60a5fa]'
+                        ? 'bg-gradient-to-b from-[#2f2718] to-[#171310] border-2 border-[#fbbf24]'
+                        : 'bg-[#17151f] border border-white/15 hover:border-white/45'
                     }`}
                   >
-                    <div className="w-full flex items-center justify-between text-[8px] font-bold text-[#93c5fd]">
-                      <span className="truncate">{isAr ? (CATEGORY_LABEL_AR[w.category] ?? w.category) : w.category.toUpperCase()}</span>
+                    <div className="w-full flex items-center justify-between text-[9px] font-black text-white leading-none z-10">
+                      <span className="truncate">{w.nameEn.split(' ')[0]}</span>
                       {!isOwned ? (
                         <Lock className="w-2.5 h-2.5 text-[#fbbf24] shrink-0" />
                       ) : isEq ? (
                         <Check className="w-2.5 h-2.5 text-[#fbbf24] stroke-[3] shrink-0" />
                       ) : null}
                     </div>
-                    <div className="w-full flex-1 min-h-0 my-0.5 rounded-sm overflow-hidden">
-                      <WeaponThumb3D weaponId={w.id} className="w-full h-full" />
+                    <div className="w-full flex-1 min-h-0 flex items-center justify-center">
+                      <WeaponThumb3D weaponId={w.id} className="w-full h-full object-contain" />
                     </div>
-                    <span className="text-[8px] font-extrabold text-white truncate w-full text-center leading-tight">
-                      {w.nameEn.split(' ')[0]}
-                    </span>
-                    <div
-                      className="absolute inset-x-0 bottom-0 h-[2px]"
-                      style={{ backgroundColor: isSelected ? '#fbbf24' : rarityHex }}
-                    />
                   </button>
                 );
               })}
@@ -746,12 +777,14 @@ export function StoreModal({
         </section>
         )}
 
-        {/* Zone 3: Dramatic 3D Spotlight Showcase Stage */}
+        {/* Zone 3: Dramatic Studio Spotlight Showcase Stage */}
         <section
           className="flex-1 min-w-0 relative flex flex-col justify-between overflow-hidden"
           style={{
             background:
-              'radial-gradient(ellipse at 50% 42%, #1d2654 0%, #0d132e 55%, #070916 100%)',
+              category === 'weapons'
+                ? 'radial-gradient(ellipse at 50% 42%, #3d2c59 0%, #1b152c 52%, #0a0912 100%)'
+                : 'radial-gradient(ellipse at 50% 42%, #1d2654 0%, #0d132e 55%, #070916 100%)',
           }}
         >
           <div className="flex-1 min-h-0 relative">
@@ -824,9 +857,16 @@ export function StoreModal({
                   weaponId={selectedWeapon.id}
                   accentHex="#fbbf24"
                 />
-                <div className="absolute top-2 end-2 flex items-center gap-1 text-[9px] font-bold text-[#93c5fd] pointer-events-none">
+                <div className="absolute top-2.5 start-3 pointer-events-none">
+                  <div className="text-base sm:text-xl font-black text-white tracking-wide flex items-center gap-1.5 drop-shadow">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white inline-block" />
+                    <span>{selectedWeapon.nameEn}</span>
+                  </div>
+                  <div className="mt-0.5 h-[1.5px] w-28 bg-white/55" />
+                </div>
+                <div className="absolute top-2.5 end-3 flex items-center gap-1 text-[9px] font-bold text-white/75 pointer-events-none">
                   <RotateCw className="w-3 h-3 text-[#fbbf24]" />
-                  <span>{isAr ? 'اسحب للتدوير 360°' : 'Drag to rotate 360°'}</span>
+                  <span>{isAr ? 'اسحب للتدوير 360°' : 'Drag 360°'}</span>
                 </div>
               </>
             )}
@@ -973,34 +1013,55 @@ export function StoreModal({
               </button>
             </div>
 
-            {category === 'weapons' && (
-              <div className="grid grid-cols-5 gap-1.5 text-[9px] font-mono tabular-nums pt-1 border-t border-white/10">
-                <div>
-                  <div className="text-[#94a3b8]">{isAr ? 'الضرر' : 'DMG'}</div>
-                  <div className="text-white font-bold">{selectedWeapon.damage}</div>
-                </div>
-                <div>
-                  <div className="text-[#94a3b8]">{isAr ? 'الرأس' : 'HEAD'}</div>
-                  <div className="text-[#fbbf24] font-bold">{selectedWeapon.headshotDamage}</div>
-                </div>
-                <div>
-                  <div className="text-[#94a3b8]">{isAr ? 'المخزن' : 'MAG'}</div>
-                  <div className="text-white font-bold">{selectedWeapon.magSize}</div>
-                </div>
-                <div>
-                  <div className="text-[#94a3b8]">{isAr ? 'المدى' : 'RNG'}</div>
-                  <div className="text-[#60a5fa] font-bold whitespace-nowrap" dir="ltr">
-                    {selectedWeapon.optimalRangeM}m
+            {category === 'weapons' && (() => {
+              const statBars: { labelAr: string; labelEn: string; pct: number }[] = [
+                { labelAr: 'ضرر', labelEn: 'Damage', pct: Math.min(100, Math.round((selectedWeapon.damage / 110) * 100)) },
+                { labelAr: 'معدل إطلاق النار', labelEn: 'Fire Rate', pct: Math.min(100, Math.round(((1 / Math.max(0.05, selectedWeapon.fireRateSec)) / 14) * 100)) },
+                { labelAr: 'المدى', labelEn: 'Range', pct: Math.min(100, Math.round((selectedWeapon.optimalRangeM / 95) * 100)) },
+                { labelAr: 'الدقة', labelEn: 'Accuracy', pct: Math.min(100, Math.round((selectedWeapon.headshotDamage / Math.max(1, selectedWeapon.damage)) * 38)) },
+                { labelAr: 'سرعة الحركة', labelEn: 'Movement', pct: selectedWeapon.category === 'pistol' || selectedWeapon.category === 'smg' ? 78 : selectedWeapon.category === 'sniper' || selectedWeapon.category === 'lmg' ? 46 : 62 },
+                { labelAr: 'مخزن الذخيرة', labelEn: 'Magazine', pct: Math.min(100, Math.round((selectedWeapon.magSize / 100) * 100)) },
+                { labelAr: 'سرعة إعادة التحميل', labelEn: 'Reload Speed', pct: Math.min(100, Math.max(25, Math.round((2.6 / Math.max(1, selectedWeapon.reloadSec)) * 55))) },
+                { labelAr: 'اختراق الدروع', labelEn: 'Armor Pen.', pct: selectedWeapon.category === 'sniper' ? 80 : selectedWeapon.category === 'ar' ? 44 : 28 },
+              ];
+              return (
+                <div className="space-y-2 pt-1 border-t border-white/15">
+                  {/* 2-Column White Horizontal Stat Bars matching Screenshot 164540 */}
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                    {statBars.map((sb) => (
+                      <div key={sb.labelEn} className="flex flex-col gap-[2px]">
+                        <span className="text-[9px] font-bold text-white/85 leading-none">
+                          {isAr ? sb.labelAr : sb.labelEn}
+                        </span>
+                        <div className="h-[3.5px] w-full bg-white/18 overflow-hidden">
+                          <div className="h-full bg-white" style={{ width: `${sb.pct}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {/* Bottom Horizontal Weapon Variant Carousel matching Screenshot 164540 */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-1">
+                    {filteredWeapons.slice(0, 6).map((sw) => {
+                      const active = sw.id === selectedWeapon.id;
+                      return (
+                        <button
+                          key={`car-${sw.id}`}
+                          type="button"
+                          onClick={() => setSelectedWeaponId(sw.id)}
+                          className={`relative w-[92px] h-[44px] shrink-0 overflow-hidden cursor-pointer ${
+                            active
+                              ? 'border-2 border-[#fbbf24] bg-[#2f2718]'
+                              : 'border border-white/25 bg-[#12111a]/90 hover:border-white/55'
+                          }`}
+                        >
+                          <WeaponThumb3D weaponId={sw.id} className="w-full h-full object-contain" />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-                <div>
-                  <div className="text-[#94a3b8]">{isAr ? 'المنظار' : 'SCOPE'}</div>
-                  <div className="text-white font-bold truncate" dir="ltr">
-                    {selectedWeapon.scopeLabel}
-                  </div>
-                </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
           )}
         </section>

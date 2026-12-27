@@ -722,6 +722,7 @@ export default function App() {
               layout={activeHudControls}
               lang={lang}
               voiceMode={settings.voiceMode}
+              minimapMode={settings.minimapMode ?? 'rotate'}
               onInput={handleMatchInput}
               onLookDelta={handleLookDelta}
               onFirePanVelocity={handleFirePanVelocity}

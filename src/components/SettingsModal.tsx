@@ -17,6 +17,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { playUiTone } from '../audio/uiAudio';
 import {
   createDefaultPresets,
   HudLayoutPreset,
@@ -326,6 +327,109 @@ function SensitivityRangePreview({
   );
 }
 
+/** Crisp Free Fire style rectangular segmented switch (تشغيل / إيقاف) */
+function SegSwitch({
+  label,
+  activeLeft,
+  leftLabel,
+  rightLabel,
+  onSelectLeft,
+  onSelectRight,
+}: {
+  label: string;
+  activeLeft: boolean;
+  leftLabel: string;
+  rightLabel: string;
+  onSelectLeft: () => void;
+  onSelectRight: () => void;
+}) {
+  return (
+    <div className="bg-[#121216]/95 border border-white/12 px-3 py-1.5 flex items-center justify-between gap-2 min-h-[38px]">
+      <span className="text-xs font-bold text-white">{label}</span>
+      <div className="grid grid-cols-2 border border-white/25 overflow-hidden shrink-0 w-[132px] h-[28px]">
+        <button
+          type="button"
+          onClick={onSelectLeft}
+          className={`text-[11px] font-black cursor-pointer transition-colors ${
+            activeLeft ? 'bg-white text-[#050506]' : 'bg-[#09090c] text-white/75 hover:text-white'
+          }`}
+        >
+          {leftLabel}
+        </button>
+        <button
+          type="button"
+          onClick={onSelectRight}
+          className={`text-[11px] font-black cursor-pointer transition-colors ${
+            !activeLeft ? 'bg-white text-[#050506]' : 'bg-[#09090c] text-white/75 hover:text-white'
+          }`}
+        >
+          {rightLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Crisp Free Fire style gold audio slider row with square white +/- buttons */
+function GoldAudioSlider({
+  label,
+  valuePct,
+  onChangePct,
+}: {
+  label: string;
+  valuePct: number;
+  onChangePct: (nextPct: number) => void;
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(valuePct)));
+  return (
+    <div className="bg-[#121216]/95 border border-white/12 px-3 py-1.5 flex items-center gap-2.5 min-h-[38px]">
+      <span className="w-[104px] sm:w-[130px] text-xs font-bold text-white truncate shrink-0">
+        {label}
+      </span>
+      <span className="w-8 text-center font-mono text-xs font-black tabular-nums text-white shrink-0">
+        {clamped}
+      </span>
+      <div className="flex-1 flex items-center gap-1.5 min-w-[100px]" dir="ltr">
+        <button
+          type="button"
+          onClick={() => onChangePct(Math.max(0, clamped - 5))}
+          className="w-6 h-6 bg-white hover:bg-[#fbbf24] text-[#050506] flex items-center justify-center shrink-0 cursor-pointer"
+          aria-label={`Decrease ${label}`}
+        >
+          <Minus className="w-3.5 h-3.5 stroke-[3]" />
+        </button>
+        <div className="relative flex-1 h-4 flex items-center">
+          <div className="w-full h-[5px] bg-white/18 overflow-hidden pointer-events-none">
+            <div className="h-full bg-[#fbbf24]" style={{ width: `${clamped}%` }} />
+          </div>
+          <div
+            className="w-2.5 h-3.5 bg-white border border-[#050506] absolute top-1/2 -translate-y-1/2 -translate-x-1/2 pointer-events-none"
+            style={{ left: `${clamped}%` }}
+          />
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={clamped}
+            onChange={(e) => onChangePct(Number(e.target.value))}
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            aria-label={label}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => onChangePct(Math.min(100, clamped + 5))}
+          className="w-6 h-6 bg-white hover:bg-[#fbbf24] text-[#050506] flex items-center justify-center shrink-0 cursor-pointer"
+          aria-label={`Increase ${label}`}
+        >
+          <Plus className="w-3.5 h-3.5 stroke-[3]" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsModal({
   settings,
   networkInfo,
@@ -360,8 +464,8 @@ export function SettingsModal({
   };
 
   const sidebarItems: { id: SideCategory; label: string; icon: React.ReactNode }[] = [
-    { id: 'in_match', label: isAr ? 'التحكم واللعب' : 'IN-MATCH', icon: <Crosshair className="w-4 h-4" /> },
-    { id: 'display', label: isAr ? 'الرسومات' : 'DISPLAY', icon: <Monitor className="w-4 h-4" /> },
+    { id: 'in_match', label: isAr ? 'داخل المباراة' : 'IN-MATCH', icon: <Crosshair className="w-4 h-4" /> },
+    { id: 'display', label: isAr ? 'العرض' : 'DISPLAY', icon: <Monitor className="w-4 h-4" /> },
     { id: 'sound', label: isAr ? 'الصوت' : 'SOUND', icon: <Volume2 className="w-4 h-4" /> },
     { id: 'network', label: isAr ? 'الشبكة' : 'NETWORK', icon: <Wifi className="w-4 h-4" /> },
     { id: 'language', label: isAr ? 'اللغة' : 'LANGUAGE', icon: <Globe className="w-4 h-4" /> },
@@ -479,10 +583,18 @@ export function SettingsModal({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setCategory(item.id)}
-                className={`w-full h-9 sm:h-10 px-3 flex items-center gap-2 text-[11px] sm:text-xs font-black tracking-wide transition-colors cursor-pointer ${
+                onClick={() => {
+                  playUiTone('select', settings.sfxEnabled);
+                  setCategory(item.id);
+                }}
+                style={
                   active
-                    ? 'bg-[#f2cf66] text-[#050506]'
+                    ? { clipPath: isAr ? 'polygon(0 0, 100% 0, 100% 100%, 10px 100%)' : 'polygon(0 0, calc(100% - 10px) 0, 100% 100%, 0 100%)' }
+                    : undefined
+                }
+                className={`w-full h-10 sm:h-11 px-3 flex items-center gap-2 text-xs font-black tracking-wide transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-gradient-to-r from-[#f59e0b] to-[#fbbf24] text-[#050506] shadow-md'
                     : 'text-white/85 hover:bg-white/10 hover:text-white'
                 }`}
               >
@@ -891,9 +1003,125 @@ export function SettingsModal({
           )}
 
           {category === 'display' && (
-            <div className="max-w-xl space-y-2.5">
-              <div>
-                <div className="text-xs font-bold text-white mb-1.5">
+            <div className="max-w-2xl space-y-2.5">
+              {/* Minimap Rotation Mode Selector Cards matching Screenshot 164506 */}
+              <div className="flex items-center justify-center gap-4 pb-1">
+                {(
+                  [
+                    { id: 'rotate' as const, labelAr: 'تدوير', labelEn: 'Rotating' },
+                    { id: 'north_up' as const, labelAr: 'انتقل شمالا', labelEn: 'North Up' },
+                  ] as const
+                ).map((mode) => {
+                  const active = (settings.minimapMode ?? 'rotate') === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      data-testid={`settings-minimap-${mode.id}`}
+                      onClick={() => {
+                        playUiTone('select', settings.sfxEnabled);
+                        onUpdateSettings({ minimapMode: mode.id });
+                      }}
+                      className={`w-[128px] p-1.5 flex flex-col items-center gap-1 cursor-pointer transition-colors ${
+                        active
+                          ? 'border-2 border-[#fbbf24] bg-[#2a220c]/70'
+                          : 'border border-white/20 bg-[#121216] hover:border-white/50'
+                      }`}
+                    >
+                      <div className="w-full h-14 bg-gradient-to-br from-[#2d4a3e] via-[#1c2f2d] to-[#111c24] border border-white/20 relative overflow-hidden">
+                        <div className="absolute inset-2 border border-white/20" />
+                        <div
+                          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-0 h-0 border-l-[5px] border-l-transparent border-r-[5px] border-r-transparent border-b-[10px] border-b-white"
+                          style={mode.id === 'rotate' ? { transform: 'translate(-50%, -50%) rotate(25deg)' } : undefined}
+                        />
+                      </div>
+                      <span className={`text-[11px] font-black ${active ? 'text-[#fbbf24]' : 'text-white/85'}`}>
+                        {isAr ? mode.labelAr : mode.labelEn}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Section: داخل المباراة */}
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <span className="w-1 h-3.5 bg-[#fbbf24]" />
+                <span className="text-xs font-black text-white">{isAr ? 'داخل المباراة' : 'In-Match'}</span>
+              </div>
+              <div className="space-y-1">
+                <SegSwitch
+                  label={isAr ? 'HD الملمس' : 'HD Textures'}
+                  activeLeft={settings.hdTexturesEnabled !== false}
+                  leftLabel={isAr ? 'تشغيل' : 'ON'}
+                  rightLabel={isAr ? 'إيقاف' : 'OFF'}
+                  onSelectLeft={() => {
+                    playUiTone('select', settings.sfxEnabled);
+                    onUpdateSettings({ hdTexturesEnabled: true });
+                  }}
+                  onSelectRight={() => {
+                    playUiTone('select', settings.sfxEnabled);
+                    onUpdateSettings({ hdTexturesEnabled: false });
+                  }}
+                />
+                <SegSwitch
+                  label={isAr ? 'تأثيرات بصرية' : 'Visual Effects'}
+                  activeLeft={settings.visualEffectsEnabled !== false}
+                  leftLabel={isAr ? 'تشغيل' : 'ON'}
+                  rightLabel={isAr ? 'إيقاف' : 'OFF'}
+                  onSelectLeft={() => {
+                    playUiTone('select', settings.sfxEnabled);
+                    onUpdateSettings({ visualEffectsEnabled: true });
+                  }}
+                  onSelectRight={() => {
+                    playUiTone('select', settings.sfxEnabled);
+                    onUpdateSettings({ visualEffectsEnabled: false });
+                  }}
+                />
+              </div>
+
+              {/* Section: إعدادات العرض الخاصة */}
+              <div className="flex items-center gap-1.5 pt-1">
+                <span className="w-1 h-3.5 bg-[#fbbf24]" />
+                <span className="text-xs font-black text-white">{isAr ? 'إعدادات العرض الخاصة' : 'Display Preferences'}</span>
+              </div>
+              <div className="space-y-1">
+                <SegSwitch
+                  label={isAr ? 'شاشة نوتش' : 'Notch Screen'}
+                  activeLeft={Boolean(settings.notchScreenEnabled)}
+                  leftLabel={isAr ? 'تشغيل' : 'ON'}
+                  rightLabel={isAr ? 'إيقاف' : 'OFF'}
+                  onSelectLeft={() => onUpdateSettings({ notchScreenEnabled: true })}
+                  onSelectRight={() => onUpdateSettings({ notchScreenEnabled: false })}
+                />
+                <SegSwitch
+                  label={isAr ? 'أسلوب الردهة' : 'Lobby Style'}
+                  activeLeft={(settings.lobbyStyle ?? 'dynamic') === 'dynamic'}
+                  leftLabel={isAr ? 'ديناميكي' : 'Dynamic'}
+                  rightLabel={isAr ? 'كلاسيكي' : 'Classic'}
+                  onSelectLeft={() => onUpdateSettings({ lobbyStyle: 'dynamic' })}
+                  onSelectRight={() => onUpdateSettings({ lobbyStyle: 'classic' })}
+                />
+                <SegSwitch
+                  label={isAr ? 'عرض ردهة الخاصة بك' : 'Show Own Lobby'}
+                  activeLeft={settings.showOwnLobby !== false}
+                  leftLabel={isAr ? 'تشغيل' : 'ON'}
+                  rightLabel={isAr ? 'إغلاق' : 'OFF'}
+                  onSelectLeft={() => onUpdateSettings({ showOwnLobby: true })}
+                  onSelectRight={() => onUpdateSettings({ showOwnLobby: false })}
+                />
+                <SegSwitch
+                  label={isAr ? 'عرض ردهة قائد الفريق' : 'Show Leader Lobby'}
+                  activeLeft={Boolean(settings.showLeaderLobby)}
+                  leftLabel={isAr ? 'افتح' : 'ON'}
+                  rightLabel={isAr ? 'إغلاق' : 'OFF'}
+                  onSelectLeft={() => onUpdateSettings({ showLeaderLobby: true })}
+                  onSelectRight={() => onUpdateSettings({ showLeaderLobby: false })}
+                />
+              </div>
+
+              {/* Preserved 3D Graphics Quality & Lighting Toggles */}
+              <div className="pt-1 space-y-2 border-t border-white/10">
+                <div className="text-xs font-bold text-white">
                   {isAr ? 'جودة الرسومات ثلاثية الأبعاد' : '3D Graphics Quality'}
                 </div>
                 <div className="grid grid-cols-3 gap-2">
@@ -904,7 +1132,7 @@ export function SettingsModal({
                       onClick={() => onUpdateSettings({ graphicsTier: tier.id })}
                       className={`h-9 border text-xs font-black cursor-pointer ${
                         settings.graphicsTier === tier.id
-                          ? 'bg-[#f2cf66] border-[#f2cf66] text-[#050506]'
+                          ? 'bg-[#fbbf24] border-[#fbbf24] text-[#050506]'
                           : 'bg-[#121216] border-white/15 text-white hover:border-[#d4af37]'
                       }`}
                     >
@@ -914,120 +1142,143 @@ export function SettingsModal({
                 </div>
               </div>
 
-              <div className="bg-[#121216] border border-white/15 px-3 py-2 flex items-center justify-between">
-                <span className="text-xs font-bold text-white">
-                  {isAr ? 'تفعيل الظلال' : 'Enable Shadows'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ shadowsEnabled: !settings.shadowsEnabled })}
-                  className={`px-3 py-1 text-xs font-black cursor-pointer ${
-                    settings.shadowsEnabled
-                      ? 'bg-[#f2cf66] text-[#050506]'
-                      : 'bg-[#050506] text-[#9e9ea6] border border-white/15'
-                  }`}
-                >
-                  {settings.shadowsEnabled ? (isAr ? 'مفعّل' : 'ON') : isAr ? 'مغلق' : 'OFF'}
-                </button>
-              </div>
-
-              {(
-                [
-                  { key: 'fogEnabled', ar: 'تفعيل الضباب', en: 'Enable Fog' },
-                  { key: 'reflectionsEnabled', ar: 'تفعيل الانعكاسات', en: 'Enable Reflections' },
-                  { key: 'dynamicLightingEnabled', ar: 'الإضاءة الديناميكية', en: 'Dynamic Lighting' },
-                ] as const
-              ).map((opt) => {
-                const enabled = settings[opt.key] !== false;
-                return (
-                  <div key={opt.key} className="bg-[#121216] border border-white/15 px-3 py-2 flex items-center justify-between">
-                    <span className="text-xs font-bold text-white">{isAr ? opt.ar : opt.en}</span>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateSettings({ [opt.key]: !enabled })}
-                      className={`px-3 py-1 text-xs font-black cursor-pointer ${
-                        enabled
-                          ? 'bg-[#f2cf66] text-[#050506]'
-                          : 'bg-[#050506] text-[#9e9ea6] border border-white/15'
-                      }`}
-                    >
-                      {enabled ? (isAr ? 'مفعّل' : 'ON') : isAr ? 'مغلق' : 'OFF'}
-                    </button>
-                  </div>
-                );
-              })}
-
-              <div className="bg-[#121216] border border-white/15 px-3 py-2 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-bold text-white">
-                  <RefreshCw className="w-4 h-4 text-[#f2cf66]" />
-                  <span>{isAr ? 'تدوير تلقائي باللوبي' : 'Auto-Rotate Hero'}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateSettings({ autoRotateCharacter: !settings.autoRotateCharacter })
-                  }
-                  className={`px-3 py-1 text-xs font-black cursor-pointer ${
-                    settings.autoRotateCharacter
-                      ? 'bg-[#f2cf66] text-[#050506]'
-                      : 'bg-[#050506] text-[#9e9ea6] border border-white/15'
-                  }`}
-                >
-                  {settings.autoRotateCharacter ? (isAr ? 'مفعّل' : 'ON') : isAr ? 'مغلق' : 'OFF'}
-                </button>
+              <div className="space-y-1">
+                <SegSwitch
+                  label={isAr ? 'تفعيل الظلال' : 'Enable Shadows'}
+                  activeLeft={settings.shadowsEnabled}
+                  leftLabel={isAr ? 'مفعّل' : 'ON'}
+                  rightLabel={isAr ? 'مغلق' : 'OFF'}
+                  onSelectLeft={() => onUpdateSettings({ shadowsEnabled: true })}
+                  onSelectRight={() => onUpdateSettings({ shadowsEnabled: false })}
+                />
+                {(
+                  [
+                    { key: 'fogEnabled', ar: 'تفعيل الضباب', en: 'Enable Fog' },
+                    { key: 'reflectionsEnabled', ar: 'تفعيل الانعكاسات', en: 'Enable Reflections' },
+                    { key: 'dynamicLightingEnabled', ar: 'الإضاءة الديناميكية', en: 'Dynamic Lighting' },
+                  ] as const
+                ).map((opt) => (
+                  <SegSwitch
+                    key={opt.key}
+                    label={isAr ? opt.ar : opt.en}
+                    activeLeft={settings[opt.key] !== false}
+                    leftLabel={isAr ? 'مفعّل' : 'ON'}
+                    rightLabel={isAr ? 'مغلق' : 'OFF'}
+                    onSelectLeft={() => onUpdateSettings({ [opt.key]: true })}
+                    onSelectRight={() => onUpdateSettings({ [opt.key]: false })}
+                  />
+                ))}
+                <SegSwitch
+                  label={isAr ? 'تدوير تلقائي باللوبي' : 'Auto-Rotate Hero'}
+                  activeLeft={settings.autoRotateCharacter}
+                  leftLabel={isAr ? 'مفعّل' : 'ON'}
+                  rightLabel={isAr ? 'مغلق' : 'OFF'}
+                  onSelectLeft={() => onUpdateSettings({ autoRotateCharacter: true })}
+                  onSelectRight={() => onUpdateSettings({ autoRotateCharacter: false })}
+                />
               </div>
             </div>
           )}
 
           {category === 'sound' && (
-            <div className="max-w-xl space-y-2.5">
-              <div className="bg-[#121216] border border-white/15 px-3 py-2 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-bold text-white">
-                  {settings.sfxEnabled ? (
-                    <Volume2 className="w-4 h-4 text-[#f2cf66]" />
-                  ) : (
-                    <VolumeX className="w-4 h-4 text-[#949494]" />
-                  )}
-                  <span>{isAr ? 'المؤثرات الصوتية' : 'Sound Effects'}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ sfxEnabled: !settings.sfxEnabled })}
-                  className={`min-h-[34px] px-4 py-1.5 rounded text-xs font-black cursor-pointer ${
-                    settings.sfxEnabled
-                      ? 'bg-[#f2cf66] text-[#050506]'
-                      : 'bg-[#050506] text-[#9e9ea6] border border-white/15'
-                  }`}
-                >
-                  {settings.sfxEnabled ? (isAr ? 'مفعّل' : 'ON') : isAr ? 'مغلق' : 'OFF'}
-                </button>
+            <div className="max-w-2xl space-y-2">
+              {/* Section: صوت اللعبة matching Screenshot 164513 */}
+              <div className="flex items-center gap-1.5">
+                <span className="w-1 h-3.5 bg-[#fbbf24]" />
+                <span className="text-xs font-black text-white">{isAr ? 'صوت اللعبة' : 'Game Audio'}</span>
+              </div>
+              <div className="space-y-1">
+                <GoldAudioSlider
+                  label={isAr ? 'موسيقى' : 'Music'}
+                  valuePct={(settings.musicVolume ?? 0.8) * 100}
+                  onChangePct={(p) => onUpdateSettings({ musicVolume: Number((p / 100).toFixed(2)) })}
+                />
+                <GoldAudioSlider
+                  label={isAr ? 'مؤثرات صوتية' : 'Sound Effects'}
+                  valuePct={settings.sfxVolume * 100}
+                  onChangePct={(p) => onUpdateSettings({ sfxVolume: Number((p / 100).toFixed(2)) })}
+                />
+                <GoldAudioSlider
+                  label={isAr ? 'إشعار قتل متكرر' : 'Kill Notification'}
+                  valuePct={(settings.killNotifyVolume ?? 0.8) * 100}
+                  onChangePct={(p) => onUpdateSettings({ killNotifyVolume: Number((p / 100).toFixed(2)) })}
+                />
+                <SegSwitch
+                  label={isAr ? 'أصوات الشخصيات' : 'Character Voices'}
+                  activeLeft={settings.characterVoicesEnabled !== false}
+                  leftLabel={isAr ? 'تشغيل' : 'ON'}
+                  rightLabel={isAr ? 'إيقاف' : 'OFF'}
+                  onSelectLeft={() => onUpdateSettings({ characterVoicesEnabled: true })}
+                  onSelectRight={() => onUpdateSettings({ characterVoicesEnabled: false })}
+                />
+                <SegSwitch
+                  label={isAr ? 'تشغيل أصوات رقصتي فقط' : 'Only My Emote Audio'}
+                  activeLeft={Boolean(settings.myEmoteAudioOnly)}
+                  leftLabel={isAr ? 'تشغيل' : 'ON'}
+                  rightLabel={isAr ? 'إيقاف' : 'OFF'}
+                  onSelectLeft={() => onUpdateSettings({ myEmoteAudioOnly: true })}
+                  onSelectRight={() => onUpdateSettings({ myEmoteAudioOnly: false })}
+                />
               </div>
 
-              <div className="bg-[#121216] border border-white/15 p-3 space-y-2.5">
+              {/* Section: الدردشة الصوتية */}
+              <div className="flex items-center gap-1.5 pt-1">
+                <span className="w-1 h-3.5 bg-[#fbbf24]" />
+                <span className="text-xs font-black text-white">{isAr ? 'الدردشة الصوتية' : 'Voice Chat'}</span>
+              </div>
+              <div className="space-y-1">
+                <SegSwitch
+                  label={isAr ? 'اضغط للتحدث' : 'Push to Talk'}
+                  activeLeft={Boolean(settings.pushToTalkEnabled)}
+                  leftLabel={isAr ? 'تشغيل' : 'ON'}
+                  rightLabel={isAr ? 'إيقاف' : 'OFF'}
+                  onSelectLeft={() => onUpdateSettings({ pushToTalkEnabled: true })}
+                  onSelectRight={() => onUpdateSettings({ pushToTalkEnabled: false })}
+                />
+                <GoldAudioSlider
+                  label={isAr ? 'صوت' : 'Voice Volume'}
+                  valuePct={(settings.voiceVolume ?? 0.8) * 100}
+                  onChangePct={(p) => onUpdateSettings({ voiceVolume: Number((p / 100).toFixed(2)) })}
+                />
+              </div>
+
+              {/* Preserved Detailed Volume Controls */}
+              <div className="pt-1.5 space-y-1 border-t border-white/10">
+                <div className="bg-[#121216] border border-white/12 px-3 py-1.5 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-white">
+                    {settings.sfxEnabled ? (
+                      <Volume2 className="w-4 h-4 text-[#fbbf24]" />
+                    ) : (
+                      <VolumeX className="w-4 h-4 text-[#949494]" />
+                    )}
+                    <span>{isAr ? 'تفعيل المؤثرات الصوتية' : 'Master SFX Enabled'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ sfxEnabled: !settings.sfxEnabled })}
+                    className={`min-h-[28px] px-4 text-xs font-black cursor-pointer ${
+                      settings.sfxEnabled
+                        ? 'bg-[#fbbf24] text-[#050506]'
+                        : 'bg-[#050506] text-[#9e9ea6] border border-white/15'
+                    }`}
+                  >
+                    {settings.sfxEnabled ? (isAr ? 'تشغيل' : 'ON') : isAr ? 'إيقاف' : 'OFF'}
+                  </button>
+                </div>
                 {(
                   [
-                    { key: 'weaponVolume', ar: 'مستوى صوت الأسلحة', en: 'Weapons Volume', val: settings.weaponVolume ?? 0.85 },
-                    { key: 'footstepVolume', ar: 'مستوى صوت الخطوات', en: 'Footsteps Volume', val: settings.footstepVolume ?? 0.75 },
-                    { key: 'ambientVolume', ar: 'مستوى صوت البيئة', en: 'Environment Volume', val: settings.ambientVolume ?? 0.55 },
-                    { key: 'teamVolume', ar: 'مستوى صوت الفريق', en: 'Team Audio Volume', val: settings.teamVolume ?? 0.85 },
-                    { key: 'sfxVolume', ar: 'المؤثرات العامة', en: 'Master SFX', val: settings.sfxVolume },
+                    { key: 'weaponVolume', ar: 'صوت الأسلحة', en: 'Weapons Volume', val: settings.weaponVolume ?? 0.85 },
+                    { key: 'footstepVolume', ar: 'صوت الخطوات', en: 'Footsteps Volume', val: settings.footstepVolume ?? 0.75 },
+                    { key: 'ambientVolume', ar: 'صوت البيئة', en: 'Environment Volume', val: settings.ambientVolume ?? 0.55 },
+                    { key: 'teamVolume', ar: 'صوت الفريق', en: 'Team Audio Volume', val: settings.teamVolume ?? 0.85 },
                   ] as const
                 ).map((sRow) => (
-                  <label key={sRow.key} className="block space-y-1">
-                    <div className="flex justify-between text-xs font-bold text-white">
-                      <span>{isAr ? sRow.ar : sRow.en}</span>
-                      <span className="font-mono text-[#f2cf66]">{Math.round(sRow.val * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={sRow.val}
-                      onChange={(e) => onUpdateSettings({ [sRow.key]: Number(e.target.value) })}
-                      className="w-full h-6 accent-[#f2cf66] cursor-pointer"
-                    />
-                  </label>
+                  <GoldAudioSlider
+                    key={sRow.key}
+                    label={isAr ? sRow.ar : sRow.en}
+                    valuePct={sRow.val * 100}
+                    onChangePct={(p) => onUpdateSettings({ [sRow.key]: Number((p / 100).toFixed(2)) })}
+                  />
                 ))}
               </div>
             </div>
@@ -1172,11 +1423,27 @@ export function SettingsModal({
 
             <button
               type="button"
-              onClick={handleAddHudPreset}
-              className="h-8 px-4 bg-[#f2cf66] hover:bg-[#ffe07a] text-[#050506] text-xs font-black tracking-wider uppercase flex items-center gap-1.5 cursor-pointer"
+              onClick={() => {
+                playUiTone('select', settings.sfxEnabled);
+                handleAddHudPreset();
+              }}
+              className="h-8 px-4 bg-[#fbbf24] hover:bg-[#ffe07a] text-[#050506] text-xs font-black tracking-wider uppercase flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>{isAr ? 'إضافة تخطيط HUD' : 'MORE HUD'}</span>
+              <span>{isAr ? 'المزيد من HUD' : 'MORE HUD'}</span>
+            </button>
+          </footer>
+        )}
+
+        {/* Bottom Action Footer for SOUND Tab matching Screenshot 164513 */}
+        {category === 'sound' && (
+          <footer className="h-11 px-3 sm:px-5 border-t border-white/15 bg-[#0a0a0d] flex items-center justify-end shrink-0">
+            <button
+              type="button"
+              onClick={() => playUiTone('confirm', settings.sfxEnabled)}
+              className="h-8 px-5 bg-[#fbbf24] hover:bg-[#ffe07a] text-[#050506] text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-md"
+            >
+              <span>{isAr ? 'الرسائل السريعة' : 'Quick Messages'}</span>
             </button>
           </footer>
         )}
