@@ -46,6 +46,8 @@ type BroadcastPacket =
       grounded?: boolean;
       crouching?: boolean;
       weaponIndex?: number;
+      unarmed?: boolean;
+      isAiming?: boolean;
       isFiring?: boolean;
       healActive?: boolean;
       moveState?: 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch';
@@ -289,6 +291,8 @@ export class EmbeddedRoomSession {
       grounded?: boolean;
       crouching?: boolean;
       weaponIndex?: number;
+      unarmed?: boolean;
+      isAiming?: boolean;
       isFiring?: boolean;
       healActive?: boolean;
       moveState?: 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch';
@@ -379,6 +383,8 @@ export class EmbeddedRoomSession {
           grounded: pkt.grounded,
           crouching: pkt.crouching,
           weaponIndex: pkt.weaponIndex,
+          unarmed: pkt.unarmed,
+          isAiming: pkt.isAiming,
           isFiring: pkt.isFiring,
           healActive: pkt.healActive,
           moveState: pkt.moveState,
@@ -452,6 +458,8 @@ export class EmbeddedRoomSession {
         grounded: typeof payload.grounded === 'boolean' ? payload.grounded : undefined,
         crouching: typeof payload.crouching === 'boolean' ? payload.crouching : undefined,
         weaponIndex: Number.isFinite(Number(payload.weaponIndex)) ? Number(payload.weaponIndex) : undefined,
+        unarmed: typeof payload.unarmed === 'boolean' ? payload.unarmed : undefined,
+        isAiming: typeof payload.isAiming === 'boolean' ? payload.isAiming : undefined,
         isFiring: typeof payload.isFiring === 'boolean' ? payload.isFiring : undefined,
         healActive: typeof payload.healActive === 'boolean' ? payload.healActive : undefined,
         moveState:

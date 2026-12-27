@@ -9,15 +9,20 @@ import {
   Eye,
   Home,
   Play,
+  QrCode,
   Radio,
+  SlidersHorizontal,
   Swords,
   UserPlus,
   UserX,
+  Volume2,
   Wifi,
   X,
 } from 'lucide-react';
 import { MAPS_CATALOG } from '../data/characters';
 import { Language, NetworkInfoResponse, RoomFullState } from '../types/lobby';
+import { RoomCustomSettings } from '../types/roomSettings';
+import { InlineQrSvg, RoomSettingsPanel } from '../ui/RoomSettingsPanel';
 import { OperatorGlyph } from './OperatorGlyph';
 
 interface RoomLobbyScreenProps {
@@ -34,6 +39,8 @@ interface RoomLobbyScreenProps {
   onStartMatch: () => void;
   onLeaveRoom: () => void;
   onCloseRoom: () => void;
+  roomSettings?: RoomCustomSettings;
+  onUpdateRoomSettings?: (next: RoomCustomSettings) => void;
 }
 
 /** Crisp stylized architectural mini-banner for each real ROOM GAMES map (no fake external images) */
@@ -114,10 +121,17 @@ export function RoomLobbyScreen({
   onStartMatch,
   onLeaveRoom,
   onCloseRoom,
+  roomSettings,
+  onUpdateRoomSettings,
 }: RoomLobbyScreenProps) {
   const isAr = lang === 'ar';
   const [copied, setCopied] = useState(false);
   const [showSpectators, setShowSpectators] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [voiceScope, setVoiceScope] = useState<'team_only' | 'all'>(
+    roomSettings?.voiceScope ?? 'team_only',
+  );
 
   const perTeam = Math.max(1, Math.floor(room.maxPlayers / 2));
   const alphaPlayers = room.participants.filter((p) => p.team === 'alpha');
@@ -463,6 +477,34 @@ export function RoomLobbyScreen({
               <span className="hidden sm:inline">{isAr ? 'مشاهدة' : 'SPECTATE'}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setVoiceScope((v) => (v === 'team_only' ? 'all' : 'team_only'))}
+            className="h-8 px-2.5 bg-[#121938] border border-white/20 hover:border-[#d4af37] text-[10px] font-bold text-white flex items-center gap-1 cursor-pointer rounded"
+          >
+            <Volume2 className="w-3.5 h-3.5 text-[#34d399]" />
+            <span>{voiceScope === 'team_only' ? (isAr ? 'فريق فقط' : 'TEAM') : isAr ? 'الكل' : 'ALL'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowQrModal((v) => !v)}
+            className="h-8 px-2.5 bg-[#121938] border border-white/20 hover:border-[#d4af37] text-[10px] font-bold text-white flex items-center gap-1 cursor-pointer rounded"
+          >
+            <QrCode className="w-3.5 h-3.5 text-[#d4af37]" />
+            <span className="hidden sm:inline">QR</span>
+          </button>
+
+          {isHost && roomSettings && onUpdateRoomSettings && (
+            <button
+              type="button"
+              onClick={() => setShowSettingsModal(true)}
+              className="h-8 px-2.5 bg-[#121938] border border-[#d4af37]/45 hover:border-[#d4af37] text-[10px] font-bold text-[#f5d77c] flex items-center gap-1 cursor-pointer rounded"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isAr ? 'الإعدادات' : 'RULES'}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -504,6 +546,38 @@ export function RoomLobbyScreen({
           )}
         </div>
       </footer>
+
+      {showQrModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          onClick={() => setShowQrModal(false)}
+        >
+          <div
+            className="bg-[#070914] border border-[#d4af37]/45 rounded-xl p-5 flex flex-col items-center gap-3 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <InlineQrSvg data={`roomgames://join/${room.code}`} size={160} />
+            <div className="text-sm font-black font-mono text-[#f5d77c]">{room.code}</div>
+            <button
+              type="button"
+              onClick={() => setShowQrModal(false)}
+              className="px-4 py-1.5 rounded bg-white/10 hover:bg-white/20 text-xs font-bold"
+            >
+              {isAr ? 'إغلاق' : 'Close'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {roomSettings && onUpdateRoomSettings && (
+        <RoomSettingsPanel
+          open={showSettingsModal}
+          value={roomSettings}
+          roomCode={room.code}
+          onChange={onUpdateRoomSettings}
+          onClose={() => setShowSettingsModal(false)}
+        />
+      )}
     </div>
   );
 }

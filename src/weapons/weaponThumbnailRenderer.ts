@@ -3,9 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { WEAPON_CATALOG, WeaponDef } from '../weapons/weaponCatalog';
 import { prepareWeaponHierarchy } from './weaponMaterials';
 
-const CACHE_PREFIX = 'rg_wpn_thumb_v3_';
-const WIDTH = 220;
-const HEIGHT = 124;
+const CACHE_PREFIX = 'rg_wpn_thumb_v4_';
+const WIDTH = 240;
+const HEIGHT = 136;
 
 const memoryCache = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
@@ -31,7 +31,7 @@ function getRenderer(): THREE.WebGLRenderer {
   renderer.setPixelRatio(1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.28;
+  renderer.toneMappingExposure = 1.42;
   sharedRenderer = renderer;
   return renderer;
 }
@@ -139,16 +139,18 @@ export function requestWeaponThumbnail(weaponId: WeaponDef['id']): Promise<strin
         bgTex = buildWeaponBackdrop(def.category);
         scene.background = bgTex;
 
-        scene.add(new THREE.AmbientLight('#ffffff', 0.55));
-        scene.add(new THREE.HemisphereLight('#ffffff', '#1e293b', 1.9));
-        const key = new THREE.DirectionalLight('#fff5db', 2.5);
-        key.position.set(2.5, 3.4, 4.0);
+        scene.add(new THREE.AmbientLight('#f8fafc', 0.72));
+        scene.add(new THREE.HemisphereLight('#ffffff', '#334155', 2.4));
+        const key = new THREE.DirectionalLight('#fff8e6', 3.4);
+        key.position.set(2.8, 3.8, 4.2);
+        const fill = new THREE.DirectionalLight('#dbeafe', 1.5);
+        fill.position.set(-2.6, 0.8, 3.2);
         const rim = new THREE.DirectionalLight(
-          def.category === 'lmg' ? '#22c55e' : def.category === 'sniper' ? '#38bdf8' : '#fbbf24',
-          1.8,
+          def.category === 'lmg' ? '#34d399' : def.category === 'sniper' ? '#60a5fa' : '#fbbf24',
+          2.2,
         );
-        rim.position.set(-2.5, 1.8, -3.0);
-        scene.add(key, rim);
+        rim.position.set(-2.2, 2.1, -3.0);
+        scene.add(key, fill, rim);
 
         const gltf = await loader.loadAsync(def.modelUrl);
         const prepared = prepareWeaponHierarchy(

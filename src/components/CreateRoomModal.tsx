@@ -1,8 +1,13 @@
 import { useState } from 'react';
-import { Bot, Eye, Loader2, Lock, MapPin, Shield, Users } from 'lucide-react';
+import { Bot, Eye, Loader2, Lock, MapPin, Shield, SlidersHorizontal, Users } from 'lucide-react';
 import { PageHeader } from './PageHeader';
 import { MAPS_CATALOG } from '../data/characters';
 import { BotDifficulty, GameMode, Language, MapId, VoiceMode } from '../types/lobby';
+import {
+  DEFAULT_ROOM_SETTINGS,
+  RoomCustomSettings,
+} from '../types/roomSettings';
+import { RoomSettingsPanel } from '../ui/RoomSettingsPanel';
 
 interface CreateRoomModalProps {
   lang: Language;
@@ -19,6 +24,7 @@ interface CreateRoomModalProps {
     botDifficulty: BotDifficulty;
     allowSpectators: boolean;
     voiceMode: VoiceMode;
+    roomSettings?: RoomCustomSettings;
   }) => void;
   onClose: () => void;
 }
@@ -68,6 +74,12 @@ export function CreateRoomModal({
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>('medium');
   const [allowSpectators, setAllowSpectators] = useState(true);
   const [voiceMode] = useState<VoiceMode>('off');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [roomSettings, setRoomSettings] = useState<RoomCustomSettings>({
+    ...DEFAULT_ROOM_SETTINGS,
+    roomTheme: 'white',
+    extendedMap: 'white_room',
+  });
 
   const selectedModeObj = MODES.find((m) => m.id === mode) ?? MODES[1];
   const resolvedRounds = parseLocalizedRounds(roundsInput) ?? 3;
@@ -85,6 +97,10 @@ export function CreateRoomModal({
       botDifficulty,
       allowSpectators,
       voiceMode,
+      roomSettings: {
+        ...roomSettings,
+        roomTheme: mapId === 'white_room' ? 'white' : roomSettings.roomTheme,
+      },
     });
   };
 
@@ -230,7 +246,14 @@ export function CreateRoomModal({
                     key={mp.id}
                     type="button"
                     disabled={isSubmitting}
-                    onClick={() => setMapId(mp.id)}
+                    onClick={() => {
+                      setMapId(mp.id);
+                      setRoomSettings((prev) => ({
+                        ...prev,
+                        roomTheme: mp.id === 'white_room' ? 'white' : 'red',
+                        extendedMap: mp.id === 'white_room' ? 'white_room' : 'bermuda',
+                      }));
+                    }}
                     className={`h-9 rounded-lg border text-[11px] font-bold transition cursor-pointer px-2 truncate ${
                       mapId === mp.id
                         ? 'bg-[#1b2450] border-2 border-[#fbbf24] text-[#fbbf24]'
@@ -319,7 +342,26 @@ export function CreateRoomModal({
         </div>
       </main>
 
-      <footer className="px-3 sm:px-5 py-2 border-t border-[#3b82f6]/30 bg-[#0b1024] flex items-center justify-end gap-3 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <footer className="px-3 sm:px-5 py-2 border-t border-[#3b82f6]/30 bg-[#0b1024] flex items-center justify-between gap-3 shrink-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <button
+          type="button"
+          data-testid="btn-open-room-settings"
+          onClick={() => setAdvancedOpen(true)}
+          className="h-10 px-4 rounded-xl bg-[#121938] border border-[#d4af37]/45 hover:border-[#d4af37] text-[#f5d77c] text-xs font-extrabold flex items-center gap-2 cursor-pointer"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span>{isAr ? 'إعدادات الروم المتقدمة' : 'Room Settings'}</span>
+          <span
+            className={`px-1.5 py-0.5 rounded text-[9px] font-black ${
+              roomSettings.roomTheme === 'red'
+                ? 'bg-red-600/35 text-red-100'
+                : 'bg-sky-500/30 text-sky-100'
+            }`}
+          >
+            {roomSettings.roomTheme === 'red' ? (isAr ? 'أحمر' : 'Red') : isAr ? 'أبيض' : 'White'}
+          </span>
+        </button>
+
         <button
           type="submit"
           data-testid="btn-confirm-create-room"
@@ -336,6 +378,13 @@ export function CreateRoomModal({
           )}
         </button>
       </footer>
+
+      <RoomSettingsPanel
+        open={advancedOpen}
+        value={roomSettings}
+        onChange={setRoomSettings}
+        onClose={() => setAdvancedOpen(false)}
+      />
     </form>
   );
 }

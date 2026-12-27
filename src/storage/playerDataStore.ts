@@ -149,6 +149,7 @@ export function createInitialSettings(): AppSettings {
     voiceMode: 'off',
     handedness: 'right',
     lanHostOverride: '',
+    perfDiagnosticsEnabled: false,
   };
 }
 
@@ -380,6 +381,7 @@ function safeParseSettings(raw: string | null): AppSettings {
           : defaults.voiceMode,
       handedness: parsed.handedness === 'left' ? 'left' : 'right',
       lanHostOverride: typeof parsed.lanHostOverride === 'string' ? parsed.lanHostOverride.slice(0, 64) : '',
+      perfDiagnosticsEnabled: Boolean(parsed.perfDiagnosticsEnabled),
     };
   } catch {
     return createInitialSettings();

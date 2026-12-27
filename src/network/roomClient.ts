@@ -348,6 +348,8 @@ export interface RemoteTransformPacket {
   grounded?: boolean;
   crouching?: boolean;
   weaponIndex?: number;
+  unarmed?: boolean;
+  isAiming?: boolean;
   isFiring?: boolean;
   healActive?: boolean;
   moveState?: 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch';
@@ -505,6 +507,8 @@ export class RoomSocketClient {
               if (typeof msg.grounded === 'boolean') packet.grounded = msg.grounded;
               if (typeof msg.crouching === 'boolean') packet.crouching = msg.crouching;
               if (Number.isFinite(Number(msg.weaponIndex))) packet.weaponIndex = Number(msg.weaponIndex);
+              if (typeof msg.unarmed === 'boolean') packet.unarmed = msg.unarmed;
+              if (typeof msg.isAiming === 'boolean') packet.isAiming = msg.isAiming;
               if (typeof msg.isFiring === 'boolean') packet.isFiring = msg.isFiring;
               if (typeof msg.healActive === 'boolean') packet.healActive = msg.healActive;
               if (

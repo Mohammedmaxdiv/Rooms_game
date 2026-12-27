@@ -770,6 +770,8 @@ async function startServer(): Promise<void> {
         if (typeof msg.grounded === 'boolean') relayPayload.grounded = msg.grounded;
         if (typeof msg.crouching === 'boolean') relayPayload.crouching = msg.crouching;
         if (weaponIndex !== undefined) relayPayload.weaponIndex = Math.round(weaponIndex);
+        if (typeof msg.unarmed === 'boolean') relayPayload.unarmed = msg.unarmed;
+        if (typeof msg.isAiming === 'boolean') relayPayload.isAiming = msg.isAiming;
         if (typeof msg.isFiring === 'boolean') relayPayload.isFiring = msg.isFiring;
         if (typeof msg.healActive === 'boolean') relayPayload.healActive = msg.healActive;
         if (

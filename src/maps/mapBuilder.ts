@@ -226,42 +226,176 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     return _batchMat;
   };
 
-  const addPerimeterTrees = (count: number, radiusMin: number, radiusMax: number, tint: string) => {
-    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.36, 3.2, 6));
-    const crownGeo = trackGeo(new THREE.ConeGeometry(1.9, 4.2, 7));
-    const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4a3525', roughness: 0.9 }));
-    const crownMat = trackMat(new THREE.MeshStandardMaterial({ color: tint, roughness: 0.8 }));
+  const makeTreeShadowTex = () => {
+    const tex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          const g = ctx.createRadialGradient(s / 2, s / 2, s * 0.06, s / 2, s / 2, s * 0.48);
+          g.addColorStop(0, 'rgba(10, 14, 18, 0.52)');
+          g.addColorStop(0.55, 'rgba(12, 16, 20, 0.28)');
+          g.addColorStop(1, 'rgba(12, 16, 20, 0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, s, s);
+        },
+        1,
+        1,
+        maxAniso,
+        128,
+      ),
+    );
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  };
+
+  const makeBarkTex = () =>
+    trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#533b28';
+          ctx.fillRect(0, 0, s, s);
+          for (let i = 0; i < 48; i++) {
+            ctx.fillStyle = i % 2 === 0 ? 'rgba(38,24,14,0.45)' : 'rgba(108,82,58,0.3)';
+            ctx.fillRect((i * 11) % s, 0, 3 + (i % 4), s);
+          }
+        },
+        1,
+        1,
+        maxAniso,
+        128,
+      ),
+    );
+
+  const buildOrganicTreeInstanced = (
+    positions: Array<{ x: number; y: number; z: number; scale: number; rot: number }>,
+    tint: string,
+  ) => {
+    const count = positions.length;
+    if (count === 0) return;
+
+    const rootGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.62, 0.65, 7));
+    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.34, 3.6, 7));
+    const canopyLowerGeo = trackGeo(new THREE.DodecahedronGeometry(1.75, 1));
+    canopyLowerGeo.scale(1.18, 0.68, 1.12);
+    const canopyMidGeo = trackGeo(new THREE.DodecahedronGeometry(1.42, 1));
+    canopyMidGeo.scale(1.06, 0.78, 1.02);
+    const canopyTopGeo = trackGeo(new THREE.DodecahedronGeometry(0.95, 1));
+    canopyTopGeo.scale(0.95, 0.85, 0.95);
+    const shadowGeo = trackGeo(new THREE.PlaneGeometry(5.6, 5.6));
+    shadowGeo.rotateX(-Math.PI / 2);
+
+    const barkTex = makeBarkTex();
+    const shadowTex = makeTreeShadowTex();
+
+    const trunkMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: '#c4b19e', map: barkTex, roughness: 0.94, metalness: 0.02 }),
+    );
+    const leafMatA = trackMat(new THREE.MeshStandardMaterial({ color: tint, roughness: 0.84, metalness: 0.0 }));
+    const leafMatB = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(tint).offsetHSL(0.015, 0.04, 0.05),
+        roughness: 0.8,
+        metalness: 0.0,
+      }),
+    );
+    const shadowMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: shadowTex,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    );
+
+    const roots = new THREE.InstancedMesh(rootGeo, trunkMat, count);
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, count);
-    trunks.castShadow = false;
-    crowns.castShadow = false;
+    const cLow = new THREE.InstancedMesh(canopyLowerGeo, leafMatA, count);
+    const cMid = new THREE.InstancedMesh(canopyMidGeo, leafMatB, count);
+    const cTop = new THREE.InstancedMesh(canopyTopGeo, leafMatB, count);
+    const shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, count);
+
+    for (const im of [roots, trunks, cLow, cMid, cTop, shadows]) {
+      im.castShadow = false;
+      im.receiveShadow = false;
+    }
 
     for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2 + (i % 3) * 0.08;
-      const dist = radiusMin + ((i * 19) % 100) / 100 * (radiusMax - radiusMin);
-      const scale = 0.85 + ((i * 13) % 30) / 100;
-      const px = Math.cos(ang) * dist;
-      const pz = Math.sin(ang) * dist;
+      const p = positions[i];
+      const sc = p.scale;
 
-      _dummy.position.set(px, 1.6 * scale, pz);
-      _dummy.scale.set(scale, scale, scale);
-      _dummy.rotation.set(0, ang, 0);
+      _dummy.position.set(p.x, p.y + 0.3 * sc, p.z);
+      _dummy.scale.set(sc, sc, sc);
+      _dummy.rotation.set(0, p.rot, 0);
+      _dummy.updateMatrix();
+      roots.setMatrixAt(i, _dummy.matrix);
+
+      _dummy.position.set(p.x, p.y + 1.85 * sc, p.z);
+      _dummy.rotation.set(Math.sin(p.rot * 2) * 0.03, p.rot, Math.cos(p.rot * 2) * 0.03);
       _dummy.updateMatrix();
       trunks.setMatrixAt(i, _dummy.matrix);
 
-      _dummy.position.set(px, 4.4 * scale, pz);
-      _dummy.scale.set(scale * 1.1, scale, scale * 1.1);
+      _dummy.position.set(p.x + Math.cos(p.rot) * 0.2 * sc, p.y + 3.65 * sc, p.z + Math.sin(p.rot) * 0.2 * sc);
+      _dummy.scale.set(sc, sc, sc);
+      _dummy.rotation.set(0.08, p.rot * 1.4, -0.05);
       _dummy.updateMatrix();
-      crowns.setMatrixAt(i, _dummy.matrix);
-      _tmpCol.set(tint).offsetHSL(0, 0, ((i % 5) - 2) * 0.025);
-      crowns.setColorAt(i, _tmpCol);
+      cLow.setMatrixAt(i, _dummy.matrix);
+
+      _dummy.position.set(p.x - Math.sin(p.rot) * 0.28 * sc, p.y + 4.45 * sc, p.z + Math.cos(p.rot) * 0.22 * sc);
+      _dummy.scale.set(sc * 0.96, sc, sc * 0.94);
+      _dummy.rotation.set(-0.06, p.rot * 2.1, 0.07);
+      _dummy.updateMatrix();
+      cMid.setMatrixAt(i, _dummy.matrix);
+
+      _dummy.position.set(p.x + Math.sin(p.rot * 3) * 0.14 * sc, p.y + 5.25 * sc, p.z - Math.cos(p.rot) * 0.12 * sc);
+      _dummy.scale.set(sc * 0.92, sc * 0.9, sc * 0.92);
+      _dummy.rotation.set(0.04, p.rot * 0.7, 0.04);
+      _dummy.updateMatrix();
+      cTop.setMatrixAt(i, _dummy.matrix);
+
+      // Static baked ground contact shadow offset slightly along sun direction
+      _dummy.position.set(p.x + 1.15 * sc, p.y + 0.06, p.z - 0.8 * sc);
+      _dummy.scale.set(sc * 1.15, 1, sc * 1.05);
+      _dummy.rotation.set(0, p.rot, 0);
+      _dummy.updateMatrix();
+      shadows.setMatrixAt(i, _dummy.matrix);
+
+      const hueShift = ((i % 7) - 3) * 0.008;
+      const lightShift = ((i % 5) - 2) * 0.024;
+      _tmpCol.set(tint).offsetHSL(hueShift, 0.02, lightShift - 0.03);
+      cLow.setColorAt(i, _tmpCol);
+      _tmpCol.set(tint).offsetHSL(hueShift + 0.01, 0.04, lightShift + 0.03);
+      cMid.setColorAt(i, _tmpCol);
+      _tmpCol.set(tint).offsetHSL(hueShift + 0.018, 0.05, lightShift + 0.07);
+      cTop.setColorAt(i, _tmpCol);
     }
-    trunks.instanceMatrix.needsUpdate = true;
-    crowns.instanceMatrix.needsUpdate = true;
-    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-    trunks.computeBoundingSphere();
-    crowns.computeBoundingSphere();
-    group.add(trunks, crowns);
+
+    for (const im of [roots, trunks, cLow, cMid, cTop, shadows]) {
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+    }
+    if (cLow.instanceColor) cLow.instanceColor.needsUpdate = true;
+    if (cMid.instanceColor) cMid.instanceColor.needsUpdate = true;
+    if (cTop.instanceColor) cTop.instanceColor.needsUpdate = true;
+
+    group.add(shadows, roots, trunks, cLow, cMid, cTop);
+  };
+
+  const addPerimeterTrees = (count: number, radiusMin: number, radiusMax: number, tint: string) => {
+    const pts: Array<{ x: number; y: number; z: number; scale: number; rot: number }> = [];
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (i % 3) * 0.08;
+      const dist = radiusMin + (((i * 19) % 100) / 100) * (radiusMax - radiusMin);
+      const scale = 0.85 + ((i * 13) % 36) / 100;
+      pts.push({
+        x: Math.cos(ang) * dist,
+        y: 0,
+        z: Math.sin(ang) * dist,
+        scale,
+        rot: ang,
+      });
+    }
+    buildOrganicTreeInstanced(pts, tint);
   };
 
   if (mapId === 'white_room') {
@@ -1704,18 +1838,10 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     addSmallHouse('bi_sh_coast_e', 36, 90, 'north');
     addWatchTower('bi_wt_coast', 0, 98, 13.6);
 
-    // Terrain-hugging instanced trees
+    // Terrain-hugging organic multi-layered trees with static baked ground shadows
     const treeCount = 72;
-    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.36, 3.2, 6));
-    const crownGeo = trackGeo(new THREE.ConeGeometry(1.9, 4.2, 7));
-    const trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4a3525', roughness: 0.9 }));
-    const crownMat = trackMat(new THREE.MeshStandardMaterial({ color: '#3b6837', roughness: 0.82 }));
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
-    trunks.castShadow = false;
-    crowns.castShadow = false;
-    let placedTrees = 0;
-    for (let i = 0; i < 220 && placedTrees < treeCount; i++) {
+    const biTrees: Array<{ x: number; y: number; z: number; scale: number; rot: number }> = [];
+    for (let i = 0; i < 240 && biTrees.length < treeCount; i++) {
       const ang = (i * 137.5 * Math.PI) / 180;
       const rad = 52 + ((i * 29) % 88);
       const px = Math.cos(ang) * rad;
@@ -1725,28 +1851,10 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
       if (Math.hypot(px - -96, pz - 4) < 8 || Math.hypot(px - -68, pz - -98) < 8 || Math.hypot(px - 84, pz - -96) < 8) continue;
       const gy = getTerrainHeight('battle_island', px, pz);
       if (gy < 1.2 || gy > 16.0) continue;
-      const scale = 0.85 + ((i * 13) % 30) / 100;
-      _dummy.position.set(px, gy + 1.5 * scale, pz);
-      _dummy.scale.set(scale, scale, scale);
-      _dummy.rotation.set(0, ang, 0);
-      _dummy.updateMatrix();
-      trunks.setMatrixAt(placedTrees, _dummy.matrix);
-      _dummy.position.set(px, gy + 4.3 * scale, pz);
-      _dummy.scale.set(scale * 1.1, scale, scale * 1.1);
-      _dummy.updateMatrix();
-      crowns.setMatrixAt(placedTrees, _dummy.matrix);
-      _tmpCol.set('#3b6837').offsetHSL(0, 0, ((placedTrees % 5) - 2) * 0.028);
-      crowns.setColorAt(placedTrees, _tmpCol);
-      placedTrees++;
+      const scale = 0.85 + ((i * 13) % 36) / 100;
+      biTrees.push({ x: px, y: gy, z: pz, scale, rot: ang });
     }
-    trunks.count = placedTrees;
-    crowns.count = placedTrees;
-    trunks.instanceMatrix.needsUpdate = true;
-    crowns.instanceMatrix.needsUpdate = true;
-    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-    trunks.computeBoundingSphere();
-    crowns.computeBoundingSphere();
-    group.add(trunks, crowns);
+    buildOrganicTreeInstanced(biTrees, '#3f6e39');
   } else if (mapId === 'tower_room') {
     const floorTex = trackTex(
       createCanvasTexture(

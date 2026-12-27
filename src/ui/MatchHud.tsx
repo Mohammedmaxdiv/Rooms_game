@@ -128,7 +128,7 @@ function WeaponScopeOverlay({
             className="absolute inset-0"
             style={{
               background:
-                'radial-gradient(circle at center, rgba(16,45,35,0.08) 0%, transparent 27.6vmin, rgba(0,0,0,0.94) 28.1vmin, #000000 29.2vmin)',
+                'radial-gradient(circle at center, transparent 0%, transparent 27.6vmin, rgba(0,0,0,0.46) 28.4vmin, rgba(0,0,0,0.58) 38vmin)',
             }}
           />
           <div className="relative w-[56vmin] h-[56vmin] rounded-full overflow-hidden border-2 border-[#d4af37] shadow-[0_0_0_4px_rgba(5,5,6,0.98)] flex items-center justify-center">
@@ -1096,6 +1096,19 @@ export function MatchHud({
           <Pause className="w-4.5 h-4.5 text-[#fbbf24]" />
         </button>
       </div>
+
+      {/* Red Room Barrier Countdown (Red Room ONLY; never rendered in White Room) */}
+      {hud.redCubeActive && (
+        <div
+          data-testid="hud-red-cube-timer"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="fixed top-[3.3rem] left-1/2 -translate-x-1/2 bg-red-950/88 border border-red-400/70 rounded px-3 py-0.5 text-[11px] font-extrabold text-red-100 pointer-events-none z-[22] whitespace-nowrap"
+        >
+          {isAr
+            ? `الحاجز الأحمر يفتح بعد ${hud.redCubeTimeLeftSec}ث`
+            : `RED BARRIER OPENS IN ${hud.redCubeTimeLeftSec}s`}
+        </div>
+      )}
 
       {/* Kill / Round Banners */}
       {hud.killBanner && (

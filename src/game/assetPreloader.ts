@@ -1,6 +1,6 @@
-import { preloadCoreAnimations, preloadWeaponGlb } from '../characters/rigController';
+import { preloadCharacterModel, preloadCoreAnimations, preloadWeaponGlb } from '../characters/rigController';
 import { SELECTABLE_WEAPON_MAP } from '../data/characters';
-import { WeaponSlotId } from '../types/lobby';
+import { CharacterId, WeaponSlotId } from '../types/lobby';
 
 let preloadStarted = false;
 
@@ -16,16 +16,24 @@ function runWhenIdle(fn: () => void, fallbackMs: number): void {
 }
 
 /**
- * Lightweight idle warmup: preloads only core combat animations and the player's
- * currently equipped weapon so 3–4 GB RAM phones stay responsive on startup.
+ * Lightweight idle warmup: preloads core combat animations and character models
+ * so match start is instantaneous without delay on low/mid-spec phones.
  */
-export function startBackgroundAssetPreload(equippedWeaponId?: WeaponSlotId): void {
+export function startBackgroundAssetPreload(
+  equippedWeaponId?: WeaponSlotId,
+  selectedCharacterId?: CharacterId,
+): void {
   if (preloadStarted || typeof window === 'undefined') return;
   preloadStarted = true;
 
   runWhenIdle(() => {
     void preloadCoreAnimations();
-  }, 800);
+    if (selectedCharacterId) {
+      void preloadCharacterModel(selectedCharacterId);
+    }
+    void preloadCharacterModel('alex_hunter');
+    void preloadCharacterModel('swat_ops');
+  }, 200);
 
   const equippedUrl =
     equippedWeaponId && equippedWeaponId !== 'none'
@@ -35,7 +43,7 @@ export function startBackgroundAssetPreload(equippedWeaponId?: WeaponSlotId): vo
     window.setTimeout(() => {
       runWhenIdle(() => {
         void preloadWeaponGlb(equippedUrl);
-      }, 200);
-    }, 1400);
+      }, 100);
+    }, 600);
   }
 }

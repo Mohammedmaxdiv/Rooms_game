@@ -14,7 +14,7 @@ import {
   MeleeId,
   WeaponSlotId,
 } from '../types/lobby';
-import { prepareWeaponHierarchy } from '../weapons/weaponMaterials';
+import { prepareWeaponHierarchy, WeaponHoldStyle } from '../weapons/weaponMaterials';
 
 export type AnimState =
   | 'idle'
@@ -886,8 +886,8 @@ function buildMeleeProp(meleeId?: MeleeId): THREE.Group {
     geom.position.set(0.22, -0.28, -0.265);
     geom.rotation.z = 0.48;
   } else {
-    geom.position.set(0.18, -0.24, -0.22);
-    geom.rotation.z = -0.4;
+    geom.position.set(0.14, -0.36, -0.22);
+    geom.rotation.z = -0.62;
   }
   g.add(geom);
   return g;
@@ -927,6 +927,12 @@ export function preloadCoreAnimations(): Promise<unknown> {
   return Promise.all(
     ['idle', 'rifle_idle', 'rifle_run', 'rifle_fire'].map((k) => loadMixamoClipCached(k)),
   );
+}
+
+export function preloadCharacterModel(characterId: CharacterId): Promise<unknown> {
+  const def = CHARACTER_MAP[characterId];
+  if (!def?.modelUrl) return Promise.resolve(null);
+  return loadGltfCached(def.modelUrl).catch(() => null);
 }
 
 export function preloadWeaponGlb(url: string): Promise<unknown> {
@@ -1076,8 +1082,10 @@ export async function createCharacterRigInstance(
   const spine2Bone = findBoneByKey(clonedScene, 'spine2') ?? spineBone;
   const rightArmBone = findBoneByKey(clonedScene, 'rightarm');
   const rightForeArmBone = findBoneByKey(clonedScene, 'rightforearm');
+  const rightHandMidBone = findBoneByKey(clonedScene, 'righthandmiddle1');
   const leftArmBone = findBoneByKey(clonedScene, 'leftarm');
   const leftForeArmBone = findBoneByKey(clonedScene, 'leftforearm');
+  const leftHandMidBone = findBoneByKey(clonedScene, 'lefthandmiddle1');
   const leftUpLegBone = findBoneByKey(clonedScene, 'leftupleg');
   const leftLegBone = findBoneByKey(clonedScene, 'leftleg');
   const rightUpLegBone = findBoneByKey(clonedScene, 'rightupleg');
@@ -1098,10 +1106,16 @@ export async function createCharacterRigInstance(
   }
 
   let weaponPivot: THREE.Group | null = null;
+  let weaponRootNode: THREE.Group | null = null;
   let weaponBaseX = 0;
+  let weaponInvScale = 1;
   let muzzleSocket: THREE.Object3D | null = null;
+  let forendSocket: THREE.Object3D | null = null;
+  let currentHoldStyle: WeaponHoldStyle = 'rifle';
   let loadedWeaponId: WeaponSlotId | null = null;
   let weaponReqId = 0;
+  let currentState: AnimState = 'idle';
+  let disposed = false;
   let wantsWeaponVisible = Boolean(customization?.equipRifle && (customization?.weaponId ?? 'ak') !== 'none');
 
   const clearWeapon = () => {
@@ -1117,7 +1131,9 @@ export async function createCharacterRigInstance(
         }
       });
       weaponPivot = null;
+      weaponRootNode = null;
       muzzleSocket = null;
+      forendSocket = null;
       loadedWeaponId = null;
     }
   };
@@ -1153,6 +1169,10 @@ export async function createCharacterRigInstance(
       muzzleNode.position.copy(prepared.muzzleLocal);
       prepared.root.add(muzzleNode);
 
+      const forendNode = new THREE.Object3D();
+      forendNode.position.copy(prepared.forendLocal);
+      prepared.root.add(forendNode);
+
       const pivot = new THREE.Group();
       pivot.add(prepared.root);
 
@@ -1163,12 +1183,22 @@ export async function createCharacterRigInstance(
       );
       pivot.quaternion.setFromRotationMatrix(basisMat);
       weaponBaseX = 0;
-      pivot.position.set(0, 0.048 * invScale, 0);
+      weaponInvScale = invScale;
+      // Anchor trigger/pistol grip snugly inside closed finger crease between palm and middle knuckle
+      if (rightHandMidBone && rightHandMidBone.position.lengthSq() > 1e-6) {
+        const palmLocal = rightHandMidBone.position.clone().normalize().multiplyScalar(0.066 * invScale);
+        pivot.position.copy(palmLocal);
+      } else {
+        pivot.position.set(0, 0.066 * invScale, 0);
+      }
 
       pivot.visible = show && currentState !== 'heal' && currentState !== 'emote';
       handBone.add(pivot);
       weaponPivot = pivot;
+      weaponRootNode = prepared.root;
       muzzleSocket = muzzleNode;
+      forendSocket = forendNode;
+      currentHoldStyle = prepared.holdStyle;
       loadedWeaponId = weaponId;
     } catch {
       // Optional prop
@@ -1178,7 +1208,6 @@ export async function createCharacterRigInstance(
   // Setup AnimationMixer driven by motion-captured Mixamo FBX clips
   const mixer = new THREE.AnimationMixer(clonedScene);
   const actions: Partial<Record<AnimState, THREE.AnimationAction>> = {};
-  let disposed = false;
 
   const registerClip = (state: AnimState, clip: THREE.AnimationClip | null, loopOnce = false) => {
     if (!clip || disposed) return;
@@ -1190,6 +1219,11 @@ export async function createCharacterRigInstance(
       action.setLoop(THREE.LoopRepeat, Infinity);
     }
     actions[state] = action;
+    if (currentState === state) {
+      const prev = actions.idle;
+      action.reset().play();
+      if (prev && prev !== action) prev.crossFadeTo(action, 0.12, true);
+    }
   };
 
   const hasWeaponEquipped = Boolean(
@@ -1356,7 +1390,6 @@ export async function createCharacterRigInstance(
     registerClip('death', rDeath, true);
   });
 
-  let currentState: AnimState = 'idle';
   let fireKick = 0;
   let currentMoveSpeed = 0;
   let crouchBlend = 0;
@@ -1408,12 +1441,71 @@ export async function createCharacterRigInstance(
   const _parentWQ = new THREE.Quaternion();
   const _desiredHeadWQ = new THREE.Quaternion();
   const _desiredHeadLQ = new THREE.Quaternion();
+  const _ikS = new THREE.Vector3();
+  const _ikE = new THREE.Vector3();
+  const _ikW = new THREE.Vector3();
+  const _ikDir = new THREE.Vector3();
+  const _ikBendDir = new THREE.Vector3();
+  const _ikElbowTarget = new THREE.Vector3();
+  const _lShW = new THREE.Vector3();
+  const _rShW = new THREE.Vector3();
+  const _sternumW = new THREE.Vector3();
+  const _rigLeftW = new THREE.Vector3();
+  const _rigUpW = new THREE.Vector3();
+  const _rigFwdW = new THREE.Vector3();
+  const _gripTargetW = new THREE.Vector3();
+  const _rHandTargetW = new THREE.Vector3();
+  const _rHandAxisW = new THREE.Vector3();
+  const _rPoleW = new THREE.Vector3();
+  const _lPoleW = new THREE.Vector3();
+  const _forendPosW = new THREE.Vector3();
+  const _lHandAxisW = new THREE.Vector3();
 
   const applyLocalOffset = (bone: THREE.Object3D | null, rx: number, ry: number, rz: number) => {
     if (!bone) return;
     _euler.set(rx, ry, rz, 'XYZ');
     _deltaQ.setFromEuler(_euler);
     bone.quaternion.multiply(_deltaQ);
+  };
+
+  /** Rotates bone around rig +Y axis cleanly across any Mixamo bone rest orientation */
+  const rotateBoneAroundRigY = (bone: THREE.Object3D | null, angleRad: number) => {
+    if (!bone || Math.abs(angleRad) < 1e-4) return;
+    root.getWorldQuaternion(_rootQuat);
+    _tmpV1.set(0, 1, 0).applyQuaternion(_rootQuat).normalize();
+    _dqWorld.setFromAxisAngle(_tmpV1, angleRad);
+    bone.getWorldQuaternion(_boneWQ);
+    _dqLocal.copy(_boneWQ).invert().multiply(_dqWorld).multiply(_boneWQ);
+    bone.quaternion.multiply(_dqLocal);
+    bone.updateMatrixWorld(true);
+  };
+
+  /** Rotates bone segment (bone -> childBone) directly toward a world-space unit direction */
+  const rotateWorldSegmentToward = (
+    bone: THREE.Object3D | null,
+    childBone: THREE.Object3D | null,
+    wx: number,
+    wy: number,
+    wz: number,
+    blend: number,
+  ) => {
+    if (!bone || !childBone || blend <= 0.001) return;
+    bone.getWorldPosition(_pA);
+    childBone.getWorldPosition(_pB);
+    _curDirW.subVectors(_pB, _pA);
+    if (_curDirW.lengthSq() < 1e-6) return;
+    _curDirW.normalize();
+
+    _targetDirW.set(wx, wy, wz);
+    if (_targetDirW.lengthSq() < 1e-6) return;
+    _targetDirW.normalize();
+
+    _dqWorld.setFromUnitVectors(_curDirW, _targetDirW);
+    bone.getWorldQuaternion(_boneWQ);
+    _dqLocal.copy(_boneWQ).invert().multiply(_dqWorld).multiply(_boneWQ);
+    _identQ.identity().slerp(_dqLocal, THREE.MathUtils.clamp(blend, 0, 1));
+    bone.quaternion.multiply(_identQ);
+    bone.updateMatrixWorld(true);
   };
 
   /** Rotates bone in rig-relative direction (where +Z = forward, +Y = up, +X = character left) cleanly across any Mixamo rest roll */
@@ -1427,21 +1519,72 @@ export async function createCharacterRigInstance(
   ) => {
     if (!bone || !childBone || blend <= 0.001) return;
     root.updateMatrixWorld(true);
-    bone.getWorldPosition(_pA);
-    childBone.getWorldPosition(_pB);
-    _curDirW.subVectors(_pB, _pA);
-    if (_curDirW.lengthSq() < 1e-6) return;
-    _curDirW.normalize();
-
     root.getWorldQuaternion(_rootQuat);
     _targetDirW.set(desiredLocalDirX, desiredLocalDirY, desiredLocalDirZ).normalize().applyQuaternion(_rootQuat);
+    rotateWorldSegmentToward(bone, childBone, _targetDirW.x, _targetDirW.y, _targetDirW.z, blend);
+  };
 
-    _dqWorld.setFromUnitVectors(_curDirW, _targetDirW);
-    bone.getWorldQuaternion(_boneWQ);
-    _dqLocal.copy(_boneWQ).invert().multiply(_dqWorld).multiply(_boneWQ);
-    _identQ.identity().slerp(_dqLocal, THREE.MathUtils.clamp(blend, 0, 1));
-    bone.quaternion.multiply(_identQ);
-    bone.updateMatrixWorld(true);
+  /** Zero-allocation analytical 2-bone limb IK solver keeping wrist locked to exact world target */
+  const solveTwoBoneIK = (
+    shoulderBone: THREE.Object3D | null,
+    elbowBone: THREE.Object3D | null,
+    wristBone: THREE.Object3D | null,
+    targetWristW: THREE.Vector3,
+    poleDirW: THREE.Vector3,
+    blend = 1.0,
+  ) => {
+    if (!shoulderBone || !elbowBone || !wristBone || blend <= 0.001) return;
+    shoulderBone.updateMatrixWorld(true);
+    shoulderBone.getWorldPosition(_ikS);
+    elbowBone.getWorldPosition(_ikE);
+    wristBone.getWorldPosition(_ikW);
+
+    const l1 = _ikS.distanceTo(_ikE);
+    const l2 = _ikE.distanceTo(_ikW);
+    if (l1 < 0.05 || l2 < 0.05) return;
+
+    _ikDir.subVectors(targetWristW, _ikS);
+    const rawDist = _ikDir.length();
+    if (rawDist < 1e-5) return;
+    _ikDir.divideScalar(rawDist);
+
+    const minD = Math.abs(l1 - l2) + 0.025;
+    const maxD = l1 + l2 - 0.008;
+    const dist = THREE.MathUtils.clamp(rawDist, minD, maxD);
+
+    const cosAngle = THREE.MathUtils.clamp(
+      (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist),
+      -0.999,
+      0.999,
+    );
+    const a = l1 * cosAngle;
+    const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+
+    _ikBendDir.copy(poleDirW).addScaledVector(_ikDir, -poleDirW.dot(_ikDir));
+    if (_ikBendDir.lengthSq() < 1e-5) {
+      _ikBendDir.set(0, -1, 0).addScaledVector(_ikDir, _ikDir.y);
+    }
+    _ikBendDir.normalize();
+
+    _ikElbowTarget.copy(_ikS).addScaledVector(_ikDir, a).addScaledVector(_ikBendDir, h);
+    rotateWorldSegmentToward(
+      shoulderBone,
+      elbowBone,
+      _ikElbowTarget.x - _ikS.x,
+      _ikElbowTarget.y - _ikS.y,
+      _ikElbowTarget.z - _ikS.z,
+      blend,
+    );
+
+    elbowBone.getWorldPosition(_ikE);
+    rotateWorldSegmentToward(
+      elbowBone,
+      wristBone,
+      targetWristW.x - _ikE.x,
+      targetWristW.y - _ikE.y,
+      targetWristW.z - _ikE.z,
+      blend,
+    );
   };
 
   const setMoveSpeed = (speed: number) => {
@@ -1506,7 +1649,13 @@ export async function createCharacterRigInstance(
       activeEmoteId = null;
       emoteLoop = false;
     }
-    if (next === currentState) return;
+    if (next === currentState) {
+      const curAction = actions[currentState];
+      if (curAction && !curAction.isRunning()) {
+        curAction.reset().play();
+      }
+      return;
+    }
     const prevAction = actions[currentState];
     const resolvedTargetKey: AnimState =
       next === 'heal' || next === 'emote'
@@ -1767,6 +1916,17 @@ export async function createCharacterRigInstance(
         applyLocalOffset(rightUpLegBone, -0.68, 0, 0);
         applyLocalOffset(rightLegBone, 0.98, 0, 0);
       } else {
+        // Continuous natural running & walking leg stride (alternating hip swing + knee flexion)
+        if (isMoving && jumpPhase === 'none') {
+          const strideRate = runningHoldFlag || currentState === 'run' ? 14.5 : 9.5;
+          const legCycle = Math.sin(elapsed * strideRate);
+          const legSwingAmp = currentState === 'run' ? 0.44 : 0.26;
+          applyLocalOffset(leftUpLegBone, legCycle * legSwingAmp, 0, 0);
+          applyLocalOffset(leftLegBone, Math.max(0, -legCycle) * legSwingAmp * 1.35, 0, 0);
+          applyLocalOffset(rightUpLegBone, -legCycle * legSwingAmp, 0, 0);
+          applyLocalOffset(rightLegBone, Math.max(0, legCycle) * legSwingAmp * 1.35, 0, 0);
+        }
+
         const uphillFactor =
           isMoving && terrainSlopeForwardDot > 0.12 ? slopeIntensity * terrainSlopeForwardDot : 0;
         const downhillFactor =
@@ -1828,6 +1988,7 @@ export async function createCharacterRigInstance(
     }
 
     // 2. Expressive 3D Emote animations using universal world-space limb targeting
+    let posedGunInBranch = false;
     if (currentState === 'emote' && activeEmoteId) {
       if (weaponPivot) weaponPivot.visible = false;
       emoteElapsed += delta;
@@ -1930,49 +2091,201 @@ export async function createCharacterRigInstance(
       rotateBoneSegmentToward(rightForeArmBone, handBone, -0.05, 0.06, 0.98, 0.88);
       rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.24 + rp * 0.18, -0.62 + rp * 0.22, 0.72, 0.92);
       rotateBoneSegmentToward(leftForeArmBone, leftHandBone, -0.42, 0.28 + rp * 0.26, 0.78, 0.94);
-    } else if (isCombatAimState && !unarmedMode) {
-      // Combat Aim & Fire posture with shoulder/arm recoil kick
-      const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.48, 0.48);
-      const recShoulder = fireKick * 0.18;
-      applyLocalOffset(spine2Bone, pitchClamp * 0.2 - recShoulder * 0.35, 0, 0);
-      rotateBoneSegmentToward(
-        rightArmBone,
-        rightForeArmBone,
-        -0.34,
-        -0.28 + Math.sin(pitchClamp) * 0.45 + recShoulder * 0.45,
-        0.9,
-        0.74,
-      );
-      rotateBoneSegmentToward(
-        rightForeArmBone,
-        handBone,
-        -0.06,
-        0.12 + Math.sin(pitchClamp) * 0.72 + recShoulder * 0.6,
-        0.98,
-        0.88,
-      );
-      rotateBoneSegmentToward(
-        leftArmBone,
-        leftForeArmBone,
-        0.38,
-        -0.36 + Math.sin(pitchClamp) * 0.35 + recShoulder * 0.35,
-        0.86,
-        0.64,
-      );
-      rotateBoneSegmentToward(
-        leftForeArmBone,
-        leftHandBone,
-        -0.54,
-        0.12 + Math.sin(pitchClamp) * 0.65 + recShoulder * 0.5,
-        0.83,
-        0.76,
-      );
-    } else if (currentState === 'run' && !unarmedMode && wantsWeaponVisible && handBone) {
-      // Hold rifle firmly across chest/forward while running instead of swinging arms empty-handed
-      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.32, -0.52, 0.79, 0.78);
-      rotateBoneSegmentToward(rightForeArmBone, handBone, 0.16, 0.12, 0.98, 0.85);
-      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.32, -0.46, 0.82, 0.72);
-      rotateBoneSegmentToward(leftForeArmBone, leftHandBone, -0.56, 0.08, 0.82, 0.8);
+    } else if (
+      !unarmedMode &&
+      wantsWeaponVisible &&
+      weaponPivot &&
+      handBone &&
+      currentState !== 'heal' &&
+      currentState !== 'death' &&
+      currentState !== 'downed' &&
+      leftArmBone &&
+      rightArmBone &&
+      rightForeArmBone &&
+      leftForeArmBone &&
+      leftHandBone
+    ) {
+      posedGunInBranch = true;
+      // Tactical bladed torso turn brings left shoulder toward forend & tucks buttstock firmly against right shoulder
+      const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.56, 0.56);
+      const recPitch = fireKick * 0.08;
+      if (isCombatAimState) {
+        rotateBoneAroundRigY(spine2Bone, currentHoldStyle === 'pistol' ? -0.14 : -0.34);
+        applyLocalOffset(spine2Bone, pitchClamp * 0.16 - recPitch * 0.3, 0, 0);
+      } else {
+        rotateBoneAroundRigY(spine2Bone, currentHoldStyle === 'pistol' ? -0.12 : -0.22);
+      }
+
+      root.updateMatrixWorld(true);
+      root.getWorldQuaternion(_rootQuat);
+      _rigLeftW.set(1, 0, 0).applyQuaternion(_rootQuat).normalize();
+      _rigUpW.set(0, 1, 0).applyQuaternion(_rootQuat).normalize();
+      _rigFwdW.set(0, 0, 1).applyQuaternion(_rootQuat).normalize();
+
+      leftArmBone.getWorldPosition(_lShW);
+      rightArmBone.getWorldPosition(_rShW);
+      _sternumW.addVectors(_lShW, _rShW).multiplyScalar(0.5);
+
+      if (isCombatAimState) {
+        // Shoulder-tucked aiming / scope stance (or two-handed extended weaver stance for pistols)
+        _aimDirW
+          .set(0, Math.sin(pitchClamp + recPitch * 0.4), Math.cos(pitchClamp + recPitch * 0.4))
+          .normalize()
+          .applyQuaternion(_rootQuat);
+
+        if (currentHoldStyle === 'pistol') {
+          _gripTargetW
+            .copy(_sternumW)
+            .addScaledVector(_rigLeftW, -0.04)
+            .addScaledVector(_rigUpW, 0.035)
+            .addScaledVector(_rigFwdW, 0.38 - fireKick * 0.025);
+        } else if (currentHoldStyle === 'sniper' || currentHoldStyle === 'lmg') {
+          _gripTargetW
+            .copy(_sternumW)
+            .addScaledVector(_rigLeftW, -0.14)
+            .addScaledVector(_rigUpW, 0.042)
+            .addScaledVector(_rigFwdW, 0.25 - fireKick * 0.03);
+        } else {
+          _gripTargetW
+            .copy(_sternumW)
+            .addScaledVector(_rigLeftW, -0.13)
+            .addScaledVector(_rigUpW, 0.045)
+            .addScaledVector(_rigFwdW, 0.255 - fireKick * 0.025);
+        }
+      } else {
+        // Two-handed tactical ready/carry stance: close to chest, angled slightly upward, locked together on move
+        const stridePhase = isMoving ? elapsed * (currentState === 'run' ? 14.5 : 9.5) : elapsed * 2.2;
+        const bobU = isMoving ? Math.sin(stridePhase * 2) * (currentState === 'run' ? 0.012 : 0.006) : Math.sin(stridePhase) * 0.004;
+        const bobL = isMoving ? Math.cos(stridePhase) * (currentState === 'run' ? 0.014 : 0.006) : 0;
+
+        if (currentHoldStyle === 'pistol') {
+          _aimDirW.set(0.24, 0.34, 0.91).normalize().applyQuaternion(_rootQuat);
+          _gripTargetW
+            .copy(_sternumW)
+            .addScaledVector(_rigLeftW, -0.05 + bobL)
+            .addScaledVector(_rigUpW, -0.15 + bobU)
+            .addScaledVector(_rigFwdW, 0.24);
+        } else if (currentHoldStyle === 'sniper' || currentHoldStyle === 'lmg') {
+          _aimDirW.set(0.46, 0.26, 0.85).normalize().applyQuaternion(_rootQuat);
+          _gripTargetW
+            .copy(_sternumW)
+            .addScaledVector(_rigLeftW, -0.11 + bobL)
+            .addScaledVector(_rigUpW, -0.145 + bobU)
+            .addScaledVector(_rigFwdW, 0.19);
+        } else if (currentHoldStyle === 'compact') {
+          _aimDirW.set(0.48, 0.28, 0.83).normalize().applyQuaternion(_rootQuat);
+          _gripTargetW
+            .copy(_sternumW)
+            .addScaledVector(_rigLeftW, -0.095 + bobL)
+            .addScaledVector(_rigUpW, -0.14 + bobU)
+            .addScaledVector(_rigFwdW, 0.205);
+        } else {
+          // Rifle / Shotgun chest-close diagonal carry pointed slightly upward
+          _aimDirW.set(0.46, 0.27, 0.845).normalize().applyQuaternion(_rootQuat);
+          _gripTargetW
+            .copy(_sternumW)
+            .addScaledVector(_rigLeftW, -0.105 + bobL)
+            .addScaledVector(_rigUpW, -0.145 + bobU)
+            .addScaledVector(_rigFwdW, 0.195);
+        }
+      }
+
+      // Build weapon world basis: +X = barrel forward, +Y = upright sights, +Z = weapon right
+      _gunUpW.copy(_rigUpW);
+      _gunRightW.crossVectors(_aimDirW, _gunUpW);
+      if (_gunRightW.lengthSq() < 1e-4) {
+        _gunRightW.copy(_rigLeftW).negate();
+      }
+      _gunRightW.normalize();
+      _gunUpW.crossVectors(_gunRightW, _aimDirW).normalize();
+
+      // Orient right palm/fingers wrapping naturally down-forward around trigger grip BEFORE wrist IK
+      _rHandAxisW
+        .copy(_aimDirW)
+        .multiplyScalar(0.68)
+        .addScaledVector(_gunUpW, -0.64)
+        .addScaledVector(_gunRightW, -0.36)
+        .normalize();
+      _rHandTargetW.copy(_gripTargetW).addScaledVector(_rHandAxisW, -0.066);
+
+      // Right Arm 2-bone IK (elbow tucked naturally down-inward-back like tactical shooting posture)
+      _rPoleW
+        .copy(_rigLeftW)
+        .multiplyScalar(isCombatAimState ? -0.52 : -0.64)
+        .addScaledVector(_rigUpW, isCombatAimState ? -0.78 : -0.68)
+        .addScaledVector(_rigFwdW, -0.34)
+        .normalize();
+      solveTwoBoneIK(rightArmBone, rightForeArmBone, handBone, _rHandTargetW, _rPoleW, 0.96);
+
+      if (rightHandMidBone) {
+        rotateWorldSegmentToward(
+          handBone,
+          rightHandMidBone,
+          _rHandAxisW.x,
+          _rHandAxisW.y,
+          _rHandAxisW.z,
+          0.95,
+        );
+      }
+
+      // Mount weapon cleanly at palm grip with straight -X recoil kick
+      weaponPivot.visible = true;
+      _gunWorldMat.makeBasis(_aimDirW, _gunUpW, _gunRightW);
+      _gunWorldQ.setFromRotationMatrix(_gunWorldMat);
+      handBone.getWorldQuaternion(_boneWQ);
+      weaponPivot.quaternion.copy(_boneWQ).invert().multiply(_gunWorldQ);
+
+      if (fireKick > 0.001) {
+        _recoilQ.setFromAxisAngle(_tmpV1.set(0, 0, 1), fireKick * 0.055);
+        weaponPivot.quaternion.multiply(_recoilQ);
+        if (weaponRootNode) {
+          weaponRootNode.position.x = -fireKick * 0.028 * weaponInvScale;
+        }
+      } else if (weaponRootNode) {
+        weaponRootNode.position.x = 0;
+      }
+      weaponPivot.updateMatrixWorld(true);
+
+      // Resolve exact world coordinates of the weapon's underside forend socket
+      if (forendSocket) {
+        forendSocket.updateWorldMatrix(true, false);
+        forendSocket.getWorldPosition(_forendPosW);
+      } else {
+        handBone.getWorldPosition(_forendPosW).addScaledVector(_aimDirW, currentHoldStyle === 'pistol' ? 0.09 : 0.27);
+      }
+      // Shift target slightly beneath barrel/forend & toward left palm so left hand supports from underneath
+      const underOffset = currentHoldStyle === 'pistol' ? 0.022 : 0.032;
+      _forendPosW
+        .addScaledVector(_gunUpW, -underOffset)
+        .addScaledVector(_gunRightW, -0.012);
+
+      // Desired left-hand palm direction cradling upward-right beneath forend (straighter forearm for long rifles/snipers)
+      _lHandAxisW
+        .copy(_aimDirW)
+        .multiplyScalar(currentHoldStyle === 'pistol' ? 0.45 : 0.62)
+        .addScaledVector(_gunUpW, 0.44)
+        .addScaledVector(_gunRightW, 0.65)
+        .normalize();
+
+      // Left Arm 2-bone IK (elbow drops down-left-back cleanly directly below the supported forend)
+      _lPoleW
+        .copy(_rigLeftW)
+        .multiplyScalar(currentHoldStyle === 'sniper' || currentHoldStyle === 'rifle' || currentHoldStyle === 'lmg' ? 0.42 : 0.56)
+        .addScaledVector(_rigUpW, -0.86)
+        .addScaledVector(_rigFwdW, -0.28)
+        .normalize();
+      solveTwoBoneIK(leftArmBone, leftForeArmBone, leftHandBone, _forendPosW, _lPoleW, 0.96);
+
+      if (leftHandMidBone) {
+        rotateWorldSegmentToward(
+          leftHandBone,
+          leftHandMidBone,
+          _lHandAxisW.x,
+          _lHandAxisW.y,
+          _lHandAxisW.z,
+          0.9,
+        );
+      }
     } else if (unarmedMode && currentState === 'run') {
       // Dynamic fast-sprint unarmed arm pumping
       const pump = Math.sin(elapsed * 16.5);
@@ -2001,41 +2314,16 @@ export async function createCharacterRigInstance(
       }
     }
 
-    // 3. Orient rifle barrel cleanly (+X = forward aim or grip->forend, +Y = upright sights) & apply -X recoil
+    // 3. Orient weapon during special transient states (reload / swap) and decay fire recoil
     if (fireKick > 0) {
       fireKick = Math.max(0, fireKick - delta * 8.4);
     }
     if (weaponPivot && handBone) {
       weaponPivot.visible = !unarmedMode && wantsWeaponVisible && currentState !== 'heal' && currentState !== 'emote';
-      if (weaponPivot.visible) {
+      if (weaponPivot.visible && !posedGunInBranch) {
         root.updateMatrixWorld(true);
         root.getWorldQuaternion(_rootQuat);
-        if (isCombatAimState) {
-          const pitchClamp = THREE.MathUtils.clamp(aimPitchRad, -0.58, 0.58);
-          _aimDirW
-            .set(0, Math.sin(pitchClamp), Math.cos(pitchClamp))
-            .normalize()
-            .applyQuaternion(_rootQuat);
-        } else if (currentState === 'run') {
-          // Steady forward-low-ready rifle alignment while running
-          _aimDirW.set(0.22, -0.02, 0.975).normalize().applyQuaternion(_rootQuat);
-        } else if (leftHandBone) {
-          handBone.getWorldPosition(_tmpV1);
-          leftHandBone.getWorldPosition(_tmpV2);
-          _aimDirW.subVectors(_tmpV2, _tmpV1);
-          _aimDirW.y = Math.min(_aimDirW.y, 0.14 * Math.max(0.25, _aimDirW.length()));
-          _tmpV1.set(0.28, 0.04, 0.96).applyQuaternion(_rootQuat).multiplyScalar(0.45);
-          _aimDirW.add(_tmpV1);
-          if (_aimDirW.lengthSq() < 1e-5) {
-            _aimDirW.set(0.35, 0.02, 0.93).applyQuaternion(_rootQuat);
-          } else {
-            _aimDirW.normalize();
-          }
-        } else {
-          _aimDirW.set(0.28, 0.02, 0.96).applyQuaternion(_rootQuat);
-        }
-
-        // Right-handed orthonormal basis where +X = barrel forward, +Y = upright top sights, +Z = right side
+        _aimDirW.set(0.32, 0.16, 0.93).normalize().applyQuaternion(_rootQuat);
         _gunUpW.set(0, 1, 0).applyQuaternion(_rootQuat).normalize();
         _gunRightW.crossVectors(_aimDirW, _gunUpW);
         if (_gunRightW.lengthSq() < 1e-4) {
@@ -2048,13 +2336,8 @@ export async function createCharacterRigInstance(
         _gunWorldQ.setFromRotationMatrix(_gunWorldMat);
         handBone.getWorldQuaternion(_boneWQ);
         weaponPivot.quaternion.copy(_boneWQ).invert().multiply(_gunWorldQ);
-
-        if (fireKick > 0.001) {
-          _recoilQ.setFromAxisAngle(_tmpV1.set(0, 0, 1), fireKick * 0.085);
-          weaponPivot.quaternion.multiply(_recoilQ);
-          weaponPivot.position.x = weaponBaseX - fireKick * 0.04;
-        } else {
-          weaponPivot.position.x = weaponBaseX;
+        if (weaponRootNode) {
+          weaponRootNode.position.x = -fireKick * 0.025 * weaponInvScale;
         }
       }
     }

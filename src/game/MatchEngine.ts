@@ -48,6 +48,19 @@ import {
   WeaponDef,
   WeaponScopeType,
 } from '../weapons/weaponCatalog';
+import {
+  DEFAULT_ROOM_SETTINGS,
+  RoomCustomSettings,
+  RoomTheme,
+} from '../types/roomSettings';
+import {
+  ArmorSpec,
+  ROUND_SHOP_WEAPONS,
+  RoundShopWeapon,
+  SHOP_TIMING,
+  getHelmetMitigationPct,
+  getRangeDropOffMultiplier,
+} from '../data/roundShopCatalog';
 
 const MAX_GLOO_WALLS_PER_ACTOR = 4;
 const ROUND_DURATION_SEC = 90;
@@ -70,6 +83,7 @@ export interface DamageNumberSnapshot {
   id: number;
   amount: number;
   isHeadshot: boolean;
+  colorKind?: 'head' | 'body' | 'crit' | 'vehicle';
   xPct: number;
   yPct: number;
   opacity: number;
@@ -214,6 +228,38 @@ export interface MatchHudSnapshot {
   arenaHalfX?: number;
   arenaHalfZ?: number;
   roundTransitionText: string;
+  perfStats?: PerformanceSnapshot;
+  // Round Shop + Red Cube + Room Settings HUD state
+  roomTheme: RoomTheme;
+  roundElapsedSec: number;
+  roundShopWindowActive: boolean;
+  roundShopOpen: boolean;
+  roundShopTimeLeftSec: number;
+  redCubeActive: boolean;
+  redCubeTimeLeftSec: number;
+  roundCoins: number;
+  helmetLevel: number;
+  vestLevel: number;
+  backpackLevel: number;
+  ep: number;
+  maxEp: number;
+  ownedShopWeaponIds: string[];
+  selectedLoadoutIds: string[];
+  equippedShopWeaponId: string | null;
+  ownedLobbyWeapons: string[];
+}
+
+export interface PerformanceSnapshot {
+  fps: number;
+  avgFps: number;
+  frameTimeMs: number;
+  drawCalls: number;
+  triangles: number;
+  objects: number;
+  activeCharacters: number;
+  memoryMb?: number;
+  cameraLatencyMs: number;
+  physicsTimeMs: number;
 }
 
 export interface MatchInputState {
@@ -411,6 +457,7 @@ interface ActorEntity {
   remoteVy: number;
   remoteVz: number;
   remoteGrounded: boolean;
+  remoteIsAiming: boolean;
   remoteIsFiring: boolean;
   remoteMoveState: ActorMoveState;
   remoteReviveState: ReviveState;
@@ -419,6 +466,7 @@ interface ActorEntity {
   rig: RigInstance | null;
   hitProxy: THREE.Mesh;
   nameBar?: THREE.Mesh;
+  proxyVisual?: THREE.Group;
 }
 
 interface LootItem {
@@ -590,6 +638,8 @@ export interface MatchEngineConfig {
     grounded?: boolean;
     crouching?: boolean;
     weaponIndex?: number;
+    unarmed?: boolean;
+    isAiming?: boolean;
     isFiring?: boolean;
     healActive?: boolean;
     moveState?: ActorMoveState;
@@ -599,6 +649,8 @@ export interface MatchEngineConfig {
     ts?: number;
   }) => void;
   onSendMatchEvent?: (event: Record<string, unknown>) => void;
+  roomSettings?: RoomCustomSettings;
+  ownedLobbyWeapons?: string[];
 }
 
 export class MatchEngine {
@@ -609,6 +661,7 @@ export class MatchEngine {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private isSoftwareGl: boolean;
+  private baseFogDensity = 0;
   private builtMap: BuiltMap;
   private navGrid: NavGrid;
   private zoneSystem: ZoneSystem;
@@ -698,6 +751,27 @@ export class MatchEngine {
 
   private roundNumber = 1;
   private roundTimeLeftSec = ROUND_DURATION_SEC;
+  private roundElapsedSec = 0;
+  private roomSettings: RoomCustomSettings;
+  private roomTheme: RoomTheme = 'white';
+  private roundShopOpen = false;
+  private roundShopDismissedByUser = false;
+  private roundCoins = 800;
+  private ep = 0;
+  private maxEp = 200;
+  private helmetLevel = 0;
+  private vestLevel = 0;
+  private backpackLevel = 1;
+  private ownedShopWeaponIds = new Set<string>();
+  private selectedLoadoutIds: string[] = [];
+  private equippedShopWeaponId: string | null = null;
+  private ownedLobbyWeapons: string[] = [];
+  private redCubeMeshes: { alpha: THREE.Mesh; bravo: THREE.Mesh } | null = null;
+  private redCubeMaterials: THREE.ShaderMaterial[] = [];
+  private redCubeBounds: {
+    alpha: { minX: number; maxX: number; minZ: number; maxZ: number };
+    bravo: { minX: number; maxX: number; minZ: number; maxZ: number };
+  } | null = null;
   private alphaScore = 0;
   private bravoScore = 0;
   private eliminations = 0;
@@ -763,6 +837,16 @@ export class MatchEngine {
     this.container = container;
     this.cfg = cfg;
     this.botDifficulty = cfg.botDifficulty ?? 'medium';
+    this.roomSettings = cfg.roomSettings ?? {
+      ...DEFAULT_ROOM_SETTINGS,
+      roomTheme: cfg.mapId === 'white_room' ? 'white' : DEFAULT_ROOM_SETTINGS.roomTheme,
+    };
+    // White Room MUST NEVER have a Red Cube barrier
+    this.roomTheme = cfg.mapId === 'white_room' ? 'white' : this.roomSettings.roomTheme;
+    this.roundCoins = this.roomSettings.startingCoins ?? 800;
+    this.ep = this.roomSettings.initialEp ?? 0;
+    this.maxEp = this.roomSettings.maxEp ?? 200;
+    this.ownedLobbyWeapons = cfg.ownedLobbyWeapons ? [...cfg.ownedLobbyWeapons] : [];
     this.glooSkinId = cfg.localCustomization.glooSkinId ?? 'gloo_obsidian';
     const gpu = getGpuProfile();
     this.isSoftwareGl = gpu.isSoftwareGl;
@@ -773,10 +857,18 @@ export class MatchEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = cfg.mapId === 'white_room' ? 1.04 : 1.12;
+    this.renderer.toneMappingExposure =
+      this.roomSettings.timeOfDay === 'night'
+        ? 0.78
+        : cfg.mapId === 'white_room'
+          ? 1.04
+          : 1.12;
     this.renderer.shadowMap.enabled =
       !this.isSoftwareGl && cfg.settings.graphicsTier !== 'low' && cfg.settings.shadowsEnabled;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Static baked shadows: render shadow map once per scene load/change for maximum FPS & sharpness
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     const tierDpr =
       cfg.settings.graphicsTier === 'high'
         ? 1.75
@@ -797,6 +889,7 @@ export class MatchEngine {
     this.builtMap = buildArenaMap(cfg.mapId, this.renderer);
     // Use solid horizon color as clear fallback so the rotating skyDome mesh and 3D volumetric cloudDeck remain visible!
     this.scene.background = new THREE.Color(mapDef.skyHorizonHex);
+    this.baseFogDensity = mapDef.fogDensity;
     this.scene.fog =
       cfg.settings.fogEnabled === false
         ? null
@@ -844,30 +937,30 @@ export class MatchEngine {
     }
 
     // Safe Ambient + Hemisphere + Sun directional lighting so PBR weapons/buildings never go dark on mobile GPUs without float PMREM
-    const amb = new THREE.AmbientLight('#ffffff', this.envTarget ? 0.38 : 0.84);
-    const hemi = new THREE.HemisphereLight('#e8f1ff', '#4b5563', this.envTarget ? 0.88 : 1.05);
-    const sun = new THREE.DirectionalLight('#fff2d6', 2.0);
+    const isNight = this.roomSettings.timeOfDay === 'night';
+    const amb = new THREE.AmbientLight(isNight ? '#8aa4d6' : '#ffffff', this.envTarget ? (isNight ? 0.28 : 0.42) : isNight ? 0.48 : 0.88);
+    const hemi = new THREE.HemisphereLight(isNight ? '#6082b8' : '#e8f1ff', isNight ? '#1c2432' : '#4b5563', this.envTarget ? (isNight ? 0.52 : 0.92) : isNight ? 0.68 : 1.08);
+    const sun = new THREE.DirectionalLight(isNight ? '#a6c1ee' : '#fff2d6', isNight ? 1.05 : 2.05);
     this.sunLight = sun;
-    sun.position.set(28, 44, 22);
+    sun.position.set(36, 62, 28);
     sun.castShadow = this.renderer.shadowMap.enabled;
     const shadowSize = cfg.settings.graphicsTier === 'low' ? 512 : 1024;
     const shadowExtent =
       cfg.mapId === 'battle_island'
-        ? 52
+        ? 110
         : cfg.mapId === 'white_room' || cfg.mapId === 'small_island'
-          ? 68
-          : 36;
+          ? 74
+          : 40;
     sun.shadow.mapSize.width = shadowSize;
     sun.shadow.mapSize.height = shadowSize;
     sun.shadow.camera.left = -shadowExtent;
     sun.shadow.camera.right = shadowExtent;
     sun.shadow.camera.top = shadowExtent;
     sun.shadow.camera.bottom = -shadowExtent;
-    if (cfg.mapId === 'battle_island') {
-      sun.shadow.camera.far = 145;
-    }
+    sun.shadow.camera.far = cfg.mapId === 'battle_island' ? 210 : 145;
     sun.shadow.bias = -0.0005;
     this.scene.add(amb, hemi, sun, sun.target);
+    this.renderer.shadowMap.needsUpdate = true;
 
     // Muzzle flash point light for crisp gunshot feedback
     this.muzzleFlashLight = new THREE.PointLight('#f2cf66', 0, 12, 2);
@@ -1034,9 +1127,229 @@ export class MatchEngine {
     this.scene.add(this.muzzleBurstMesh);
 
     this.spawnParticipants();
+    this.initRedRoomBarrierCubes();
     this.spawnFloorLoot();
     this.attachKeyboardListeners();
     this.startLoop();
+  }
+
+  private initRedRoomBarrierCubes(): void {
+    // Strictly Red Room ONLY; NEVER spawn cubes on White Room
+    if (this.roomTheme !== 'red' || this.cfg.mapId === 'white_room') {
+      this.redCubeMeshes = null;
+      this.redCubeBounds = null;
+      return;
+    }
+    const def = MAP_DEFS[this.cfg.mapId];
+    const computeTeamBox = (spawns: { x: number; y: number; z: number }[]) => {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      let minY = Infinity;
+      for (const s of spawns) {
+        const sy = Math.max(s.y, getTerrainHeight(this.cfg.mapId, s.x, s.z));
+        minX = Math.min(minX, s.x);
+        maxX = Math.max(maxX, s.x);
+        minZ = Math.min(minZ, s.z);
+        maxZ = Math.max(maxZ, s.z);
+        minY = Math.min(minY, sy);
+      }
+      const pad = 4.5;
+      return {
+        minX: minX - pad,
+        maxX: maxX + pad,
+        minZ: minZ - pad,
+        maxZ: maxZ + pad,
+        baseY: Number.isFinite(minY) ? minY : 0,
+      };
+    };
+
+    const aBox = computeTeamBox(def.alphaSpawns);
+    const bBox = computeTeamBox(def.bravoSpawns);
+    this.redCubeBounds = {
+      alpha: { minX: aBox.minX, maxX: aBox.maxX, minZ: aBox.minZ, maxZ: aBox.maxZ },
+      bravo: { minX: bBox.minX, maxX: bBox.maxX, minZ: bBox.minZ, maxZ: bBox.maxZ },
+    };
+
+    const cubeH = 7.5;
+    const makeCubeMesh = (box: ReturnType<typeof computeTeamBox>) => {
+      const w = Math.max(10, box.maxX - box.minX);
+      const d = Math.max(10, box.maxZ - box.minZ);
+      const geo = new THREE.BoxGeometry(w, cubeH, d);
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uTime: { value: 0 },
+          uOpacity: { value: 1.0 },
+          uColorBottom: { value: new THREE.Color('#ff1414') },
+          uColorTop: { value: new THREE.Color('#ff4040') },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vLocalPos;
+          void main() {
+            vUv = uv;
+            vLocalPos = position;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uOpacity;
+          uniform vec3 uColorBottom;
+          uniform vec3 uColorTop;
+          varying vec2 vUv;
+          varying vec3 vLocalPos;
+          void main() {
+            // Strong vivid red at bottom fading smoothly upward to completely transparent at top
+            float h01 = clamp((vLocalPos.y + ${(cubeH / 2).toFixed(2)}) / ${cubeH.toFixed(2)}, 0.0, 1.0);
+            float verticalGrad = pow(1.0 - h01, 1.65);
+            float pulse = 0.92 + 0.08 * sin(uTime * 2.4 + h01 * 5.0);
+            float grid = smoothstep(0.95, 1.0, abs(sin(vLocalPos.x * 1.4))) * 0.14
+                       + smoothstep(0.95, 1.0, abs(sin(vLocalPos.z * 1.4))) * 0.14
+                       + smoothstep(0.96, 1.0, abs(sin(vLocalPos.y * 2.0 - uTime * 1.2))) * 0.16;
+            float baseGlow = smoothstep(0.14, 0.0, h01) * 0.35;
+            vec3 col = mix(uColorBottom, uColorTop, h01) + vec3(1.0, 0.28, 0.28) * (grid + baseGlow);
+            float alpha = clamp((verticalGrad * 0.72 + grid * (1.0 - h01) * 0.55 + baseGlow) * pulse * uOpacity, 0.0, 0.88);
+            if (alpha < 0.008) discard;
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+      });
+      this.redCubeMaterials.push(mat);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set((box.minX + box.maxX) / 2, box.baseY + cubeH / 2 - 0.1, (box.minZ + box.maxZ) / 2);
+      mesh.renderOrder = 10;
+      this.scene.add(mesh);
+      return mesh;
+    };
+
+    const alphaMesh = makeCubeMesh(aBox);
+    const bravoMesh = makeCubeMesh(bBox);
+    this.redCubeMeshes = { alpha: alphaMesh, bravo: bravoMesh };
+  }
+
+  private isRedCubeActive(): boolean {
+    return (
+      this.roomTheme === 'red' &&
+      this.cfg.mapId !== 'white_room' &&
+      this.redCubeBounds !== null &&
+      this.roundElapsedSec < SHOP_TIMING.redCubeReleaseSec
+    );
+  }
+
+  public isRoundShopWindowActive(): boolean {
+    return (
+      this.roundElapsedSec >= SHOP_TIMING.openAtSec &&
+      this.roundElapsedSec < SHOP_TIMING.openAtSec + SHOP_TIMING.durationSec
+    );
+  }
+
+  public toggleRoundShop(): void {
+    if (!this.isRoundShopWindowActive()) {
+      this.roundShopOpen = false;
+      return;
+    }
+    this.roundShopOpen = !this.roundShopOpen;
+    this.roundShopDismissedByUser = !this.roundShopOpen;
+    this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
+  }
+
+  public setRoundShopOpen(open: boolean): void {
+    this.roundShopOpen = open && this.isRoundShopWindowActive();
+    this.roundShopDismissedByUser = !this.roundShopOpen;
+    this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
+  }
+
+  public buyShopWeapon(weapon: RoundShopWeapon): boolean {
+    if (!this.localActor || !this.isRoundShopWindowActive()) return false;
+    if (weapon.isRareLobbyWeapon && !this.ownedLobbyWeapons.includes(weapon.catalogId)) return false;
+    const alreadyOwned = this.ownedShopWeaponIds.has(weapon.id);
+    if (!alreadyOwned && this.roundCoins < weapon.price) return false;
+    if (!alreadyOwned) {
+      this.roundCoins -= weapon.price;
+      this.ownedShopWeaponIds.add(weapon.id);
+    }
+    const catIdx = Math.max(0, WEAPON_CATALOG.findIndex((w) => w.id === weapon.catalogId));
+    if (!this.localActor.unlockedWeapons.includes(catIdx)) {
+      if (this.localActor.unlockedWeapons.length >= 2) {
+        this.localActor.unlockedWeapons[1] = catIdx;
+      } else {
+        this.localActor.unlockedWeapons.push(catIdx);
+      }
+    }
+    this.localActor.weaponIndex = catIdx;
+    this.localActor.unarmed = false;
+    this.localActor.ammoMag[catIdx] = weapon.magSize;
+    this.localActor.reserve[catIdx] = this.roomSettings.unlimitedAmmo
+      ? 999
+      : Math.max(this.localActor.reserve[catIdx] ?? 0, weapon.magSize * 4);
+    this.equippedShopWeaponId = weapon.id;
+    this.syncActorWeaponModel(this.localActor);
+    playLootOpenSfx(this.cfg.settings.sfxEnabled);
+    this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
+    return true;
+  }
+
+  public buyShopTool(toolId: string, price: number): boolean {
+    if (!this.localActor || !this.isRoundShopWindowActive()) return false;
+    if (this.roundCoins < price) return false;
+    this.roundCoins -= price;
+    switch (toolId) {
+      case 'gloo_wall':
+        this.localActor.glooCharges += 2;
+        break;
+      case 'medkit':
+        this.localActor.medkits += 1;
+        break;
+      case 'inhaler':
+        this.localActor.energyDrinks += 1;
+        this.ep = Math.min(this.maxEp, this.ep + 50);
+        break;
+      case 'repair_kit':
+        this.localActor.armor = Math.min(this.localActor.maxArmor, this.localActor.armor + 100);
+        break;
+      case 'frag_grenade':
+      case 'smoke_grenade':
+      case 'flashbang':
+      case 'flame_grenade':
+      case 'landmine':
+      case 'decoy_grenade':
+        this.localActor.grenades += 1;
+        break;
+      default:
+        break;
+    }
+    playLootOpenSfx(this.cfg.settings.sfxEnabled);
+    this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
+    return true;
+  }
+
+  public buyShopArmor(item: ArmorSpec): boolean {
+    if (!this.localActor || !this.isRoundShopWindowActive()) return false;
+    if (this.roundCoins < item.price) return false;
+    this.roundCoins -= item.price;
+    if (item.kind === 'helmet') {
+      this.helmetLevel = Math.max(this.helmetLevel, item.level);
+    } else if (item.kind === 'vest') {
+      this.vestLevel = Math.max(this.vestLevel, item.level);
+      const dur = item.durability ?? 190;
+      this.localActor.maxArmor = Math.max(this.localActor.maxArmor, dur);
+      this.localActor.armor = dur;
+    } else {
+      this.backpackLevel = Math.max(this.backpackLevel, item.level);
+    }
+    playLootOpenSfx(this.cfg.settings.sfxEnabled);
+    this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
+    return true;
+  }
+
+  public selectLoadout(ids: string[]): void {
+    this.selectedLoadoutIds = ids.slice(0, 2);
+    this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
   }
 
   private getPreferredStartingWeaponIndex(): number {
@@ -1063,6 +1376,49 @@ export class MatchEngine {
     if (actor.isLocal) {
       this.sendLocalTransformSnapshot();
     }
+  }
+
+  private buildTacticalProxyVisual(team: 'alpha' | 'bravo'): THREE.Group {
+    const g = new THREE.Group();
+    const teamHex = team === 'alpha' ? '#3b82f6' : '#f97316';
+    const darkMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6, metalness: 0.25 });
+    const teamMat = new THREE.MeshStandardMaterial({ color: teamHex, roughness: 0.35, metalness: 0.5 });
+
+    // Torso
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.6, 0.26), darkMat);
+    torso.position.y = 1.16;
+    // Team chest plate
+    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.29), teamMat);
+    vest.position.y = 1.2;
+    // Head with tactical helmet
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), teamMat);
+    head.position.y = 1.62;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.06), darkMat);
+    visor.position.set(0, 1.62, 0.11);
+    // Legs
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.82, 0.19), darkMat);
+    legL.position.set(-0.13, 0.41, 0);
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.82, 0.19), darkMat);
+    legR.position.set(0.13, 0.41, 0);
+    // Arms holding rifle
+    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.5, 0.13), darkMat);
+    armR.position.set(0.27, 1.1, 0.12);
+    armR.rotation.x = Math.PI * 0.28;
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.5, 0.13), darkMat);
+    armL.position.set(-0.24, 1.12, 0.16);
+    armL.rotation.x = Math.PI * 0.32;
+    // Rifle silhouette
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.11, 0.68), darkMat);
+    gun.position.set(0.08, 1.16, 0.36);
+
+    g.add(torso, vest, head, visor, legL, legR, armR, armL, gun);
+    g.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = true;
+        o.receiveShadow = false;
+      }
+    });
+    return g;
   }
 
   private spawnParticipants(): void {
@@ -1175,10 +1531,10 @@ export class MatchEngine {
         yaw: team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5,
         visualYaw: team === 'alpha' ? Math.PI * 0.5 : -Math.PI * 0.5,
         pitch: 0,
-        hp: 100,
+        hp: this.roomSettings.maxHp || 200,
         pendingHeal: 0,
         healTickTimer: 0,
-        maxHp: 100,
+        maxHp: this.roomSettings.maxHp || 200,
         armor: 50,
         maxArmor: 100,
         alive: true,
@@ -1251,6 +1607,7 @@ export class MatchEngine {
         remoteVy: 0,
         remoteVz: 0,
         remoteGrounded: true,
+        remoteIsAiming: false,
         remoteIsFiring: false,
         remoteMoveState: 'idle',
         remoteReviveState: 'alive',
@@ -1260,6 +1617,12 @@ export class MatchEngine {
         hitProxy,
         nameBar: marker,
       };
+      const proxy = this.buildTacticalProxyVisual(team);
+      proxy.position.set(spawn.x, spawn.y, spawn.z);
+      proxy.quaternion.setFromAxisAngle(_upAxis, actor.visualYaw);
+      this.scene.add(proxy);
+      actor.proxyVisual = proxy;
+
       this.actors.push(actor);
       if (isLocal) this.localActor = actor;
 
@@ -1269,13 +1632,24 @@ export class MatchEngine {
             rig.dispose();
             return;
           }
+          if (actor.proxyVisual) {
+            this.scene.remove(actor.proxyVisual);
+            actor.proxyVisual.traverse((o) => {
+              if (o instanceof THREE.Mesh) {
+                o.geometry.dispose();
+                const ms = Array.isArray(o.material) ? o.material : [o.material];
+                for (const m of ms) m.dispose();
+              }
+            });
+            actor.proxyVisual = undefined;
+          }
           actor.rig = rig;
           rig.root.position.set(actor.x, actor.y, actor.z);
           rig.root.quaternion.setFromAxisAngle(_upAxis, actor.visualYaw);
           this.scene.add(rig.root);
         })
-        .catch(() => {
-          // Graceful guard if individual rig fails to load
+        .catch((err) => {
+          console.error('[MatchEngine] createCharacterRigInstance failed:', p.characterId, err);
         });
     }
   }
@@ -1286,6 +1660,10 @@ export class MatchEngine {
       l.ringMat.dispose();
     }
     this.lootItems = [];
+    // No floor loot unless explicitly enabled in Room Settings
+    if (!this.roomSettings.lootAvailability) {
+      return;
+    }
 
     const def = MAP_DEFS[this.cfg.mapId];
     const dropWeapons = [1, 5, 4, 3, 0, 2, 6, 8, 9, 10, 7, 11];
@@ -1762,6 +2140,11 @@ export class MatchEngine {
       fz = Math.max(-halfZ, Math.min(halfZ, fz));
     }
 
+    if (this.isRedCubeActive() && this.redCubeBounds) {
+      const box = actor.team === 'alpha' ? this.redCubeBounds.alpha : this.redCubeBounds.bravo;
+      fx = Math.max(box.minX + r, Math.min(box.maxX - r, fx));
+      fz = Math.max(box.minZ + r, Math.min(box.maxZ - r, fz));
+    }
     actor.x = fx;
     actor.z = fz;
   }
@@ -2278,30 +2661,13 @@ export class MatchEngine {
       .filter((a) => a.alive && a.id !== shooter.id && a.team !== shooter.team)
       .map((a) => a.hitProxy);
 
-    // Align local player shots precisely with center crosshair / telescopic reticle
+    // Align local player shots precisely with center crosshair / live ADS scope camera
     if (shooter.isLocal) {
-      if (this.input.isAiming) {
-        // Force-sync ADS camera pose, FOV, and matrixWorld right before raycast so shots never drift on turn/move!
-        if (Math.abs(this.camera.fov - weapon.scopeFov) > 0.05) {
-          this.camera.fov = weapon.scopeFov;
-          this.camera.updateProjectionMatrix();
-        }
-        const eyeH = shooter.crouching ? 1.18 : 1.54;
-        this.camera.position.set(shooter.x, shooter.y + eyeH, shooter.z);
-        const fx = Math.sin(shooter.yaw) * Math.cos(shooter.pitch);
-        const fy = Math.sin(shooter.pitch);
-        const fz = Math.cos(shooter.yaw) * Math.cos(shooter.pitch);
-        this.camera.lookAt(
-          shooter.x + fx * 30,
-          shooter.y + eyeH + fy * 30,
-          shooter.z + fz * 30,
-        );
-        this.camera.updateMatrixWorld(true);
-        origin.set(shooter.x, shooter.y + eyeH, shooter.z);
-        _muzzlePos.copy(origin);
-      } else {
-        this.camera.updateMatrixWorld(true);
+      if (this.input.isAiming && Math.abs(this.camera.fov - weapon.scopeFov) > 0.05) {
+        this.camera.fov = weapon.scopeFov;
+        this.camera.updateProjectionMatrix();
       }
+      this.camera.updateMatrixWorld(true);
 
       _raycaster.setFromCamera(_centerNdc, this.camera);
       _raycaster.far = weapon.range;
@@ -2547,6 +2913,7 @@ export class MatchEngine {
         ey: lastEnd.y,
         ez: lastEnd.z,
       });
+      this.sendLocalTransformSnapshot();
     }
   }
 
@@ -2558,9 +2925,33 @@ export class MatchEngine {
     broadcast = false,
     weaponKind?: WeaponDef['id'] | 'melee_scythe' | 'melee_knife' | 'fist',
   ): void {
-    let remaining = rawDmg;
+    // Apply Room Settings damage scaling, headshot tuning, weapon armor penetration & helmet mitigation
+    const activeShopWpn = attacker.isLocal && this.equippedShopWeaponId
+      ? ROUND_SHOP_WEAPONS.find((w) => w.id === this.equippedShopWeaponId)
+      : undefined;
+    const inflictedScale = (this.roomSettings.damageInflictedPct ?? 100) / 100;
+    const takenScale = (this.roomSettings.damageTakenPct ?? 100) / 100;
+    let scaledDmg = Math.max(1, Math.round(rawDmg * inflictedScale * takenScale));
+    if (isHeadshot && this.roomSettings.headshotMultiplier > 2.0) {
+      scaledDmg = Math.round(scaledDmg * (this.roomSettings.headshotMultiplier / 2.0));
+    }
+    if (isHeadshot && victim.isLocal && this.helmetLevel > 0) {
+      const mitPct = getHelmetMitigationPct(this.helmetLevel, Boolean(this.roomSettings.thickenerEnabled));
+      scaledDmg = Math.max(1, Math.round(scaledDmg * (1 - mitPct / 100)));
+    }
+    if (this.roomSettings.rangeDropOffEnabled && attacker !== victim) {
+      const dist = Math.hypot(attacker.x - victim.x, attacker.z - victim.z);
+      scaledDmg = Math.max(
+        1,
+        Math.round(scaledDmg * getRangeDropOffMultiplier(dist, true)),
+      );
+    }
+
+    let remaining = scaledDmg;
     if (victim.armor > 0) {
-      const absorbed = Math.min(victim.armor, Math.round(rawDmg * 0.4));
+      const penPct = activeShopWpn ? activeShopWpn.armorPenPct : 0;
+      const effectiveAbsorbRatio = 0.4 * (1 - penPct / 100);
+      const absorbed = Math.min(victim.armor, Math.round(scaledDmg * effectiveAbsorbRatio));
       victim.armor -= absorbed;
       remaining -= absorbed;
     }
@@ -2688,6 +3079,7 @@ export class MatchEngine {
 
       if (attacker.isLocal) {
         this.eliminations += 1;
+        this.roundCoins += this.roomSettings.coinsPerKill ?? 200;
         if (victim.botRole === 'sniper') this.sniperBotsDefeatedCount += 1;
         this.killBanner = victim.name;
         this.killBannerTimer = 2.4;
@@ -2800,6 +3192,10 @@ export class MatchEngine {
   private startNextRound(): void {
     this.roundNumber += 1;
     this.roundTimeLeftSec = ROUND_DURATION_SEC;
+    this.roundElapsedSec = 0;
+    this.roundShopOpen = false;
+    this.roundShopDismissedByUser = false;
+    this.roundCoins += this.roomSettings.coinsPerWin ?? 500;
     this.roundTransitionText = '';
     this.glooPreviewActive = false;
     this.damagePopups = [];
@@ -2811,6 +3207,13 @@ export class MatchEngine {
     this.clearGlooWalls();
     this.zoneSystem.reset();
     this.spawnFloorLoot();
+    if (this.redCubeMeshes) {
+      this.redCubeMeshes.alpha.visible = true;
+      this.redCubeMeshes.bravo.visible = true;
+      for (const m of this.redCubeMaterials) {
+        m.uniforms.uOpacity.value = 1.0;
+      }
+    }
 
     this.sprintLocked = false;
     this.healBlockedReason = '';
@@ -2869,7 +3272,8 @@ export class MatchEngine {
       a.remoteTargetVisualYaw = a.yaw;
       a.remoteTargetPitch = 0;
       a.pitch = 0;
-      a.hp = 100;
+      a.hp = this.roomSettings.maxHp || 200;
+      a.maxHp = this.roomSettings.maxHp || 200;
       a.pendingHeal = 0;
       a.healTickTimer = 0;
       a.healActive = false;
@@ -2963,7 +3367,10 @@ export class MatchEngine {
     if (actor.reserve[actor.weaponIndex] <= 0) return;
     actor.reloadTimer = w.reloadSec;
     actor.rig?.setAnimState('reload');
-    if (actor.isLocal) playReloadSfx(this.cfg.settings.sfxEnabled);
+    if (actor.isLocal) {
+      playReloadSfx(this.cfg.settings.sfxEnabled);
+      this.sendLocalTransformSnapshot();
+    }
   }
 
   private checkNearbyLoot(actor: ActorEntity): LootItem | null {
@@ -3420,6 +3827,31 @@ export class MatchEngine {
       return;
     }
 
+    // Round timer + Round Shop (opens at second 5 for 30s) + Red Cube barrier (releases at second 35)
+    this.roundElapsedSec += dt;
+    const shopWindow = this.isRoundShopWindowActive();
+    if (shopWindow && !this.roundShopOpen && !this.roundShopDismissedByUser) {
+      this.roundShopOpen = true;
+    } else if (!shopWindow && this.roundShopOpen) {
+      this.roundShopOpen = false;
+      this.roundShopDismissedByUser = false;
+    }
+    if (this.redCubeMeshes && this.redCubeMaterials.length > 0) {
+      const timeToRelease = SHOP_TIMING.redCubeReleaseSec - this.roundElapsedSec;
+      if (timeToRelease > 0) {
+        this.redCubeMeshes.alpha.visible = true;
+        this.redCubeMeshes.bravo.visible = true;
+        const fade = timeToRelease < 1.5 ? Math.max(0, timeToRelease / 1.5) : 1.0;
+        for (const m of this.redCubeMaterials) {
+          m.uniforms.uTime.value += dt;
+          m.uniforms.uOpacity.value = fade;
+        }
+      } else {
+        this.redCubeMeshes.alpha.visible = false;
+        this.redCubeMeshes.bravo.visible = false;
+      }
+    }
+
     // Active 90s round countdown timer
     this.roundTimeLeftSec = Math.max(0, this.roundTimeLeftSec - dt);
     if (this.roundTimeLeftSec <= 0) {
@@ -3759,7 +4191,7 @@ export class MatchEngine {
           // Surface & slope-dependent friction (wet coastal slip, higher bite on steep slopes)
           const isWetCoast = !onStructuralFloor && slopeInfo.zone === 'coast';
           const isSteep = !onStructuralFloor && effectiveSlopeDeg > 20;
-          const velLambda = len > 0.04 ? (isWetCoast ? 16 : 26) : isWetCoast ? 14 : isSteep ? 36 : 30;
+          const velLambda = len > 0.04 ? (isWetCoast ? 22 : 34) : isWetCoast ? 18 : isSteep ? 38 : 34;
           const alphaVel = 1 - Math.exp(-velLambda * dt);
           a.vx += (targetVx - a.vx) * alphaVel;
           a.vz += (targetVz - a.vz) * alphaVel;
@@ -3849,6 +4281,7 @@ export class MatchEngine {
             a.healActive = false;
             a.healChannelTimer = 0;
             this.showHealBlocked();
+            this.sendLocalTransformSnapshot();
           } else {
             a.healChannelTimer -= dt;
             if (a.healChannelTimer <= 0) {
@@ -3869,6 +4302,7 @@ export class MatchEngine {
                 a.pendingHeal = 0;
                 a.healCooldown = HEAL_COOLDOWN_SEC;
               }
+              this.sendLocalTransformSnapshot();
             }
           }
         }
@@ -4243,6 +4677,7 @@ export class MatchEngine {
     this.glooPreviewActive = false;
     a.rig?.stopEmote();
     a.rig?.setAnimState('heal');
+    if (a.isLocal) this.sendLocalTransformSnapshot();
   }
 
   private flushImmediateActions(): void {
@@ -4439,6 +4874,12 @@ export class MatchEngine {
       this.flushImmediateActions();
     }
 
+    if (
+      this.localActor &&
+      (prevAim !== this.input.isAiming || prevCrouch !== this.input.isCrouching || prevFiring !== this.input.isFiring)
+    ) {
+      this.sendLocalTransformSnapshot();
+    }
     if (
       this.localActor &&
       (prevAim !== this.input.isAiming || prevCrouch !== this.input.isCrouching)
@@ -4642,7 +5083,9 @@ export class MatchEngine {
       grounded: la.grounded,
       crouching: la.crouching,
       weaponIndex: la.weaponIndex,
-      isFiring: this.input.isFiring || this.input.isAiming,
+      unarmed: la.unarmed,
+      isAiming: this.input.isAiming && !la.unarmed,
+      isFiring: this.input.isFiring,
       healActive: la.healActive,
       moveState,
       reviveState: la.reviveState,
@@ -4669,6 +5112,8 @@ export class MatchEngine {
       grounded?: boolean;
       crouching?: boolean;
       weaponIndex?: number;
+      unarmed?: boolean;
+      isAiming?: boolean;
       isFiring?: boolean;
       healActive?: boolean;
       moveState?: ActorMoveState;
@@ -4696,6 +5141,7 @@ export class MatchEngine {
     actor.remoteVy = Number.isFinite(state.vy) ? (state.vy as number) : 0;
     actor.remoteVz = Number.isFinite(state.vz) ? (state.vz as number) : 0;
     actor.remoteGrounded = typeof state.grounded === 'boolean' ? state.grounded : true;
+    actor.remoteIsAiming = Boolean(state.isAiming);
     actor.remoteIsFiring = Boolean(state.isFiring);
     if (state.moveState) actor.remoteMoveState = state.moveState;
     if (state.reviveState) {
@@ -4712,6 +5158,7 @@ export class MatchEngine {
     if (typeof state.crouching === 'boolean') actor.crouching = state.crouching;
     if (typeof state.healActive === 'boolean') actor.healActive = state.healActive;
 
+    let weaponChanged = false;
     if (
       Number.isFinite(state.weaponIndex) &&
       (state.weaponIndex as number) >= 0 &&
@@ -4719,6 +5166,13 @@ export class MatchEngine {
       actor.weaponIndex !== state.weaponIndex
     ) {
       actor.weaponIndex = state.weaponIndex as number;
+      weaponChanged = true;
+    }
+    if (typeof state.unarmed === 'boolean' && actor.unarmed !== state.unarmed) {
+      actor.unarmed = state.unarmed;
+      weaponChanged = true;
+    }
+    if (weaponChanged) {
       this.syncActorWeaponModel(actor);
     }
 
@@ -4751,6 +5205,7 @@ export class MatchEngine {
       actor.corpseTimer = 0;
       actor.hitProxy.visible = true;
       if (actor.nameBar) actor.nameBar.visible = true;
+      if (actor.proxyVisual) actor.proxyVisual.visible = true;
       if (actor.rig) {
         actor.rig.root.visible = true;
         actor.rig.stopEmote();
@@ -4766,6 +5221,7 @@ export class MatchEngine {
       actor.activeEmoteId = null;
       actor.hitProxy.visible = false;
       if (actor.nameBar) actor.nameBar.visible = false;
+      if (actor.proxyVisual) actor.proxyVisual.visible = false;
       if (actor.rig) {
         actor.rig.root.visible = true;
         actor.rig.setAnimState('death');
@@ -5267,6 +5723,26 @@ export class MatchEngine {
       arenaHalfX: this.builtMap.def.arenaHalfX,
       arenaHalfZ: this.builtMap.def.arenaHalfZ,
       roundTransitionText: this.roundTransitionText,
+      roomTheme: this.roomTheme,
+      roundElapsedSec: this.roundElapsedSec,
+      roundShopWindowActive: this.isRoundShopWindowActive(),
+      roundShopOpen: this.roundShopOpen,
+      roundShopTimeLeftSec: Math.max(
+        0,
+        Math.ceil(SHOP_TIMING.openAtSec + SHOP_TIMING.durationSec - this.roundElapsedSec),
+      ),
+      redCubeActive: this.isRedCubeActive(),
+      redCubeTimeLeftSec: Math.max(0, Math.ceil(SHOP_TIMING.redCubeReleaseSec - this.roundElapsedSec)),
+      roundCoins: this.roundCoins,
+      helmetLevel: this.helmetLevel,
+      vestLevel: this.vestLevel,
+      backpackLevel: this.backpackLevel,
+      ep: Math.round(this.ep),
+      maxEp: this.maxEp,
+      ownedShopWeaponIds: Array.from(this.ownedShopWeaponIds),
+      selectedLoadoutIds: this.selectedLoadoutIds,
+      equippedShopWeaponId: this.equippedShopWeaponId,
+      ownedLobbyWeapons: this.ownedLobbyWeapons,
     });
   }
 
@@ -5366,19 +5842,27 @@ export class MatchEngine {
 
           const rSpeed = Math.hypot(a.remoteVx, a.remoteVz);
           a.rig?.setMoveSpeed?.(rSpeed);
-          a.rig?.setAiming?.(a.remoteIsFiring);
+          a.rig?.setAiming?.((a.remoteIsAiming || a.remoteIsFiring) && !a.unarmed);
           if (a.healActive) {
+            a.rig?.setJumpPhase?.('none');
             a.rig?.setAnimState('heal');
           } else if (a.activeEmoteId) {
             // preserve emote pose
           } else if (!a.grounded) {
+            a.rig?.setJumpPhase?.('airborne');
             a.rig?.setAnimState('jump');
           } else if (a.crouching) {
+            a.rig?.setJumpPhase?.('none');
             a.rig?.setAnimState('crouch');
           } else if (rSpeed > 0.4) {
-            a.rig?.setAnimState('run');
+            a.rig?.setJumpPhase?.('none');
+            a.rig?.setAnimState(a.remoteMoveState === 'walk' ? 'walk' : 'run');
+          } else if (a.remoteIsFiring) {
+            a.rig?.setJumpPhase?.('none');
+            a.rig?.setAnimState('fire');
           } else {
-            a.rig?.setAnimState(a.remoteIsFiring ? 'aim' : 'idle');
+            a.rig?.setJumpPhase?.('none');
+            a.rig?.setAnimState(a.remoteIsAiming && !a.unarmed ? 'aim' : 'idle');
           }
         } else {
           a.renderX = a.prevX + (a.x - a.prevX) * alpha;
@@ -5388,7 +5872,7 @@ export class MatchEngine {
               : a.prevY + (a.y - a.prevY) * alpha;
           a.renderZ = a.prevZ + (a.z - a.prevZ) * alpha;
           if (a.isLocal) {
-            a.rig?.setAiming?.(this.input.isFiring || this.input.isAiming);
+            a.rig?.setAiming?.((this.input.isFiring || this.input.isAiming) && !a.unarmed);
           } else if (a.isBot) {
             a.rig?.setAiming?.(false);
           }
@@ -5397,6 +5881,12 @@ export class MatchEngine {
         if (a.nameBar && a.alive && !a.isLocal) {
           a.nameBar.position.set(a.renderX, a.renderY + 2.15, a.renderZ);
           a.nameBar.lookAt(this.camera.position);
+        }
+        if (a.proxyVisual) {
+          a.proxyVisual.visible = a.alive || a.corpseTimer < 1.0;
+          a.proxyVisual.position.set(a.renderX, a.renderY, a.renderZ);
+          _targetQuat.setFromAxisAngle(_upAxis, a.visualYaw);
+          a.proxyVisual.quaternion.copy(_targetQuat);
         }
         if (a.rig) {
           if (!a.alive && a.corpseTimer >= 1.0) {
@@ -5545,7 +6035,12 @@ export class MatchEngine {
         const aim = this.input.isAiming && !isSpectating;
         if (this.localActor?.rig) {
           this.localActor.rig.root.visible = this.localActor.alive
-            ? !aim
+            ? true
+            : this.localActor.corpseTimer < 1.0;
+        }
+        if (this.localActor?.proxyVisual) {
+          this.localActor.proxyVisual.visible = this.localActor.alive
+            ? true
             : this.localActor.corpseTimer < 1.0;
         }
         const cols = this.fillColliderScratch();
@@ -5579,19 +6074,12 @@ export class MatchEngine {
           },
           dt,
         );
-        if (this.cfg.mapId === 'battle_island') {
-          this.sunLight.position.set(
-            camTargetActor.renderX + 34,
-            camTargetActor.renderY + 54,
-            camTargetActor.renderZ + 28,
-          );
-          this.sunLight.target.position.set(
-            camTargetActor.renderX,
-            camTargetActor.renderY,
-            camTargetActor.renderZ,
-          );
-          this.sunLight.target.updateMatrixWorld();
+        // Scale fog density dynamically with scope zoom so distant enemies remain crystal clear
+        if (this.scene.fog instanceof THREE.FogExp2 && this.baseFogDensity > 0) {
+          this.scene.fog.density =
+            this.baseFogDensity * THREE.MathUtils.clamp(this.camera.fov / 62, 0.24, 1.0);
         }
+        // Keep directional sunLight static for baked shadow maps (zero per-frame shadow thrash)
         this.camera.updateMatrixWorld(true);
       }
 
@@ -5684,6 +6172,17 @@ export class MatchEngine {
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
     for (const a of this.actors) {
+      if (a.proxyVisual) {
+        this.scene.remove(a.proxyVisual);
+        a.proxyVisual.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.geometry.dispose();
+            const ms = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of ms) m.dispose();
+          }
+        });
+        a.proxyVisual = undefined;
+      }
       a.rig?.dispose();
     }
     for (const b of this.bulletPool) {
@@ -5711,6 +6210,14 @@ export class MatchEngine {
     this.builtMap.dispose();
     this.sharedHitGeo.dispose();
     this.sharedHitMat.dispose();
+    if (this.redCubeMeshes) {
+      this.scene.remove(this.redCubeMeshes.alpha, this.redCubeMeshes.bravo);
+      this.redCubeMeshes.alpha.geometry.dispose();
+      this.redCubeMeshes.bravo.geometry.dispose();
+      this.redCubeMeshes = null;
+    }
+    for (const m of this.redCubeMaterials) m.dispose();
+    this.redCubeMaterials = [];
     for (const d of this.disposables) d.dispose();
     this.envTarget?.dispose();
     this.renderer.dispose();

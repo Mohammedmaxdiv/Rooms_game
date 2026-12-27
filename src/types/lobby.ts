@@ -250,6 +250,7 @@ export interface AppSettings {
   voiceMode: VoiceMode;
   handedness?: 'right' | 'left';
   lanHostOverride?: string;
+  perfDiagnosticsEnabled?: boolean;
 }
 
 export interface RoomSummary {

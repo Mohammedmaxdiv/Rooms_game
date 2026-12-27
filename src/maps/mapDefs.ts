@@ -84,7 +84,7 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
     skyTopHex: '#1d568a',
     skyHorizonHex: '#c6e2f5',
     fogHex: '#b4d3e8',
-    fogDensity: 0.0018,
+    fogDensity: 0.00028,
     alphaSpawns: [
       { x: -36, y: 2.0, z: 20 },
       { x: -36, y: 2.0, z: 30 },
@@ -140,7 +140,7 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
     skyTopHex: '#4b89c8',
     skyHorizonHex: '#cbe2f7',
     fogHex: '#dbe9f6',
-    fogDensity: 0.0012,
+    fogDensity: 0.00025,
     alphaSpawns: [
       { x: -54.0, y: 0, z: -4.0 },
       { x: -54.0, y: 0, z: 4.0 },
@@ -176,7 +176,7 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
     skyTopHex: '#1f5a8a',
     skyHorizonHex: '#bddaf0',
     fogHex: '#a7cce3',
-    fogDensity: 0.0028,
+    fogDensity: 0.00035,
     alphaSpawns: [
       { x: -64, y: 0, z: -8 },
       { x: -64, y: 0, z: 8 },
@@ -219,7 +219,7 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
     skyTopHex: '#1a2030',
     skyHorizonHex: '#4f586b',
     fogHex: '#3f4756',
-    fogDensity: 0.012,
+    fogDensity: 0.00055,
     alphaSpawns: [
       { x: -20, y: 0, z: -6 },
       { x: -20, y: 0, z: 6 },
@@ -251,7 +251,7 @@ export const MAP_DEFS: Record<MapId, MapDefinition> = {
     skyTopHex: '#2f5d50',
     skyHorizonHex: '#b4c9b2',
     fogHex: '#8ea88f',
-    fogDensity: 0.014,
+    fogDensity: 0.0006,
     alphaSpawns: [
       { x: -21, y: 0, z: -5 },
       { x: -21, y: 0, z: 5 },

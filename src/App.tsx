@@ -37,6 +37,8 @@ import { CHARACTERS, CHARACTER_MAP } from './data/characters';
 import { TRANSLATIONS } from './data/i18n';
 import { startBackgroundAssetPreload } from './game/assetPreloader';
 import { MatchEngine, MatchHudSnapshot, MatchInputState } from './game/MatchEngine';
+import { DEFAULT_ROOM_SETTINGS, RoomCustomSettings } from './types/roomSettings';
+import { RoundShopOverlay } from './ui/RoundShopOverlay';
 import {
   buildWsUrl,
   closeLocalRoom,
@@ -84,15 +86,19 @@ function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
   const alphaCount = activeHumans.filter((p) => p.team === 'alpha').length;
   const bravoCount = activeHumans.filter((p) => p.team === 'bravo').length;
 
+  const ALPHA_BOT_CHARS: CharacterId[] = ['swat_ops', 'david_striker'];
+  const BRAVO_BOT_CHARS: CharacterId[] = ['alex_hunter', 'ely_commando'];
+  const pickBotChar = (seed: number, team: 'alpha' | 'bravo'): CharacterId => {
+    const list = team === 'alpha' ? ALPHA_BOT_CHARS : BRAVO_BOT_CHARS;
+    return list[seed % list.length];
+  };
   let botIdx = 1;
-  const pickBotChar = (seed: number): CharacterId =>
-    CHARACTERS[seed % CHARACTERS.length].id;
 
   for (let i = alphaCount; i < perTeam; i++) {
     result.push({
       playerId: `bot-alpha-${botIdx}`,
       playerName: `BOT_A${botIdx}`,
-      characterId: pickBotChar(botIdx),
+      characterId: pickBotChar(botIdx, 'alpha'),
       team: 'alpha',
       slotIndex: i,
       isHost: false,
@@ -107,7 +113,7 @@ function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
     result.push({
       playerId: `bot-bravo-${botIdx}`,
       playerName: `BOT_B${botIdx}`,
-      characterId: pickBotChar(botIdx + 2),
+      characterId: pickBotChar(botIdx, 'bravo'),
       team: 'bravo',
       slotIndex: i,
       isHost: false,
@@ -158,6 +164,7 @@ export default function App() {
   const [inMatchHudEditor, setInMatchHudEditor] = useState(false);
   const [matchResult, setMatchResult] = useState<MatchResultSummary | null>(null);
   const [activeMatchRoom, setActiveMatchRoom] = useState<RoomFullState | null>(null);
+  const [roomCustomSettings, setRoomCustomSettings] = useState<RoomCustomSettings>(DEFAULT_ROOM_SETTINGS);
 
   // Room creation / auto-entry UI state
   const [creatingRoom, setCreatingRoom] = useState(false);
@@ -232,7 +239,7 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
-    startBackgroundAssetPreload(effectiveCustomization.weaponId);
+    startBackgroundAssetPreload(effectiveCustomization.weaponId, profile.selectedCharacterId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -302,6 +309,11 @@ export default function App() {
       localCustomization: localCustom,
       settings,
       isLocalPractice: activeMatchRoom.participants.length <= 1,
+      roomSettings: {
+        ...roomCustomSettings,
+        roomTheme: activeMatchRoom.mapId === 'white_room' ? 'white' : roomCustomSettings.roomTheme,
+      },
+      ownedLobbyWeapons: profile.ownedWeapons ?? [],
       onHudUpdate: (snap) => setMatchHud(snap),
       onMatchEnd: (summary) => {
         if (activeMatchRoom.code !== 'TRN0') {
@@ -478,10 +490,19 @@ export default function App() {
     botDifficulty: BotDifficulty;
     allowSpectators: boolean;
     voiceMode: VoiceMode;
+    roomSettings?: RoomCustomSettings;
   }) => {
     setCreatingRoom(true);
     setCreateError('');
     try {
+      if (payload.roomSettings) {
+        setRoomCustomSettings(payload.roomSettings);
+      } else {
+        setRoomCustomSettings((prev) => ({
+          ...prev,
+          roomTheme: payload.mapId === 'white_room' ? 'white' : 'red',
+        }));
+      }
       store.updateSettings({ voiceMode: payload.voiceMode });
       const created = await createLocalRoom({
         name: payload.name,
@@ -712,6 +733,31 @@ export default function App() {
             />
           )}
 
+          {matchHud && !matchPaused && (
+            <RoundShopOverlay
+              open={matchHud.roundShopOpen}
+              windowActive={matchHud.roundShopWindowActive}
+              timeLeftSec={matchHud.roundShopTimeLeftSec}
+              coins={matchHud.roundCoins}
+              roomTheme={matchHud.roomTheme}
+              redCubeActive={matchHud.redCubeActive}
+              redCubeTimeLeftSec={matchHud.redCubeTimeLeftSec}
+              ownedShopWeaponIds={matchHud.ownedShopWeaponIds}
+              equippedShopWeaponId={matchHud.equippedShopWeaponId}
+              ownedLobbyWeapons={matchHud.ownedLobbyWeapons}
+              helmetLevel={matchHud.helmetLevel}
+              vestLevel={matchHud.vestLevel}
+              backpackLevel={matchHud.backpackLevel}
+              selectedLoadoutIds={matchHud.selectedLoadoutIds}
+              onBuyWeapon={(w) => matchEngineRef.current?.buyShopWeapon(w)}
+              onBuyTool={(id, price) => matchEngineRef.current?.buyShopTool(id, price)}
+              onBuyArmor={(item) => matchEngineRef.current?.buyShopArmor(item)}
+              onSelectLoadout={(ids) => matchEngineRef.current?.selectLoadout(ids)}
+              onClose={() => matchEngineRef.current?.setRoundShopOpen(false)}
+              onReopen={() => matchEngineRef.current?.setRoundShopOpen(true)}
+            />
+          )}
+
           {/* Pause Menu Overlay */}
           {matchPaused && !inMatchHudEditor && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
@@ -887,6 +933,8 @@ export default function App() {
           }}
           onLeaveRoom={handleLeaveRoom}
           onCloseRoom={() => void handleCloseRoom()}
+          roomSettings={roomCustomSettings}
+          onUpdateRoomSettings={setRoomCustomSettings}
         />
       )}
 
