@@ -87,8 +87,10 @@ function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
   const alphaCount = activeHumans.filter((p) => p.team === 'alpha').length;
   const bravoCount = activeHumans.filter((p) => p.team === 'bravo').length;
 
-  const ALPHA_BOT_CHARS: CharacterId[] = ['hayabusa_x', 'rohan_cyber', 'swat_ops', 'david_striker'];
-  const BRAVO_BOT_CHARS: CharacterId[] = ['iron_daimyo', 'hana_samurai', 'akira_crimson', 'alex_hunter'];
+  // Lightweight full-3D rigged characters for bots so 4v4 stays silky smooth on mobile GPUs
+  // (keeps all luxury GLBs selectable by players while eliminating 700K+ tri spikes & cylinders)
+  const ALPHA_BOT_CHARS: CharacterId[] = ['swat_ops', 'david_striker', 'racer_apex', 'swat_guy'];
+  const BRAVO_BOT_CHARS: CharacterId[] = ['alex_hunter', 'ely_commando', 'ninja_shade', 'swat_ops'];
   const pickBotChar = (seed: number, team: 'alpha' | 'bravo'): CharacterId => {
     const list = team === 'alpha' ? ALPHA_BOT_CHARS : BRAVO_BOT_CHARS;
     return list[seed % list.length];
@@ -133,6 +135,26 @@ export default function App() {
   const [screen, setScreen] = useState<LobbyScreen>('main');
   const [previousScreen, setPreviousScreen] = useState<LobbyScreen>('main');
   const [resetSignal, setResetSignal] = useState(0);
+  const [lobbyMapId, setLobbyMapId] = useState<MapId>(() => {
+    try {
+      const saved = localStorage.getItem('rg_lobby_map_id') as MapId | null;
+      if (saved && ['battle_island', 'white_room', 'small_island', 'tower_room', 'jungle_ruins'].includes(saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'white_room';
+  });
+  const [lobbyMode, setLobbyMode] = useState<GameMode>(() => {
+    try {
+      const saved = localStorage.getItem('rg_lobby_mode') as GameMode | null;
+      if (saved && ['1v1', '2v2', '3v3', '4v4'].includes(saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return '4v4';
+  });
   const [emoteSignal, setEmoteSignal] = useState<{ id: EmoteId; seq: number } | null>(null);
 
   // Lobby 3D camera controls (used during Customize mode)
@@ -641,6 +663,39 @@ export default function App() {
     matchEngineRef.current?.setFirePanVelocity(vx, vy);
   }, []);
 
+  const handleMatchPause = useCallback(() => {
+    setMatchPaused(true);
+    matchEngineRef.current?.setPaused(true);
+  }, []);
+
+  const handleCycleSpectator = useCallback(() => {
+    matchEngineRef.current?.cycleSpectatorTarget();
+  }, []);
+
+  const handleBuyShopWeapon = useCallback((w: Parameters<NonNullable<typeof matchEngineRef.current>['buyShopWeapon']>[0]) => {
+    matchEngineRef.current?.buyShopWeapon(w);
+  }, []);
+
+  const handleBuyShopTool = useCallback((id: string, price: number) => {
+    matchEngineRef.current?.buyShopTool(id, price);
+  }, []);
+
+  const handleBuyShopArmor = useCallback((item: Parameters<NonNullable<typeof matchEngineRef.current>['buyShopArmor']>[0]) => {
+    matchEngineRef.current?.buyShopArmor(item);
+  }, []);
+
+  const handleSelectShopLoadout = useCallback((ids: string[]) => {
+    matchEngineRef.current?.selectLoadout(ids);
+  }, []);
+
+  const handleCloseRoundShop = useCallback(() => {
+    matchEngineRef.current?.setRoundShopOpen(false);
+  }, []);
+
+  const handleReopenRoundShop = useCallback(() => {
+    matchEngineRef.current?.setRoundShopOpen(true);
+  }, []);
+
   const handleOpenCustomize = () => {
     playUiTone('open', settings.sfxEnabled);
     setCameraPreset('front');
@@ -669,6 +724,7 @@ export default function App() {
         <LobbyViewport
           character={activeCharacter}
           customization={effectiveCustomization}
+          selectedMapId={lobbyMapId}
           graphicsTier={settings.graphicsTier}
           shadowsEnabled={settings.shadowsEnabled}
           autoRotate={settings.autoRotateCharacter && screen === 'main'}
@@ -686,27 +742,71 @@ export default function App() {
         />
       )}
 
-      {/* Subtle Bottom Vignette so the 3D showroom remains sharp & uncluttered */}
+      {/* Subtle Bottom Vignette so the full room & 3D hero stay crisp & visible */}
       {(screen === 'main' || screen === 'customize') && (
         <div
-          className="pointer-events-none fixed inset-x-0 bottom-0 h-44 z-[5]"
+          className="pointer-events-none fixed inset-x-0 bottom-0 h-28 z-[5]"
           style={{
             background:
-              'linear-gradient(to top, rgba(7,9,22,0.92) 0%, rgba(7,9,22,0.35) 55%, rgba(7,9,22,0) 100%)',
+              'linear-gradient(to top, rgba(7,9,22,0.72) 0%, rgba(7,9,22,0.2) 55%, rgba(7,9,22,0) 100%)',
           }}
         />
       )}
 
-      {/* Main Lobby Overlay — Exact Free Fire landscape layout in Black / Gold / White */}
+      {/* Unified Single-Page Lobby Overlay */}
       {screen === 'main' && (
         <MainLobbyOverlay
           profile={profile}
           activeCharacter={activeCharacter}
+          selectedMapId={lobbyMapId}
+          selectedMode={lobbyMode}
           lang={lang}
           lanState={lanState}
           networkInfo={networkInfo}
+          creatingRoom={creatingRoom}
+          onSelectMap={(mapId) => {
+            playUiTone('select', settings.sfxEnabled);
+            setLobbyMapId(mapId);
+            try {
+              localStorage.setItem('rg_lobby_map_id', mapId);
+            } catch {
+              // ignore
+            }
+          }}
+          onSelectMode={(mode) => {
+            playUiTone('select', settings.sfxEnabled);
+            setLobbyMode(mode);
+            try {
+              localStorage.setItem('rg_lobby_mode', mode);
+            } catch {
+              // ignore
+            }
+          }}
+          onStartRoom={() => {
+            playUiTone('confirm', settings.sfxEnabled);
+            void handleCreateRoom({
+              name: defaultRoomName,
+              password: '',
+              mode: lobbyMode,
+              mapId: lobbyMapId,
+              roundsToWin: 5,
+              fillBots: true,
+              botDifficulty: 'medium',
+              allowSpectators: true,
+              voiceMode: settings.voiceMode,
+            });
+          }}
+          onJoinRoom={() => {
+            playUiTone('open', settings.sfxEnabled);
+            setScreen('join_rooms');
+          }}
+          onOpenRoomSettings={() => {
+            playUiTone('open', settings.sfxEnabled);
+            setCreateError('');
+            setScreen('create_room');
+          }}
           onNavigate={(target) => {
-            playUiTone(target === 'rooms_gateway' ? 'confirm' : 'open', settings.sfxEnabled);
+            playUiTone(target === 'join_rooms' ? 'confirm' : 'open', settings.sfxEnabled);
             setScreen(target);
           }}
           onOpenCustomize={handleOpenCustomize}
@@ -732,11 +832,8 @@ export default function App() {
               onInput={handleMatchInput}
               onLookDelta={handleLookDelta}
               onFirePanVelocity={handleFirePanVelocity}
-              onPause={() => {
-                setMatchPaused(true);
-                matchEngineRef.current?.setPaused(true);
-              }}
-              onCycleSpectator={() => matchEngineRef.current?.cycleSpectatorTarget()}
+              onPause={handleMatchPause}
+              onCycleSpectator={handleCycleSpectator}
             />
           )}
 
@@ -756,12 +853,12 @@ export default function App() {
               vestLevel={matchHud.vestLevel}
               backpackLevel={matchHud.backpackLevel}
               selectedLoadoutIds={matchHud.selectedLoadoutIds}
-              onBuyWeapon={(w) => matchEngineRef.current?.buyShopWeapon(w)}
-              onBuyTool={(id, price) => matchEngineRef.current?.buyShopTool(id, price)}
-              onBuyArmor={(item) => matchEngineRef.current?.buyShopArmor(item)}
-              onSelectLoadout={(ids) => matchEngineRef.current?.selectLoadout(ids)}
-              onClose={() => matchEngineRef.current?.setRoundShopOpen(false)}
-              onReopen={() => matchEngineRef.current?.setRoundShopOpen(true)}
+              onBuyWeapon={handleBuyShopWeapon}
+              onBuyTool={handleBuyShopTool}
+              onBuyArmor={handleBuyShopArmor}
+              onSelectLoadout={handleSelectShopLoadout}
+              onClose={handleCloseRoundShop}
+              onReopen={handleReopenRoundShop}
               sfxEnabled={settings.sfxEnabled}
             />
           )}
@@ -906,7 +1003,7 @@ export default function App() {
           isSubmitting={creatingRoom}
           errorMessage={createError}
           onSubmit={(payload) => void handleCreateRoom(payload)}
-          onClose={() => setScreen('rooms_gateway')}
+          onClose={() => setScreen('main')}
         />
       )}
 
@@ -918,7 +1015,7 @@ export default function App() {
             setCreateError('');
             setScreen('create_room');
           }}
-          onBack={() => setScreen('rooms_gateway')}
+          onBack={() => setScreen('main')}
         />
       )}
 

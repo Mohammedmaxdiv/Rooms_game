@@ -59,8 +59,8 @@ export function createDefaultHudControls(): Record<HudControlId, HudControlPlace
     jump: { xPct: 93, yPct: 82, scale: 0.92, opacity: 0.95 },
     crouch: { xPct: 81.5, yPct: 86, scale: 0.9, opacity: 0.95 },
     reload: { xPct: 69, yPct: 73, scale: 0.86, opacity: 0.92 },
-    heal: { xPct: 6.5, yPct: 37, scale: 0.9, opacity: 0.95 },
-    gloo: { xPct: 6.5, yPct: 52, scale: 0.9, opacity: 0.95 },
+    heal: { xPct: 6.5, yPct: 49, scale: 0.88, opacity: 0.95 },
+    gloo: { xPct: 6.5, yPct: 61, scale: 0.88, opacity: 0.95 },
     weapon_switch: { xPct: 88, yPct: 11, scale: 0.86, opacity: 0.96 },
     minimap: { xPct: 8.5, yPct: 18.5, scale: 0.9, opacity: 0.95 },
     vitals: { xPct: 47, yPct: 92, scale: 0.86, opacity: 0.96 },
@@ -101,8 +101,8 @@ export function createPreset3Controls(): Record<HudControlId, HudControlPlacemen
     jump: { xPct: 93, yPct: 84, scale: 0.92, opacity: 0.95 },
     crouch: { xPct: 81, yPct: 86, scale: 0.88, opacity: 0.95 },
     reload: { xPct: 72, yPct: 63, scale: 0.84, opacity: 0.92 },
-    heal: { xPct: 6.5, yPct: 37, scale: 0.9, opacity: 0.95 },
-    gloo: { xPct: 7.5, yPct: 52, scale: 0.92, opacity: 0.96 },
+    heal: { xPct: 6.5, yPct: 49, scale: 0.88, opacity: 0.95 },
+    gloo: { xPct: 7.5, yPct: 61, scale: 0.9, opacity: 0.96 },
     weapon_switch: { xPct: 88, yPct: 11, scale: 0.86, opacity: 0.95 },
     minimap: { xPct: 8.5, yPct: 18.5, scale: 0.86, opacity: 0.94 },
     vitals: { xPct: 47, yPct: 92, scale: 0.86, opacity: 0.95 },
@@ -122,8 +122,8 @@ export function createPreset4Controls(): Record<HudControlId, HudControlPlacemen
     jump: { xPct: 93, yPct: 58, scale: 0.92, opacity: 0.95 },
     crouch: { xPct: 93, yPct: 85, scale: 0.92, opacity: 0.94 },
     reload: { xPct: 72, yPct: 73, scale: 0.84, opacity: 0.92 },
-    heal: { xPct: 6.5, yPct: 37, scale: 0.9, opacity: 0.95 },
-    gloo: { xPct: 7.5, yPct: 52, scale: 0.92, opacity: 0.96 },
+    heal: { xPct: 6.5, yPct: 49, scale: 0.88, opacity: 0.95 },
+    gloo: { xPct: 7.5, yPct: 61, scale: 0.9, opacity: 0.96 },
     weapon_switch: { xPct: 88, yPct: 11, scale: 0.84, opacity: 0.95 },
     minimap: { xPct: 8.5, yPct: 18.5, scale: 0.86, opacity: 0.92 },
     vitals: { xPct: 47, yPct: 92, scale: 0.86, opacity: 0.95 },
@@ -146,7 +146,7 @@ export function createDefaultPresets(): HudLayoutPreset[] {
   ];
 }
 
-const STORAGE_KEY = 'room_games_hud_layouts_v8';
+const STORAGE_KEY = 'room_games_hud_layouts_v9';
 
 export interface HudLayoutState {
   activePresetId: string;

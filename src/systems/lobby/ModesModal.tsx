@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Crosshair, MapPin, Play, Users, X } from 'lucide-react';
 import { GameMode, Language, MapId } from '../../shared/types/lobby';
+import { MAP_DEFS, MAP_LIST } from '../maps/mapDefs';
 
 interface ModesModalProps {
   lang: Language;
@@ -15,20 +16,13 @@ const MODE_OPTIONS: { id: 'solo' | 'duo' | 'squad' | 'training'; mode: GameMode;
   { id: 'training', mode: '1v1', ar: 'طور تدريب', en: 'Training Mode', descAr: 'اختبر الأسلحة والقفز والحركة', descEn: 'Test weapons, jump & aim' },
 ];
 
-const MAP_OPTIONS: { id: MapId; ar: string; en: string; tagAr: string; tagEn: string }[] = [
-  { id: 'white_room', ar: 'خريطة المدينة', en: 'City Arena', tagAr: 'مسطحة وسريعة', tagEn: 'Flat & Fast' },
-  { id: 'tower_room', ar: 'خريطة الجبال', en: 'Mountains', tagAr: 'مرتفعات وقنص', tagEn: 'High Ground' },
-  { id: 'jungle_ruins', ar: 'خريطة الغابة', en: 'Forest', tagAr: 'أشجار وتغطية', tagEn: 'Jungle Cover' },
-  { id: 'battle_island', ar: 'خريطة الساحل', en: 'Coast Island', tagAr: '300×300 باتل رويال', tagEn: '300×300 BR' },
-];
-
 export function ModesModal({ lang, onStartQuickMatch, onClose }: ModesModalProps) {
   const isAr = lang === 'ar';
   const [selectedMode, setSelectedMode] = useState<'solo' | 'duo' | 'squad' | 'training'>('squad');
-  const [selectedMap, setSelectedMap] = useState<MapId>('battle_island');
+  const [selectedMap, setSelectedMap] = useState<MapId>('white_room');
 
   const modeDef = MODE_OPTIONS.find((m) => m.id === selectedMode) ?? MODE_OPTIONS[0];
-  const mapDef = MAP_OPTIONS.find((m) => m.id === selectedMap) ?? MAP_OPTIONS[3];
+  const mapDef = MAP_DEFS[selectedMap] ?? MAP_LIST[0];
 
   return (
     <div
@@ -86,21 +80,34 @@ export function ModesModal({ lang, onStartQuickMatch, onClose }: ModesModalProps
               <MapPin className="w-3.5 h-3.5" />
               {isAr ? 'الخرائط' : 'Maps'}
             </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {MAP_OPTIONS.map((mp) => (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {MAP_LIST.map((mp) => (
                 <button
                   key={mp.id}
                   type="button"
                   data-testid={`map-opt-${mp.id}`}
                   onClick={() => setSelectedMap(mp.id)}
-                  className={`rounded-lg border p-2.5 text-start cursor-pointer ${
+                  className={`rounded-lg border overflow-hidden text-start cursor-pointer transition-colors ${
                     selectedMap === mp.id
-                      ? 'bg-[#082238] border-[#38bdf8]'
+                      ? 'bg-[#082238] border-[#fbbf24] ring-1 ring-[#fbbf24]/60'
                       : 'bg-[#0d1329] border-white/15 hover:border-white/40'
                   }`}
                 >
-                  <div className="text-xs font-black text-white">{isAr ? mp.ar : mp.en}</div>
-                  <div className="text-[10px] text-[#94a3b8] mt-0.5">{isAr ? mp.tagAr : mp.tagEn}</div>
+                  <div className="h-20 w-full bg-[#070916] relative overflow-hidden">
+                    <img
+                      src={`/assets/maps/${mp.id}.jpg`}
+                      alt={isAr ? mp.nameAr : mp.nameEn}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="p-2">
+                    <div className="text-xs font-black text-white truncate">
+                      {isAr ? mp.nameAr : mp.nameEn}
+                    </div>
+                    <div className="text-[10px] text-[#94a3b8] mt-0.5 truncate">
+                      {isAr ? mp.subtitleAr : mp.subtitleEn}
+                    </div>
+                  </div>
                 </button>
               ))}
             </div>
@@ -109,7 +116,7 @@ export function ModesModal({ lang, onStartQuickMatch, onClose }: ModesModalProps
 
         <footer className="h-12 px-4 border-t border-white/15 bg-[#0b1024] flex items-center justify-between gap-2 shrink-0">
           <div className="text-xs font-bold text-[#cbd5e1] truncate">
-            {isAr ? `${modeDef.ar} • ${mapDef.ar}` : `${modeDef.en} • ${mapDef.en}`}
+            {isAr ? `${modeDef.ar} • ${mapDef.nameAr}` : `${modeDef.en} • ${mapDef.nameEn}`}
           </div>
           <button
             type="button"
@@ -119,7 +126,7 @@ export function ModesModal({ lang, onStartQuickMatch, onClose }: ModesModalProps
                 mode: modeDef.mode,
                 mapId: selectedMap,
                 isTraining: selectedMode === 'training',
-                label: isAr ? `${modeDef.ar} - ${mapDef.ar}` : `${modeDef.en} - ${mapDef.en}`,
+                label: isAr ? `${modeDef.ar} - ${mapDef.nameAr}` : `${modeDef.en} - ${mapDef.nameEn}`,
               })
             }
             className="h-8 px-5 rounded bg-[#fbbf24] hover:brightness-110 text-[#070916] text-xs font-black flex items-center gap-1.5 cursor-pointer"

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { getGpuProfile } from '../../shared/utils/webglUtils';
+import { getGpuProfile, getTargetPixelRatio } from '../../shared/utils/webglUtils';
 import { GlooSkinDef } from './weaponCatalog';
 import { prepareWeaponHierarchy } from './weaponMaterials';
 
@@ -50,7 +50,7 @@ export function WeaponPreview3D({
     const gpu = getGpuProfile();
     const renderer = new THREE.WebGLRenderer({ antialias: !gpu.isSoftwareGl, alpha: true });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(gpu.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, gpu.recommendedMaxDpr));
+    renderer.setPixelRatio(getTargetPixelRatio('high'));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.24;

@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { createCharacterRigInstance, RigInstance } from '../player/rigController';
-import { CharacterCustomization, CharacterDef, EmoteId, GraphicsTier } from '../../shared/types/lobby';
-import { getGpuProfile, tryBuildSafeRoomEnv } from '../../shared/utils/webglUtils';
+import {
+  CharacterCustomization,
+  CharacterDef,
+  EmoteId,
+  GraphicsTier,
+  MapId,
+} from '../../shared/types/lobby';
+import { getGpuProfile, getTargetPixelRatio, tryBuildSafeRoomEnv } from '../../shared/utils/webglUtils';
 
 export type ModelLoadStatus = 'loading' | 'loaded' | 'error';
 export type CameraPreset = 'lobby' | 'front' | 'back' | 'side' | 'closeup';
@@ -66,7 +72,7 @@ function createObsidianFloorTexture(maxAnisotropy: number): THREE.CanvasTexture 
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(14, 14);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.anisotropy = Math.min(4, maxAnisotropy);
   return tex;
 }
 
@@ -134,11 +140,20 @@ export class LobbySceneController {
   private startLoopFn: (() => void) | null = null;
 
   private characterHolder = new THREE.Group();
+  private fallbackArenaGroup = new THREE.Group();
+  private shadowCatcherFloor: THREE.Mesh | null = null;
+  private roomBackdropTexCache = new Map<MapId, THREE.Texture>();
+  private roomBackdropRequestId = 0;
+  private currentBackdropMapId: MapId | null = null;
+  private hasActiveRoomBackdrop = false;
+  private textureLoader = new THREE.TextureLoader();
+
   private activeRig: RigInstance | null = null;
   private activeDefId: string | null = null;
   private loadRequestId = 0;
   private onLoadState?: LoadStateCallback;
 
+  private skyFallbackTex!: THREE.CanvasTexture;
   private dustPoints!: THREE.Points;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private disposableTextures: THREE.Texture[] = [];
@@ -179,10 +194,10 @@ export class LobbySceneController {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    const skyTex = createLuxurySkyTexture();
-    this.disposableTextures.push(skyTex);
-    this.scene.background = skyTex;
-    this.scene.fog = new THREE.FogExp2('#090d20', 0.028);
+    this.skyFallbackTex = createLuxurySkyTexture();
+    this.disposableTextures.push(this.skyFallbackTex);
+    this.scene.background = this.skyFallbackTex;
+    this.scene.fog = new THREE.FogExp2('#090d20', 0.022);
 
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
@@ -193,8 +208,22 @@ export class LobbySceneController {
       this.scene.environment = this.envRenderTarget.texture;
     }
 
-    this.setupLighting();
+    this.setupLighting(tier);
     this.buildObsidianArena();
+    this.scene.add(this.fallbackArenaGroup);
+
+    // Subtle grounded contact shadow catcher visible only over full-room backdrops
+    const scGeo = new THREE.PlaneGeometry(6, 6);
+    const scMat = new THREE.ShadowMaterial({ opacity: 0.42 });
+    const scMesh = new THREE.Mesh(scGeo, scMat);
+    scMesh.rotation.x = -Math.PI / 2;
+    scMesh.position.y = 0.005;
+    scMesh.receiveShadow = true;
+    scMesh.visible = false;
+    this.shadowCatcherFloor = scMesh;
+    this.scene.add(scMesh);
+    this.disposableGeometries.push(scGeo);
+    this.disposableMaterials.push(scMat);
 
     this.characterHolder.position.set(0, 0, 0);
     this.scene.add(this.characterHolder);
@@ -212,29 +241,25 @@ export class LobbySceneController {
   }
 
   private applyPixelRatio(tier: GraphicsTier): void {
-    const gpu = getGpuProfile();
-    if (gpu.isSoftwareGl) {
-      this.renderer.setPixelRatio(1);
-      return;
-    }
-    const tierCap = tier === 'high' ? 2 : tier === 'medium' ? 1.45 : 1;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tierCap, gpu.recommendedMaxDpr));
+    this.renderer.setPixelRatio(getTargetPixelRatio(tier));
   }
 
-  private setupLighting(): void {
+  private setupLighting(tier: GraphicsTier): void {
+    const gpu = getGpuProfile();
     // Guaranteed diffuse AmbientLight + Hemisphere fill so PBR textures/colors stay vivid even without IBL envMap
-    const ambient = new THREE.AmbientLight('#ffffff', this.envRenderTarget ? 0.35 : 0.72);
-    const hemi = new THREE.HemisphereLight('#f5f7ff', '#1b1915', 0.95);
+    const ambient = new THREE.AmbientLight('#ffffff', this.envRenderTarget ? 0.38 : 0.78);
+    const hemi = new THREE.HemisphereLight('#f5f7ff', '#1b1915', 0.98);
     this.scene.add(ambient, hemi);
 
+    // Single shadow-casting directional light for crisp hero shadows & smooth 60 FPS mobile performance
     const keyLight = new THREE.DirectionalLight('#fff5e4', 2.05);
     keyLight.position.set(2.8, 6.2, 4.4);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.mapSize.width = gpu.isMobile || tier === 'low' ? 512 : 1024;
+    keyLight.shadow.mapSize.height = gpu.isMobile || tier === 'low' ? 512 : 1024;
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 16;
-    const d = 2.8;
+    keyLight.shadow.camera.far = 14;
+    const d = 2.6;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
@@ -243,24 +268,23 @@ export class LobbySceneController {
     keyLight.shadow.normalBias = 0.015;
     this.scene.add(keyLight);
 
-    // Soft front face & eye fill so facial features and hair depth read naturally
-    const faceFill = new THREE.DirectionalLight('#fff0dc', 0.65);
+    // Soft front face & eye fill so facial features and hair depth read naturally (no shadow cost)
+    const faceFill = new THREE.DirectionalLight('#fff0dc', 0.7);
     faceFill.position.set(-1.6, 2.0, 3.8);
     this.scene.add(faceFill);
 
-    const goldRimL = new THREE.SpotLight('#d4af37', 34, 18, Math.PI / 4, 0.55, 1.4);
-    goldRimL.position.set(-3.8, 3.5, -2.5);
-    goldRimL.target.position.set(0, 1.0, 0);
-    this.scene.add(goldRimL, goldRimL.target);
+    // Desktop high-tier rim highlights only; skipped on mobile/low/medium to cut fragment shader cost
+    if (!gpu.isMobile && tier === 'high' && !gpu.isSoftwareGl) {
+      const goldRimL = new THREE.SpotLight('#d4af37', 28, 16, Math.PI / 4, 0.55, 1.4);
+      goldRimL.position.set(-3.8, 3.5, -2.5);
+      goldRimL.target.position.set(0, 1.0, 0);
+      this.scene.add(goldRimL, goldRimL.target);
 
-    const whiteRimR = new THREE.SpotLight('#ffffff', 22, 18, Math.PI / 4, 0.55, 1.4);
-    whiteRimR.position.set(3.8, 3.4, -2.4);
-    whiteRimR.target.position.set(0, 1.0, 0);
-    this.scene.add(whiteRimR, whiteRimR.target);
-
-    const floorBounce = new THREE.PointLight('#d4af37', 0.65, 4.8, 2);
-    floorBounce.position.set(0, 0.45, 1.25);
-    this.scene.add(floorBounce);
+      const whiteRimR = new THREE.SpotLight('#ffffff', 18, 16, Math.PI / 4, 0.55, 1.4);
+      whiteRimR.position.set(3.8, 3.4, -2.4);
+      whiteRimR.target.position.set(0, 1.0, 0);
+      this.scene.add(whiteRimR, whiteRimR.target);
+    }
   }
 
   private buildObsidianArena(): void {
@@ -283,11 +307,9 @@ export class LobbySceneController {
     floor.rotation.x = -Math.PI / 2;
     floor.position.z = -3;
     floor.receiveShadow = true;
-    this.scene.add(floor);
+    this.fallbackArenaGroup.add(floor);
     this.disposableGeometries.push(floorGeo);
     this.disposableMaterials.push(floorMat);
-
-    // Shoes rest directly on the obsidian floor with real PCFSoftShadowMap shadows (no pedestal or disc)
 
     // Back architectural pillars with gold edge trim
     const pillarGeo = new THREE.BoxGeometry(0.42, 4.4, 0.42);
@@ -306,7 +328,7 @@ export class LobbySceneController {
       p.position.set(x, 2.2, -5.6);
       const s = new THREE.Mesh(stripGeo, stripMat);
       s.position.set(x, 2.2, -5.38);
-      this.scene.add(p, s);
+      this.fallbackArenaGroup.add(p, s);
     }
 
     // Distant minimal dark-gold skyline silhouette
@@ -321,7 +343,7 @@ export class LobbySceneController {
       roughness: 0.55,
       metalness: 0.5,
     });
-    const towerCount = 34;
+    const towerCount = 26;
     const towers = new THREE.InstancedMesh(towerGeo, towerMat, towerCount);
     for (let i = 0; i < towerCount; i++) {
       const arc = -Math.PI * 0.88 + (i / (towerCount - 1)) * Math.PI * 0.76;
@@ -338,12 +360,12 @@ export class LobbySceneController {
     }
     towers.instanceMatrix.needsUpdate = true;
     towers.computeBoundingSphere();
-    this.scene.add(towers);
+    this.fallbackArenaGroup.add(towers);
     this.disposableGeometries.push(towerGeo);
     this.disposableMaterials.push(towerMat);
 
     // Subtle floating gold dust motes
-    const pCount = 72;
+    const pCount = 48;
     const posArray = new Float32Array(pCount * 3);
     for (let i = 0; i < pCount; i++) {
       posArray[i * 3] = (Math.random() - 0.5) * 12;
@@ -354,18 +376,77 @@ export class LobbySceneController {
     pGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
     const pTex = createSoftRadialTexture('rgba(242, 207, 102, 0.95)', 'rgba(212, 175, 55, 0.25)');
     const pMat = new THREE.PointsMaterial({
-      size: 0.11,
+      size: 0.1,
       map: pTex,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      opacity: 0.65,
+      opacity: 0.55,
     });
     this.dustPoints = new THREE.Points(pGeo, pMat);
     this.scene.add(this.dustPoints);
     this.disposableGeometries.push(pGeo);
     this.disposableMaterials.push(pMat);
     this.disposableTextures.push(pTex);
+  }
+
+  /**
+   * Displays the full real interior photograph of the selected room behind the hero inside the Lobby
+   * (zero extra geometry draw calls, instant cache switching, clean fallback if asset missing).
+   */
+  public setRoomBackdrop(mapId: MapId | null): void {
+    if (this.disposed || this.currentBackdropMapId === mapId) return;
+    this.currentBackdropMapId = mapId;
+    const reqId = ++this.roomBackdropRequestId;
+
+    if (!mapId) {
+      this.hasActiveRoomBackdrop = false;
+      this.scene.background = this.skyFallbackTex;
+      this.scene.fog = new THREE.FogExp2('#090d20', 0.022);
+      this.fallbackArenaGroup.visible = true;
+      if (this.shadowCatcherFloor) this.shadowCatcherFloor.visible = false;
+      return;
+    }
+
+    const applyRoomTex = (tex: THREE.Texture) => {
+      if (this.disposed || reqId !== this.roomBackdropRequestId) return;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.hasActiveRoomBackdrop = true;
+      this.scene.background = tex;
+      this.scene.fog = null;
+      this.fallbackArenaGroup.visible = false;
+      if (this.shadowCatcherFloor) this.shadowCatcherFloor.visible = true;
+    };
+
+    const cached = this.roomBackdropTexCache.get(mapId);
+    if (cached) {
+      applyRoomTex(cached);
+      return;
+    }
+
+    this.textureLoader.load(
+      `/assets/maps/${mapId}.jpg`,
+      (tex) => {
+        if (this.disposed) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        this.roomBackdropTexCache.set(mapId, tex);
+        applyRoomTex(tex);
+      },
+      undefined,
+      () => {
+        if (this.disposed || reqId !== this.roomBackdropRequestId) return;
+        this.hasActiveRoomBackdrop = false;
+        this.scene.background = this.skyFallbackTex;
+        this.scene.fog = new THREE.FogExp2('#090d20', 0.022);
+        this.fallbackArenaGroup.visible = true;
+        if (this.shadowCatcherFloor) this.shadowCatcherFloor.visible = false;
+      },
+    );
   }
 
   public async setCharacter(
@@ -472,17 +553,21 @@ export class LobbySceneController {
 
   private updateCameraFraming(width: number, height: number): void {
     const aspect = width / height;
-    const baseZ = aspect < 0.85 ? 5.1 : aspect < 1.2 ? 4.3 : 3.9;
+    const baseZ = aspect < 0.85 ? 5.1 : aspect < 1.2 ? 4.35 : 4.05;
     const z = (this.cameraPreset === 'closeup' ? 1.62 : baseZ) * this.zoomFactor;
     const lookY =
       this.cameraPreset === 'closeup'
         ? 1.54
         : aspect < 0.85
           ? 0.45
-          : 0.96;
-    const camY = this.cameraPreset === 'closeup' ? 1.57 : aspect < 0.85 ? 1.22 : 1.28;
-    // Shift camera target right when the right-side Customize drawer is open so the hero sits centered in the open left viewport
-    const offsetX = this.customizeOffset && aspect >= 1.1 ? (this.cameraPreset === 'closeup' ? 0.25 : 0.72) : 0;
+          : 0.94;
+    const camY = this.cameraPreset === 'closeup' ? 1.57 : aspect < 0.85 ? 1.22 : 1.24;
+    const offsetX =
+      this.customizeOffset && aspect >= 1.1
+        ? this.cameraPreset === 'closeup'
+          ? 0.25
+          : 0.72
+        : 0;
     this.camera.fov = aspect < 0.85 ? 46 : 40;
     this.targetCamPos.set(offsetX, camY, z);
     this.targetLookAt.set(offsetX, lookY, 0);
@@ -548,7 +633,10 @@ export class LobbySceneController {
       }
 
       if (this.dustPoints) {
-        this.dustPoints.rotation.y = elapsed * 0.025;
+        this.dustPoints.visible = !this.hasActiveRoomBackdrop;
+        if (this.dustPoints.visible) {
+          this.dustPoints.rotation.y = elapsed * 0.025;
+        }
       }
 
       this.renderer.render(this.scene, this.camera);
@@ -600,6 +688,8 @@ export class LobbySceneController {
       this.activeRig.dispose();
       this.activeRig = null;
     }
+    this.roomBackdropTexCache.forEach((t) => t.dispose());
+    this.roomBackdropTexCache.clear();
     for (const geo of this.disposableGeometries) geo.dispose();
     for (const mat of this.disposableMaterials) mat.dispose();
     for (const tex of this.disposableTextures) tex.dispose();

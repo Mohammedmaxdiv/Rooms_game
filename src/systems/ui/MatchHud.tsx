@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   Bomb,
   Coins,
@@ -323,7 +323,7 @@ function DegreeCompass({ yawDeg }: { yawDeg: number }) {
   );
 }
 
-export function MatchHud({
+export const MatchHud = memo(function MatchHud({
   hud,
   layout,
   lang,
@@ -440,10 +440,10 @@ export function MatchHud({
     if (knobEl) {
       knobEl.style.transform = `translate(${ox}px, ${oy}px)`;
     }
-    // Widen center deadzone while scoped so thumb jitter when pressing Fire never drifts sniper crosshair
-    const dragDeadzonePx = hud.isAiming ? 15 : 9;
+    // Subtle deadzone while scoped so thumb jitter when pressing Fire never drifts sniper crosshair
+    const dragDeadzonePx = hud.isAiming ? 10 : 6;
     if (dist > dragDeadzonePx) {
-      const aimFactor = hud.isAiming ? 0.72 : 0.9;
+      const aimFactor = hud.isAiming ? 0.92 : 1.0;
       onLookDelta(stepDx * aimFactor, stepDy * aimFactor);
     }
     // Continuous edge-pan velocity driven at fixed dt inside MatchEngine when intentionally held near rim
@@ -2244,4 +2244,4 @@ export function MatchHud({
       )}
     </div>
   );
-}
+});

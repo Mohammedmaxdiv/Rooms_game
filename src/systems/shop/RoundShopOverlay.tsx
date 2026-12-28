@@ -121,7 +121,7 @@ function formatShopTimer(sec: number): string {
   return `00:${String(s).padStart(2, '0')}`;
 }
 
-export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = ({
+export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
   open,
   windowActive,
   timeLeftSec,
@@ -689,4 +689,4 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = ({
       </div>
     </>
   );
-};
+});

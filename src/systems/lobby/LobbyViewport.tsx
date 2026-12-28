@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { CameraPreset, LobbySceneController, ModelLoadStatus } from './LobbyScene';
-import { CharacterCustomization, CharacterDef, EmoteId, GraphicsTier } from '../../shared/types/lobby';
+import { CharacterCustomization, CharacterDef, EmoteId, GraphicsTier, MapId } from '../../shared/types/lobby';
 
 interface LobbyViewportProps {
   character: CharacterDef;
   customization: CharacterCustomization;
+  selectedMapId?: MapId;
   graphicsTier: GraphicsTier;
   shadowsEnabled: boolean;
   autoRotate: boolean;
@@ -25,6 +26,7 @@ interface LobbyViewportProps {
 export function LobbyViewport({
   character,
   customization,
+  selectedMapId,
   graphicsTier,
   shadowsEnabled,
   autoRotate,
@@ -59,6 +61,7 @@ export function LobbyViewport({
       });
       controllerRef.current = controller;
       void controller.setCharacter(character, customization);
+      if (selectedMapId) controller.setRoomBackdrop(selectedMapId);
       controller.setAutoRotate(autoRotate);
       controller.setCameraPreset(cameraPreset);
       controller.setZoom(zoom);
@@ -100,6 +103,10 @@ export function LobbyViewport({
   useEffect(() => {
     void controllerRef.current?.setCharacter(character, customization);
   }, [character, customization]);
+
+  useEffect(() => {
+    controllerRef.current?.setRoomBackdrop(selectedMapId ?? null);
+  }, [selectedMapId]);
 
   useEffect(() => {
     controllerRef.current?.setGraphicsTier(graphicsTier, shadowsEnabled);

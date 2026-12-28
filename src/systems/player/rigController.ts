@@ -4,7 +4,7 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CHARACTER_MAP, HAIRSTYLE_MAP, SELECTABLE_WEAPON_MAP } from '../../data/characters/characters';
-import { ensureMaterialColorMapsSrgb } from '../../shared/utils/webglUtils';
+import { ensureMaterialColorMapsSrgb, isMobileDevice } from '../../shared/utils/webglUtils';
 import {
   BackpackId,
   CharacterCustomization,
@@ -63,13 +63,67 @@ const SHARED_MIXAMO_ANIMS: Record<string, string> = {
   death: '/models/animations/death.fbx',
 };
 
+function downscaleOversizedTextures(root: THREE.Object3D, maxDim: number): void {
+  if (typeof document === 'undefined') return;
+  const seen = new Set<string>();
+  const mapKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'] as const;
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      const m = mat as unknown as Record<string, THREE.Texture | null | undefined>;
+      for (const k of mapKeys) {
+        const tex = m[k];
+        if (!tex || seen.has(tex.uuid)) continue;
+        seen.add(tex.uuid);
+        const img = tex.image as
+          | (HTMLImageElement & { width: number; height: number })
+          | (ImageBitmap & { width: number; height: number })
+          | (HTMLCanvasElement & { width: number; height: number })
+          | null;
+        if (!img || typeof img.width !== 'number' || typeof img.height !== 'number') continue;
+        const w = img.width;
+        const h = img.height;
+        const largest = Math.max(w, h);
+        if (largest <= maxDim) continue;
+        try {
+          const scale = maxDim / largest;
+          const nw = Math.max(1, Math.round(w * scale));
+          const nh = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = nw;
+          canvas.height = nh;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) continue;
+          ctx.drawImage(img as CanvasImageSource, 0, 0, nw, nh);
+          if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) {
+            try { img.close(); } catch { /* noop */ }
+          }
+          tex.image = canvas;
+          tex.generateMipmaps = true;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.needsUpdate = true;
+        } catch {
+          // keep original image if canvas draw fails
+        }
+      }
+    }
+  });
+}
+
 export function loadGltfCached(url: string): Promise<GLTF> {
   const existing = gltfCache.get(url);
   if (existing) return existing;
+  const maxTexDim = isMobileDevice() ? 1024 : 2048;
   const p = new Promise<GLTF>((resolve, reject) => {
     gltfLoader.load(
       url,
-      (gltf) => resolve(gltf),
+      (gltf) => {
+        if (url.includes('/characters/')) {
+          downscaleOversizedTextures(gltf.scene, maxTexDim);
+        }
+        resolve(gltf);
+      },
       undefined,
       (err) => {
         gltfCache.delete(url);
@@ -911,6 +965,7 @@ export interface RigInstance {
   getMuzzleWorldPosition: (out: THREE.Vector3) => THREE.Vector3;
   setAimPitch: (pitchRad: number) => void;
   setAiming?: (aiming: boolean) => void;
+  setProne?: (prone: boolean) => void;
   setJumpPhase?: (phase: 'none' | 'prejump' | 'airborne' | 'vault', vaultT?: number) => void;
   playEmote: (emoteId: EmoteId, loop?: boolean) => void;
   stopEmote: () => void;
@@ -996,8 +1051,9 @@ export async function createCharacterRigInstance(
         hairMeshes.push(obj);
       }
 
-      obj.castShadow = true;
-      obj.receiveShadow = true;
+      const isTinySecondary = /eye|eyelash|brow|teeth|tongue|glasses|visor|cornea|pupil|mouth/.test(meshLower);
+      obj.castShadow = !isTinySecondary;
+      obj.receiveShadow = !isTinySecondary;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       const clonedMats = mats.map((m) => {
         const clone = m.clone();
@@ -1213,6 +1269,14 @@ export async function createCharacterRigInstance(
       forendSocket = forendNode;
       currentHoldStyle = prepared.holdStyle;
       loadedWeaponId = weaponId;
+      // Snap arm & weapon 2-bone IK immediately so the weapon never renders raised overhead on spawn frame 1
+      if (!disposed) {
+        try {
+          update(0.016, 0);
+        } catch {
+          // update closure initialized below; guarded if invoked during initial sync setup
+        }
+      }
     } catch {
       // Optional prop
     }
@@ -1409,6 +1473,7 @@ export async function createCharacterRigInstance(
   let proneBlend = 0;
   let aimPitchRad = 0;
   let isAimingFlag = false;
+  let isProneFlag = false;
   let unarmedMode = false;
   let activeMeleeId: MeleeId | undefined = customization?.meleeId;
   let meleeSwingTimer = 0;
@@ -1491,7 +1556,7 @@ export async function createCharacterRigInstance(
     bone.getWorldQuaternion(_boneWQ);
     _dqLocal.copy(_boneWQ).invert().multiply(_dqWorld).multiply(_boneWQ);
     bone.quaternion.multiply(_dqLocal);
-    bone.updateMatrixWorld(true);
+    bone.updateWorldMatrix(false, true);
   };
 
   /** Rotates bone segment (bone -> childBone) directly toward a world-space unit direction */
@@ -1519,7 +1584,7 @@ export async function createCharacterRigInstance(
     _dqLocal.copy(_boneWQ).invert().multiply(_dqWorld).multiply(_boneWQ);
     _identQ.identity().slerp(_dqLocal, THREE.MathUtils.clamp(blend, 0, 1));
     bone.quaternion.multiply(_identQ);
-    bone.updateMatrixWorld(true);
+    bone.updateWorldMatrix(false, true);
   };
 
   /** Rotates bone in rig-relative direction (where +Z = forward, +Y = up, +X = character left) cleanly across any Mixamo rest roll */
@@ -1532,7 +1597,6 @@ export async function createCharacterRigInstance(
     blend: number,
   ) => {
     if (!bone || !childBone || blend <= 0.001) return;
-    root.updateMatrixWorld(true);
     root.getWorldQuaternion(_rootQuat);
     _targetDirW.set(desiredLocalDirX, desiredLocalDirY, desiredLocalDirZ).normalize().applyQuaternion(_rootQuat);
     rotateWorldSegmentToward(bone, childBone, _targetDirW.x, _targetDirW.y, _targetDirW.z, blend);
@@ -1548,7 +1612,6 @@ export async function createCharacterRigInstance(
     blend = 1.0,
   ) => {
     if (!shoulderBone || !elbowBone || !wristBone || blend <= 0.001) return;
-    shoulderBone.updateMatrixWorld(true);
     shoulderBone.getWorldPosition(_ikS);
     elbowBone.getWorldPosition(_ikE);
     wristBone.getWorldPosition(_ikW);
@@ -1655,6 +1718,9 @@ export async function createCharacterRigInstance(
   const setAnimState = (next: AnimState) => {
     if (next === 'fire') {
       fireKick = 1.0;
+      if (isProneFlag || currentState === 'prone') {
+        return;
+      }
       if (currentMoveSpeed > 0.25 && (currentState === 'run' || currentState === 'walk' || currentState === 'crouch')) {
         return;
       }
@@ -1833,17 +1899,18 @@ export async function createCharacterRigInstance(
 
   const update = (delta: number, elapsed: number) => {
     mixer.update(delta);
+    // Single authoritative matrix update per frame after mixer writes bone transforms
+    root.updateMatrixWorld(true);
 
-    const targetCrouch = currentState === 'crouch' || jumpPhase === 'prejump' ? 1 : 0;
-    const targetProne = currentState === 'prone' ? 1 : 0;
+    const targetCrouch = !isProneFlag && (currentState === 'crouch' || jumpPhase === 'prejump') ? 1 : 0;
+    const targetProne = isProneFlag || currentState === 'prone' ? 1 : 0;
     crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, jumpPhase === 'prejump' ? 30 : 16, delta);
-    proneBlend = THREE.MathUtils.damp(proneBlend, targetProne, 12, delta);
+    proneBlend = THREE.MathUtils.damp(proneBlend, targetProne, 22, delta);
     modelWrap.scale.y = 1;
 
     // Grounded stride anchor: keep lowest foot planted on the floor during run/walk so legs never float in mid-air
     let desiredFootOffset = 0;
     if ((currentState === 'run' || currentState === 'walk') && (leftFootBone || rightFootBone)) {
-      root.updateMatrixWorld(true);
       let minLocalFootY = Infinity;
       if (leftFootBone) {
         leftFootBone.getWorldPosition(_tmpV1);
@@ -1870,9 +1937,9 @@ export async function createCharacterRigInstance(
     smoothedLandingDip = THREE.MathUtils.damp(smoothedLandingDip, landingImpact01, 22, delta);
     const vaultTuckY = jumpPhase === 'vault' ? Math.sin(jumpVaultT * Math.PI) * 0.14 : 0;
     clonedScene.position.y =
-      baseGroundedY -
+      baseGroundedY +
+      proneBlend * 0.16 -
       crouchBlend * 0.28 -
-      proneBlend * 0.72 -
       smoothedLandingDip * 0.16 +
       footGroundOffsetSmoothed * (1 - proneBlend) +
       vaultTuckY;
@@ -1891,8 +1958,8 @@ export async function createCharacterRigInstance(
     const targetTilt =
       currentState === 'death' && !actions.death
         ? Math.PI * 0.48
-        : proneBlend > 0.1
-          ? proneBlend * 1.38
+        : proneBlend > 0.08
+          ? proneBlend * 1.44
           : currentState === 'downed'
             ? 0.42
             : currentState === 'reviving'
@@ -1904,7 +1971,11 @@ export async function createCharacterRigInstance(
                   : currentState === 'run' && !isCombatAimState
                     ? -0.22 + smoothedSlopeLean + smoothedDecelLean * 0.18
                     : crouchBlend * 0.26 + smoothedSlopeLean + smoothedDecelLean * 0.18 + smoothedLandingDip * 0.14;
-    modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 18, delta);
+    if (proneBlend > 0.02) {
+      modelWrap.rotation.x = proneBlend * 1.44;
+    } else {
+      modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 18, delta);
+    }
 
     // 0.5 Exact Procedural Leg IK:
     if (currentState !== 'death') {
@@ -2102,7 +2173,7 @@ export async function createCharacterRigInstance(
       rotateBoneSegmentToward(rightForeArmBone, handBone, -0.05, -0.32, 0.94, 0.92);
       rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.28, -0.42 - pulse, 0.86, 0.9);
       rotateBoneSegmentToward(leftForeArmBone, leftHandBone, 0.05, -0.32, 0.94, 0.92);
-    } else if (weaponSwapTimer > 0 && !unarmedMode) {
+    } else if (weaponSwapTimer > 0 && !unarmedMode && !isProneFlag) {
       // Weapon draw/swap reach from back/belt
       weaponSwapTimer = Math.max(0, weaponSwapTimer - delta);
       const sw = Math.sin((weaponSwapTimer / WEAPON_SWAP_SEC) * Math.PI);
@@ -2140,7 +2211,6 @@ export async function createCharacterRigInstance(
         rotateBoneAroundRigY(spine2Bone, currentHoldStyle === 'pistol' ? -0.12 : -0.22);
       }
 
-      root.updateMatrixWorld(true);
       root.getWorldQuaternion(_rootQuat);
       _rigLeftW.set(1, 0, 0).applyQuaternion(_rootQuat).normalize();
       _rigUpW.set(0, 1, 0).applyQuaternion(_rootQuat).normalize();
@@ -2268,11 +2338,10 @@ export async function createCharacterRigInstance(
       } else if (weaponRootNode) {
         weaponRootNode.position.x = 0;
       }
-      weaponPivot.updateMatrixWorld(true);
+      weaponPivot.updateWorldMatrix(false, true);
 
       // Resolve exact world coordinates of the weapon's underside forend socket
       if (forendSocket) {
-        forendSocket.updateWorldMatrix(true, false);
         forendSocket.getWorldPosition(_forendPosW);
       } else {
         handBone.getWorldPosition(_forendPosW).addScaledVector(_aimDirW, currentHoldStyle === 'pistol' ? 0.09 : 0.27);
@@ -2326,7 +2395,6 @@ export async function createCharacterRigInstance(
 
     // 2.5. Stabilize head straight forward & level across idle/run/aim/fire (never flips with camera pitch!)
     if (headBone && currentState !== 'death' && currentState !== 'emote') {
-      root.updateMatrixWorld(true);
       root.getWorldQuaternion(_rootQuat);
       _desiredHeadWQ.copy(_rootQuat).multiply(headRestRelQ);
       if (headBone.parent) {
@@ -2334,7 +2402,7 @@ export async function createCharacterRigInstance(
         _desiredHeadLQ.copy(_parentWQ).invert().multiply(_desiredHeadWQ);
         const headLockBlend = currentState === 'idle' ? 0.92 : 0.85;
         headBone.quaternion.slerp(_desiredHeadLQ, headLockBlend);
-        headBone.updateMatrixWorld(true);
+        headBone.updateWorldMatrix(false, true);
       }
     }
 
@@ -2345,7 +2413,6 @@ export async function createCharacterRigInstance(
     if (weaponPivot && handBone) {
       weaponPivot.visible = !unarmedMode && wantsWeaponVisible && currentState !== 'heal' && currentState !== 'emote';
       if (weaponPivot.visible && !posedGunInBranch) {
-        root.updateMatrixWorld(true);
         root.getWorldQuaternion(_rootQuat);
         _aimDirW.set(0.32, 0.16, 0.93).normalize().applyQuaternion(_rootQuat);
         _gunUpW.set(0, 1, 0).applyQuaternion(_rootQuat).normalize();
@@ -2395,6 +2462,9 @@ export async function createCharacterRigInstance(
     },
     setAiming: (aiming: boolean) => {
       isAimingFlag = aiming;
+    },
+    setProne: (prone: boolean) => {
+      isProneFlag = prone;
     },
     setJumpPhase,
     playEmote,

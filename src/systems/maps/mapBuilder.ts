@@ -30,17 +30,21 @@ function createCanvasTexture(
   anisotropy: number,
   size = 256,
 ): THREE.CanvasTexture {
+  const safeSize = Math.min(1024, Math.max(64, size));
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = safeSize;
+  canvas.height = safeSize;
   const ctx = canvas.getContext('2d')!;
-  draw(ctx, size);
+  draw(ctx, safeSize);
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, anisotropy);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(4, Math.max(1, anisotropy));
   return tex;
 }
 
@@ -273,14 +277,18 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     const count = positions.length;
     if (count === 0) return;
 
-    const rootGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.62, 0.65, 7));
-    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.34, 3.6, 7));
+    const rootGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.62, 0.65, 6));
+    const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.34, 3.6, 6));
     const canopyLowerGeo = trackGeo(new THREE.DodecahedronGeometry(1.75, 1));
     canopyLowerGeo.scale(1.18, 0.68, 1.12);
     const canopyMidGeo = trackGeo(new THREE.DodecahedronGeometry(1.42, 1));
     canopyMidGeo.scale(1.06, 0.78, 1.02);
     const canopyTopGeo = trackGeo(new THREE.DodecahedronGeometry(0.95, 1));
     canopyTopGeo.scale(0.95, 0.85, 0.95);
+    // Low-poly LOD1 silhouette geometries for trees >= 48m from origin/camera
+    const lodTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.32, 3.4, 5));
+    const lodCrownGeo = trackGeo(new THREE.DodecahedronGeometry(2.05, 0));
+    lodCrownGeo.scale(1.08, 0.88, 1.08);
     const shadowGeo = trackGeo(new THREE.PlaneGeometry(5.6, 5.6));
     shadowGeo.rotateX(-Math.PI / 2);
 
@@ -308,77 +316,128 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
       }),
     );
 
-    const roots = new THREE.InstancedMesh(rootGeo, trunkMat, count);
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-    const cLow = new THREE.InstancedMesh(canopyLowerGeo, leafMatA, count);
-    const cMid = new THREE.InstancedMesh(canopyMidGeo, leafMatB, count);
-    const cTop = new THREE.InstancedMesh(canopyTopGeo, leafMatB, count);
-    const shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, count);
+    // Split trees into near high-detail instanced batch vs far low-poly LOD1 instanced batch
+    const nearPts = positions.filter((p) => Math.hypot(p.x, p.z) < 48);
+    const farPts = positions.filter((p) => Math.hypot(p.x, p.z) >= 48);
 
-    for (const im of [roots, trunks, cLow, cMid, cTop, shadows]) {
-      im.castShadow = false;
-      im.receiveShadow = false;
+    if (nearPts.length > 0) {
+      const nCount = nearPts.length;
+      const roots = new THREE.InstancedMesh(rootGeo, trunkMat, nCount);
+      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, nCount);
+      const cLow = new THREE.InstancedMesh(canopyLowerGeo, leafMatA, nCount);
+      const cMid = new THREE.InstancedMesh(canopyMidGeo, leafMatB, nCount);
+      const cTop = new THREE.InstancedMesh(canopyTopGeo, leafMatB, nCount);
+      const shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, nCount);
+
+      for (const im of [roots, trunks, cLow, cMid, cTop, shadows]) {
+        im.castShadow = false;
+        im.receiveShadow = false;
+      }
+
+      for (let i = 0; i < nCount; i++) {
+        const p = nearPts[i];
+        const sc = p.scale;
+
+        _dummy.position.set(p.x, p.y + 0.3 * sc, p.z);
+        _dummy.scale.set(sc, sc, sc);
+        _dummy.rotation.set(0, p.rot, 0);
+        _dummy.updateMatrix();
+        roots.setMatrixAt(i, _dummy.matrix);
+
+        _dummy.position.set(p.x, p.y + 1.85 * sc, p.z);
+        _dummy.rotation.set(Math.sin(p.rot * 2) * 0.03, p.rot, Math.cos(p.rot * 2) * 0.03);
+        _dummy.updateMatrix();
+        trunks.setMatrixAt(i, _dummy.matrix);
+
+        _dummy.position.set(p.x + Math.cos(p.rot) * 0.2 * sc, p.y + 3.65 * sc, p.z + Math.sin(p.rot) * 0.2 * sc);
+        _dummy.scale.set(sc, sc, sc);
+        _dummy.rotation.set(0.08, p.rot * 1.4, -0.05);
+        _dummy.updateMatrix();
+        cLow.setMatrixAt(i, _dummy.matrix);
+
+        _dummy.position.set(p.x - Math.sin(p.rot) * 0.28 * sc, p.y + 4.45 * sc, p.z + Math.cos(p.rot) * 0.22 * sc);
+        _dummy.scale.set(sc * 0.96, sc, sc * 0.94);
+        _dummy.rotation.set(-0.06, p.rot * 2.1, 0.07);
+        _dummy.updateMatrix();
+        cMid.setMatrixAt(i, _dummy.matrix);
+
+        _dummy.position.set(p.x + Math.sin(p.rot * 3) * 0.14 * sc, p.y + 5.25 * sc, p.z - Math.cos(p.rot) * 0.12 * sc);
+        _dummy.scale.set(sc * 0.92, sc * 0.9, sc * 0.92);
+        _dummy.rotation.set(0.04, p.rot * 0.7, 0.04);
+        _dummy.updateMatrix();
+        cTop.setMatrixAt(i, _dummy.matrix);
+
+        // Static baked ground contact shadow offset slightly along sun direction
+        _dummy.position.set(p.x + 1.15 * sc, p.y + 0.06, p.z - 0.8 * sc);
+        _dummy.scale.set(sc * 1.15, 1, sc * 1.05);
+        _dummy.rotation.set(0, p.rot, 0);
+        _dummy.updateMatrix();
+        shadows.setMatrixAt(i, _dummy.matrix);
+
+        const hueShift = ((i % 7) - 3) * 0.008;
+        const lightShift = ((i % 5) - 2) * 0.024;
+        _tmpCol.set(tint).offsetHSL(hueShift, 0.02, lightShift - 0.03);
+        cLow.setColorAt(i, _tmpCol);
+        _tmpCol.set(tint).offsetHSL(hueShift + 0.01, 0.04, lightShift + 0.03);
+        cMid.setColorAt(i, _tmpCol);
+        _tmpCol.set(tint).offsetHSL(hueShift + 0.018, 0.05, lightShift + 0.07);
+        cTop.setColorAt(i, _tmpCol);
+      }
+
+      for (const im of [roots, trunks, cLow, cMid, cTop, shadows]) {
+        im.instanceMatrix.needsUpdate = true;
+        im.computeBoundingSphere();
+      }
+      if (cLow.instanceColor) cLow.instanceColor.needsUpdate = true;
+      if (cMid.instanceColor) cMid.instanceColor.needsUpdate = true;
+      if (cTop.instanceColor) cTop.instanceColor.needsUpdate = true;
+
+      group.add(shadows, roots, trunks, cLow, cMid, cTop);
     }
 
-    for (let i = 0; i < count; i++) {
-      const p = positions[i];
-      const sc = p.scale;
+    if (farPts.length > 0) {
+      const fCount = farPts.length;
+      const fTrunks = new THREE.InstancedMesh(lodTrunkGeo, trunkMat, fCount);
+      const fCrowns = new THREE.InstancedMesh(lodCrownGeo, leafMatA, fCount);
+      fTrunks.castShadow = false;
+      fTrunks.receiveShadow = false;
+      fCrowns.castShadow = false;
+      fCrowns.receiveShadow = false;
 
-      _dummy.position.set(p.x, p.y + 0.3 * sc, p.z);
-      _dummy.scale.set(sc, sc, sc);
-      _dummy.rotation.set(0, p.rot, 0);
-      _dummy.updateMatrix();
-      roots.setMatrixAt(i, _dummy.matrix);
+      for (let i = 0; i < fCount; i++) {
+        const p = farPts[i];
+        const sc = p.scale;
+        _dummy.position.set(p.x, p.y + 1.7 * sc, p.z);
+        _dummy.scale.set(sc, sc, sc);
+        _dummy.rotation.set(0, p.rot, 0);
+        _dummy.updateMatrix();
+        fTrunks.setMatrixAt(i, _dummy.matrix);
 
-      _dummy.position.set(p.x, p.y + 1.85 * sc, p.z);
-      _dummy.rotation.set(Math.sin(p.rot * 2) * 0.03, p.rot, Math.cos(p.rot * 2) * 0.03);
-      _dummy.updateMatrix();
-      trunks.setMatrixAt(i, _dummy.matrix);
+        _dummy.position.set(p.x, p.y + 4.15 * sc, p.z);
+        _dummy.scale.set(sc, sc, sc);
+        _dummy.rotation.set(0.04, p.rot, -0.04);
+        _dummy.updateMatrix();
+        fCrowns.setMatrixAt(i, _dummy.matrix);
 
-      _dummy.position.set(p.x + Math.cos(p.rot) * 0.2 * sc, p.y + 3.65 * sc, p.z + Math.sin(p.rot) * 0.2 * sc);
-      _dummy.scale.set(sc, sc, sc);
-      _dummy.rotation.set(0.08, p.rot * 1.4, -0.05);
-      _dummy.updateMatrix();
-      cLow.setMatrixAt(i, _dummy.matrix);
+        const lightShift = ((i % 5) - 2) * 0.02;
+        _tmpCol.set(tint).offsetHSL(((i % 5) - 2) * 0.008, 0.02, lightShift);
+        fCrowns.setColorAt(i, _tmpCol);
+      }
 
-      _dummy.position.set(p.x - Math.sin(p.rot) * 0.28 * sc, p.y + 4.45 * sc, p.z + Math.cos(p.rot) * 0.22 * sc);
-      _dummy.scale.set(sc * 0.96, sc, sc * 0.94);
-      _dummy.rotation.set(-0.06, p.rot * 2.1, 0.07);
-      _dummy.updateMatrix();
-      cMid.setMatrixAt(i, _dummy.matrix);
+      fTrunks.instanceMatrix.needsUpdate = true;
+      fTrunks.computeBoundingSphere();
+      fCrowns.instanceMatrix.needsUpdate = true;
+      fCrowns.computeBoundingSphere();
+      if (fCrowns.instanceColor) fCrowns.instanceColor.needsUpdate = true;
 
-      _dummy.position.set(p.x + Math.sin(p.rot * 3) * 0.14 * sc, p.y + 5.25 * sc, p.z - Math.cos(p.rot) * 0.12 * sc);
-      _dummy.scale.set(sc * 0.92, sc * 0.9, sc * 0.92);
-      _dummy.rotation.set(0.04, p.rot * 0.7, 0.04);
-      _dummy.updateMatrix();
-      cTop.setMatrixAt(i, _dummy.matrix);
-
-      // Static baked ground contact shadow offset slightly along sun direction
-      _dummy.position.set(p.x + 1.15 * sc, p.y + 0.06, p.z - 0.8 * sc);
-      _dummy.scale.set(sc * 1.15, 1, sc * 1.05);
-      _dummy.rotation.set(0, p.rot, 0);
-      _dummy.updateMatrix();
-      shadows.setMatrixAt(i, _dummy.matrix);
-
-      const hueShift = ((i % 7) - 3) * 0.008;
-      const lightShift = ((i % 5) - 2) * 0.024;
-      _tmpCol.set(tint).offsetHSL(hueShift, 0.02, lightShift - 0.03);
-      cLow.setColorAt(i, _tmpCol);
-      _tmpCol.set(tint).offsetHSL(hueShift + 0.01, 0.04, lightShift + 0.03);
-      cMid.setColorAt(i, _tmpCol);
-      _tmpCol.set(tint).offsetHSL(hueShift + 0.018, 0.05, lightShift + 0.07);
-      cTop.setColorAt(i, _tmpCol);
+      const lodGroup = new THREE.LOD();
+      const nearDummy = new THREE.Group();
+      nearDummy.add(fTrunks, fCrowns);
+      lodGroup.addLevel(nearDummy, 0);
+      // Culled past 240m to keep distant horizon silky smooth
+      lodGroup.addLevel(new THREE.Object3D(), 240);
+      group.add(lodGroup);
     }
-
-    for (const im of [roots, trunks, cLow, cMid, cTop, shadows]) {
-      im.instanceMatrix.needsUpdate = true;
-      im.computeBoundingSphere();
-    }
-    if (cLow.instanceColor) cLow.instanceColor.needsUpdate = true;
-    if (cMid.instanceColor) cMid.instanceColor.needsUpdate = true;
-    if (cTop.instanceColor) cTop.instanceColor.needsUpdate = true;
-
-    group.add(shadows, roots, trunks, cLow, cMid, cTop);
   };
 
   const addPerimeterTrees = (count: number, radiusMin: number, radiusMax: number, tint: string) => {
@@ -1887,8 +1946,59 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     floor.receiveShadow = true;
     group.add(floor);
 
-    const stoneMat = trackMat(new THREE.MeshStandardMaterial({ color: '#454952', roughness: 0.55, metalness: 0.25 }));
-    const goldTrim = trackMat(new THREE.MeshStandardMaterial({ color: '#d4af37', roughness: 0.25, metalness: 0.8 }));
+    const towerPanelTex = trackTex(
+      createCanvasTexture(
+        (ctx, s) => {
+          ctx.fillStyle = '#4e5563';
+          ctx.fillRect(0, 0, s, s);
+          // Subtle concrete speckle noise
+          for (let i = 0; i < 650; i++) {
+            const px = (hash2(i, 3) * s) | 0;
+            const py = (hash2(i, 11) * s) | 0;
+            const r = 4 + ((hash2(i, 23) * 14) | 0);
+            ctx.fillStyle = i % 2 === 0 ? 'rgba(110,120,138,0.09)' : 'rgba(28,32,40,0.12)';
+            ctx.fillRect(px, py, r, r);
+          }
+          // Architectural poured-concrete panel seams & bevel highlights
+          const step = s / 2;
+          for (let y = 0; y < s; y += step) {
+            for (let x = 0; x < s; x += step) {
+              ctx.strokeStyle = 'rgba(22, 26, 34, 0.55)';
+              ctx.lineWidth = 5;
+              ctx.strokeRect(x + 2.5, y + 2.5, step - 5, step - 5);
+              ctx.strokeStyle = 'rgba(165, 178, 198, 0.22)';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(x + 6, y + 6, step - 12, step - 12);
+              // Form-tie bolt holes (separate beginPath per circle to prevent connecting wedge fill)
+              ctx.fillStyle = 'rgba(24, 28, 36, 0.55)';
+              for (const [bx, by] of [
+                [x + 24, y + 24],
+                [x + step - 24, y + 24],
+                [x + 24, y + step - 24],
+                [x + step - 24, y + step - 24],
+              ]) {
+                ctx.beginPath();
+                ctx.arc(bx, by, 4, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        },
+        1.5,
+        1.5,
+        maxAniso,
+        512,
+      ),
+    );
+    const stoneMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: towerPanelTex,
+        color: '#b8c0ce',
+        roughness: 0.68,
+        metalness: 0.14,
+      }),
+    );
+    const goldTrim = trackMat(new THREE.MeshStandardMaterial({ color: '#d4af37', roughness: 0.28, metalness: 0.78 }));
 
     // 3 elevated towers + connecting bridges
     addBox('tr_t_c', 0, 0, 0, 6.2, 3.6, 6.2, stoneMat, { walkableTop: true });
@@ -1919,16 +2029,52 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     const jungleTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
-          ctx.fillStyle = '#3f5a36';
-          ctx.fillRect(0, 0, s, s);
-          for (let i = 0; i < 420; i++) {
-            ctx.fillStyle = i % 2 === 0 ? 'rgba(82,110,60,0.4)' : 'rgba(42,60,34,0.45)';
-            ctx.fillRect((i * 61) % s, (i * 37) % s, 7, 7);
+          // Smooth seamless organic grass/moss noise (eliminates striped moiré aliasing)
+          const img = ctx.createImageData(s, s);
+          const data = img.data;
+          for (let y = 0; y < s; y++) {
+            const ny = (y / s) * Math.PI * 2;
+            const cy = Math.cos(ny) * 2.1;
+            const sy = Math.sin(ny) * 2.1;
+            for (let x = 0; x < s; x++) {
+              const nx = (x / s) * Math.PI * 2;
+              const n1 = fbmCloud2D(Math.cos(nx) * 2.1 + 4.3, Math.sin(nx) * 2.1 + cy + 1.7);
+              const n2 = valueNoise2D(Math.sin(nx) * 5.0 + 11.2, sy * 3.2 + 7.4);
+              const n3 = hash2(x, y) * 0.14;
+              const mix = n1 * 0.58 + n2 * 0.28 + n3;
+              const idx = (y * s + x) * 4;
+              // Rich natural jungle turf & mossy earth blend
+              data[idx] = Math.round(48 + mix * 38);
+              data[idx + 1] = Math.round(74 + mix * 52);
+              data[idx + 2] = Math.round(40 + mix * 24);
+              data[idx + 3] = 255;
+            }
+          }
+          ctx.putImageData(img, 0, 0);
+          // Soft organic darker/lighter moss patches
+          for (let i = 0; i < 42; i++) {
+            const px = hash2(i, 7) * s;
+            const py = hash2(i, 19) * s;
+            const rad = 18 + hash2(i, 31) * 42;
+            const grad = ctx.createRadialGradient(px, py, 2, px, py, rad);
+            if (i % 3 === 0) {
+              grad.addColorStop(0, 'rgba(92, 82, 56, 0.24)');
+            } else if (i % 2 === 0) {
+              grad.addColorStop(0, 'rgba(42, 68, 32, 0.28)');
+            } else {
+              grad.addColorStop(0, 'rgba(104, 134, 68, 0.22)');
+            }
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(px, py, rad, 0, Math.PI * 2);
+            ctx.fill();
           }
         },
-        16,
-        16,
+        14,
+        14,
         maxAniso,
+        512,
       ),
     );
     const floor = new THREE.Mesh(

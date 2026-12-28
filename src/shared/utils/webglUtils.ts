@@ -1,14 +1,70 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
+export interface TextureCompressionSupport {
+  astc: boolean;
+  etc2: boolean;
+  s3tc: boolean;
+  bptc: boolean;
+}
+
 export interface GpuProfile {
   isSoftwareGl: boolean;
   isLowSpecDevice: boolean;
+  isMobile: boolean;
   supportsPmrem: boolean;
   recommendedMaxDpr: number;
+  maxAnisotropyCap: number;
+  compression: TextureCompressionSupport;
 }
 
 let cachedProfile: GpuProfile | null = null;
+
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const coarse =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  return /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua) || coarse;
+}
+
+export function getTextureCompressionSupport(
+  gl: WebGLRenderingContext | WebGL2RenderingContext,
+): TextureCompressionSupport {
+  return {
+    astc: Boolean(gl.getExtension('WEBGL_compressed_texture_astc')),
+    etc2: Boolean(gl.getExtension('WEBGL_compressed_texture_etc')),
+    s3tc: Boolean(
+      gl.getExtension('WEBGL_compressed_texture_s3tc') ||
+        gl.getExtension('WEBGL_compressed_texture_s3tc_srgb'),
+    ),
+    bptc: Boolean(gl.getExtension('EXT_texture_compression_bptc')),
+  };
+}
+
+/**
+ * Returns the clamped renderer pixel ratio honoring exact budgets:
+ * - Software WebGL: 1.0
+ * - Mobile: max 1.5 (low=1.0, medium=1.25, high=1.5)
+ * - Desktop: max 2.0 (low=1.0, medium=1.5, high=2.0)
+ */
+export function getTargetPixelRatio(tier: 'low' | 'medium' | 'high' = 'high'): number {
+  const gpu = getGpuProfile();
+  if (gpu.isSoftwareGl) return 1.0;
+  const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const platformCap = gpu.isMobile ? 1.5 : 2.0;
+  const tierCap =
+    tier === 'low'
+      ? 1.0
+      : tier === 'medium'
+        ? gpu.isMobile
+          ? 1.25
+          : 1.5
+        : platformCap;
+  return Math.min(deviceDpr, tierCap, gpu.recommendedMaxDpr);
+}
 
 /**
  * Probes WebGL hardware capabilities safely once and caches the result so weak Android GPUs/WebViews
@@ -19,6 +75,12 @@ export function getGpuProfile(): GpuProfile {
 
   let isSoftwareGl = false;
   let supportsPmrem = false;
+  let compression: TextureCompressionSupport = {
+    astc: false,
+    etc2: false,
+    s3tc: false,
+    bptc: false,
+  };
 
   try {
     const canvas = document.createElement('canvas');
@@ -31,6 +93,7 @@ export function getGpuProfile(): GpuProfile {
         gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '',
       );
       isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rendererStr);
+      compression = getTextureCompressionSupport(gl);
 
       const isWebGL2 =
         typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
@@ -62,15 +125,21 @@ export function getGpuProfile(): GpuProfile {
       : undefined;
   const cores = nav?.hardwareConcurrency ?? 4;
   const ramGb = nav?.deviceMemory ?? 4;
+  const isMobile = isMobileDevice();
   const isLowSpecDevice = cores <= 4 || ramGb <= 4;
 
-  const recommendedMaxDpr = isSoftwareGl ? 1.0 : isLowSpecDevice ? 1.2 : 1.75;
+  // Hard caps: Software WebGL 1.0, Mobile 1.5, Desktop 2.0
+  const recommendedMaxDpr = isSoftwareGl ? 1.0 : isMobile ? 1.5 : 2.0;
+  const maxAnisotropyCap = isSoftwareGl ? 2 : isMobile ? 4 : 8;
 
   cachedProfile = {
     isSoftwareGl,
     isLowSpecDevice,
+    isMobile,
     supportsPmrem,
     recommendedMaxDpr,
+    maxAnisotropyCap,
+    compression,
   };
   return cachedProfile;
 }
