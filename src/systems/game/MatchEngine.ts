@@ -4,8 +4,12 @@ import { createCharacterRigInstance, loadGltfCached, RigInstance } from '../play
 import { buildArenaMap, BuiltMap } from '../maps/mapBuilder';
 import { AabbCollider, InteractiveDoorDef, MAP_DEFS, WindowOpening } from '../maps/mapDefs';
 import { getTerrainHeight, getTerrainSlopeInfo, TerrainSlopeInfo } from '../maps/terrainHeightMap';
-import { getGpuProfile, getTargetPixelRatio, tryBuildSafeRoomEnv } from '../../shared/utils/webglUtils';
+import { getGpuProfile, getTargetPixelRatio, isMobileDevice } from '../../shared/utils/webglUtils';
 import { prepareWeaponHierarchy } from '../weapons/weaponMaterials';
+import { CombatCollisionSystem } from './CombatCollisionSystem';
+import { PhysicsWorld } from './PhysicsWorld';
+import { buildSceneEnvironment, SceneEnvironmentHandle } from './SceneEnvironment';
+import { PostFXPipeline } from './PostFXPipeline';
 import {
   AppSettings,
   BotDifficulty,
@@ -337,23 +341,23 @@ const BOT_DIFFICULTY_CONFIG: Record<BotDifficulty, BotDifficultyParams> = {
     glooCharges: 2,
   },
   hard: {
-    speed: 7.4,
-    fireChance: 0.16,
-    cooldownMin: 0.40,
-    cooldownMax: 0.68,
-    spreadRad: 0.044,
-    headshotChance: 0.16,
-    glooProb: 0.56,
+    speed: 6.9,
+    fireChance: 0.15,
+    cooldownMin: 0.44,
+    cooldownMax: 0.72,
+    spreadRad: 0.046,
+    headshotChance: 0.15,
+    glooProb: 0.52,
     glooCharges: 3,
   },
   pro: {
-    speed: 8.2,
-    fireChance: 0.24,
-    cooldownMin: 0.28,
-    cooldownMax: 0.48,
-    spreadRad: 0.028,
-    headshotChance: 0.26,
-    glooProb: 0.72,
+    speed: 7.6,
+    fireChance: 0.22,
+    cooldownMin: 0.32,
+    cooldownMax: 0.54,
+    spreadRad: 0.032,
+    headshotChance: 0.22,
+    glooProb: 0.68,
     glooCharges: 4,
   },
 };
@@ -826,6 +830,15 @@ export class MatchEngine {
   private lastLookFastMs = 0;
   private cachedOwnedShopWeaponIds: string[] = [];
   private cachedOwnedShopWeaponKey = '';
+  private lastHudSignature = '';
+  private readonly timeScale = 1.0; // Strictly locked 1:1 real wall-clock speed
+  private roundStartWallMs = performance.now();
+  private pauseStartedWallMs = 0;
+  private pausedAccumMs = 0;
+  private combatCollision: CombatCollisionSystem;
+  private physicsWorld: PhysicsWorld;
+  private sceneEnv: SceneEnvironmentHandle;
+  private postFx: PostFXPipeline;
   private cameraController = new ThirdPersonCameraController();
   private perfFrames = 0;
   private perfTimeAccum = 0;
@@ -930,7 +943,7 @@ export class MatchEngine {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.renderer.setSize(width, height, false);
-    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 950);
+    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 1600);
 
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver((entries) => {
@@ -944,15 +957,33 @@ export class MatchEngine {
       this.disposables.push({ dispose: () => ro.disconnect() });
     }
 
-    if (cfg.settings.graphicsTier !== 'low' && cfg.settings.reflectionsEnabled !== false) {
-      this.envTarget = tryBuildSafeRoomEnv(this.renderer);
-      if (this.envTarget) {
-        this.scene.environment = this.envTarget.texture;
-      }
-    }
+    const isNight = this.roomSettings.timeOfDay === 'night';
+    const isMob = isMobileDevice();
+    this.combatCollision = new CombatCollisionSystem(this.scene);
+    this.physicsWorld = new PhysicsWorld();
+    this.sceneEnv = buildSceneEnvironment({
+      scene: this.scene,
+      renderer: this.renderer,
+      camera: this.camera,
+      isSoftwareGl: this.isSoftwareGl,
+      isMobile: isMob,
+      isNight,
+      useSky: cfg.mapId !== 'white_room',
+      useCsm: cfg.settings.graphicsTier === 'high' && cfg.settings.shadowsEnabled,
+      useReflections: cfg.settings.graphicsTier !== 'low' && cfg.settings.reflectionsEnabled !== false,
+    });
+    this.envTarget = this.sceneEnv.envTarget;
+    // Apply baked PMREM reflections ONLY to metallic parts & weapons (zero on ground/cloth)
+    this.sceneEnv.applyEnvToMetallicOnly(this.builtMap.group);
+
+    this.postFx = new PostFXPipeline(
+      this.renderer,
+      this.scene,
+      this.camera,
+      !this.isSoftwareGl && cfg.settings.graphicsTier === 'high',
+    );
 
     // Safe Ambient + Hemisphere + Sun directional lighting so PBR weapons/buildings never go dark on mobile GPUs without float PMREM
-    const isNight = this.roomSettings.timeOfDay === 'night';
     const amb = new THREE.AmbientLight(isNight ? '#8aa4d6' : '#ffffff', this.envTarget ? (isNight ? 0.28 : 0.42) : isNight ? 0.48 : 0.88);
     const hemi = new THREE.HemisphereLight(isNight ? '#6082b8' : '#e8f1ff', isNight ? '#1c2432' : '#4b5563', this.envTarget ? (isNight ? 0.52 : 0.92) : isNight ? 0.68 : 1.08);
     const sun = new THREE.DirectionalLight(isNight ? '#a6c1ee' : '#fff2d6', isNight ? 1.05 : 2.05);
@@ -1249,6 +1280,12 @@ export class MatchEngine {
     const alphaMesh = makeCubeMesh(aBox);
     const bravoMesh = makeCubeMesh(bBox);
     this.redCubeMeshes = { alpha: alphaMesh, bravo: bravoMesh };
+
+    // Build real BVH-accelerated solid physical walls (4 sides + roof) for BOTH teams
+    // so bullets & skills STOP solidly at the red barrier from inside->outside AND outside->inside.
+    this.combatCollision.buildRedBarrierCube('alpha', aBox, cubeH);
+    this.combatCollision.buildRedBarrierCube('bravo', bBox, cubeH);
+    this.physicsWorld.setRedBarrierWalls([...this.combatCollision.wallBoxes]);
   }
 
   private isRedCubeActive(): boolean {
@@ -1402,13 +1439,17 @@ export class MatchEngine {
   private async loadActorRigWithFallback(
     preferredId: CharacterId,
     customization: CharacterCustomization,
+    isHero = false,
   ): Promise<RigInstance | null> {
     const fallbacks: CharacterId[] = ['swat_ops', 'alex_hunter', 'swat_guy', 'david_striker'];
     const queue = Array.from(new Set<CharacterId>([preferredId, ...fallbacks]));
     for (const candidateId of queue) {
       if (this.disposed) return null;
       try {
-        return await createCharacterRigInstance(candidateId, customization);
+        return await createCharacterRigInstance(candidateId, customization, {
+          isHero,
+          maxBotTexDim: 1024,
+        });
       } catch (err) {
         console.warn('[MatchEngine] Rig load failed, trying fallback:', candidateId, err);
       }
@@ -1615,7 +1656,7 @@ export class MatchEngine {
       this.actors.push(actor);
       if (isLocal) this.localActor = actor;
 
-      void this.loadActorRigWithFallback(p.characterId, actorCustom).then((rig) => {
+      void this.loadActorRigWithFallback(p.characterId, actorCustom, isLocal).then((rig) => {
         if (!rig) return;
         if (this.disposed) {
           rig.dispose();
@@ -2056,6 +2097,21 @@ export class MatchEngine {
     const mapCols = this.builtMap.colliders;
     for (let i = 0; i < mapCols.length; i++) out.push(mapCols[i]);
     for (let i = 0; i < this.glooWalls.length; i++) out.push(this.glooWalls[i].collider);
+    if (this.isRedCubeActive()) {
+      const walls = this.combatCollision.wallBoxes;
+      for (let i = 0; i < walls.length; i++) {
+        out.push({
+          id: walls[i].id,
+          minX: walls[i].minX,
+          maxX: walls[i].maxX,
+          minY: walls[i].minY,
+          maxY: walls[i].maxY,
+          minZ: walls[i].minZ,
+          maxZ: walls[i].maxZ,
+          blocksBullets: true,
+        });
+      }
+    }
     return out;
   }
 
@@ -2067,6 +2123,10 @@ export class MatchEngine {
     for (let i = 0; i < this.glooWalls.length; i++) {
       const hm = this.glooWalls[i].hitMeshes;
       for (let j = 0; j < hm.length; j++) out.push(hm[j]);
+    }
+    if (this.isRedCubeActive()) {
+      const bMeshes = this.combatCollision.wallMeshes;
+      for (let i = 0; i < bMeshes.length; i++) out.push(bMeshes[i]);
     }
     return out;
   }
@@ -2768,12 +2828,22 @@ export class MatchEngine {
       _raycaster.far = weapon.range;
 
       const hits = _raycaster.intersectObjects(rayTargets, false);
+      const barrierHit = this.isRedCubeActive()
+        ? this.combatCollision.raycastRedBarrier(origin, pDir, weapon.range)
+        : null;
       const endPoint = origin.clone().addScaledVector(pDir, weapon.range);
       let didHitSurface = false;
       let directHitHandled = false;
       let maxAllowedDist = weapon.range;
 
-      if (hits.length > 0) {
+      // Hard clamp bullet at Red Barrier BVH hit if closer than any other object
+      if (barrierHit && (hits.length === 0 || barrierHit.distance <= hits[0].distance)) {
+        endPoint.copy(barrierHit.point);
+        didHitSurface = true;
+        directHitHandled = true;
+        maxAllowedDist = barrierHit.distance;
+        this.vfxSystem.spawnWallImpact(barrierHit.point.x, barrierHit.point.y, barrierHit.point.z);
+      } else if (hits.length > 0) {
         const first = hits[0];
         endPoint.copy(first.point);
         didHitSurface = true;
@@ -2787,8 +2857,13 @@ export class MatchEngine {
           this.vfxSystem.spawnWallImpact(first.point.x, first.point.y, first.point.z);
         }
 
+        const isRedBarrierHit = Boolean(first.object.userData.isRedBarrier);
         const glooId = first.object.userData.glooId as string | undefined;
-        if (glooId) {
+        if (isRedBarrierHit) {
+          // Physical Red Barrier wall: stops bullet completely from BOTH inside->outside and outside->inside
+          directHitHandled = true;
+          this.vfxSystem.spawnWallImpact(first.point.x, first.point.y, first.point.z);
+        } else if (glooId) {
           directHitHandled = true;
           const gwIdx = this.glooWalls.findIndex((g) => g.id === glooId);
           if (gwIdx >= 0) {
@@ -3227,12 +3302,16 @@ export class MatchEngine {
     this.clearGlooWalls();
     this.zoneSystem.reset();
     this.spawnFloorLoot();
+    this.roundStartWallMs = performance.now();
+    this.pausedAccumMs = 0;
+    this.pauseStartedWallMs = 0;
     if (this.redCubeMeshes) {
       this.redCubeMeshes.alpha.visible = true;
       this.redCubeMeshes.bravo.visible = true;
       for (const m of this.redCubeMaterials) {
         m.uniforms.uOpacity.value = 1.0;
       }
+      this.combatCollision.setRedBarrierActive(true);
     }
 
     this.sprintLocked = false;
@@ -3354,7 +3433,8 @@ export class MatchEngine {
     this.matchFinished = true;
     const playerTeam = this.localActor?.team ?? 'alpha';
     const won = winningTeam === playerTeam;
-    const xpEarned = (won ? 80 : 35) + this.eliminations * 25 + Math.floor(this.damageDealt * 0.1);
+    // Intentionally slow XP reward paired with exponential progression curve
+    const xpEarned = (won ? 45 : 20) + this.eliminations * 12 + Math.floor(this.damageDealt * 0.04);
 
     const survivalMinutes = Math.max(1, Math.round((Date.now() - this.matchStartedAtMs) / 60_000));
     const aliveCount = this.actors.filter((a) => a.alive).length;
@@ -3850,8 +3930,8 @@ export class MatchEngine {
       return;
     }
 
-    // Round timer + Round Shop (opens at second 5 for 30s) + Red Cube barrier (releases at second 35)
-    this.roundElapsedSec += dt;
+    // Strictly 1:1 real wall-clock elapsed seconds (Time Scale = 1.0 always!)
+    this.roundElapsedSec = Math.max(0, (performance.now() - this.roundStartWallMs - this.pausedAccumMs) * 0.001 * this.timeScale);
     const shopWindow = this.isRoundShopWindowActive();
     if (shopWindow && !this.roundShopOpen && !this.roundShopDismissedByUser) {
       this.roundShopOpen = true;
@@ -3861,7 +3941,9 @@ export class MatchEngine {
     }
     if (this.redCubeMeshes && this.redCubeMaterials.length > 0) {
       const timeToRelease = SHOP_TIMING.redCubeReleaseSec - this.roundElapsedSec;
-      if (timeToRelease > 0) {
+      const barrierOn = timeToRelease > 0;
+      this.combatCollision.setRedBarrierActive(barrierOn);
+      if (barrierOn) {
         this.redCubeMeshes.alpha.visible = true;
         this.redCubeMeshes.bravo.visible = true;
         const fade = timeToRelease < 1.5 ? Math.max(0, timeToRelease / 1.5) : 1.0;
@@ -4478,7 +4560,10 @@ export class MatchEngine {
           this.glooFireBlockTimer = 0.28;
         } else if (this.input.isFiring && this.glooFireBlockTimer <= 0) {
           this.fireActorWeapon(a);
-        } else if (a.healActive) {
+        }
+
+        // Always update lower-body/locomotion state independently of firing so moving while shooting never slides with frozen legs!
+        if (a.healActive) {
           a.rig?.setAnimState('heal');
         } else if (a.activeEmoteId) {
           // preserve active 3D emote state
@@ -4502,7 +4587,7 @@ export class MatchEngine {
         } else if (actualSpeed > 0.35) {
           a.rig?.setJumpPhase?.('none');
           a.rig?.setAnimState(this.sprintLocked || isHoldingRun ? 'run' : 'walk');
-        } else {
+        } else if (!(this.input.isFiring && this.glooFireBlockTimer <= 0)) {
           a.rig?.setJumpPhase?.('none');
           a.rig?.setAnimState(this.input.isAiming && !a.unarmed ? 'aim' : 'idle');
         }
@@ -5067,12 +5152,18 @@ export class MatchEngine {
   }
 
   public setPaused(p: boolean): void {
-    this.paused = p;
-    if (!p) {
+    if (p && !this.paused) {
+      this.pauseStartedWallMs = performance.now();
+    } else if (!p && this.paused) {
+      if (this.pauseStartedWallMs > 0) {
+        this.pausedAccumMs += Math.max(0, performance.now() - this.pauseStartedWallMs);
+        this.pauseStartedWallMs = 0;
+      }
       // Drain delta on unpause so paused duration never spikes dt
       this.lastFrameMs = performance.now();
       this.simAccum = 0;
     }
+    this.paused = p;
   }
 
   public updateSize(width: number, height: number): void {
@@ -5080,6 +5171,7 @@ export class MatchEngine {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+    this.postFx.setSize(width, height);
   }
 
   private sendLocalTransformSnapshot(): void {
@@ -5593,6 +5685,94 @@ export class MatchEngine {
       }
     }
 
+    const la = this.localActor;
+    const roundTimeCeil = Math.ceil(this.roundTimeLeftSec);
+    const shopOpenNow = this.isRoundShopWindowActive();
+    const redCubeNow = this.isRedCubeActive();
+    const redCubeCeil = Math.max(0, Math.ceil(SHOP_TIMING.redCubeReleaseSec - this.roundElapsedSec));
+    const shopCeil = Math.max(0, Math.ceil(SHOP_TIMING.openAtSec + SHOP_TIMING.durationSec - this.roundElapsedSec));
+    const yawDegRounded = Math.round(((la.yaw * 180) / Math.PI + 360) % 360);
+    let actorMoveHash = 0;
+    for (let i = 0; i < this.lastMinimapActors.length; i++) {
+      const ma = this.lastMinimapActors[i];
+      actorMoveHash = (actorMoveHash * 31 + Math.round(ma.x * 2) * 7 + Math.round(ma.z * 2) * 13 + (ma.alive ? 1 : 0)) | 0;
+    }
+    const hudSig = [
+      Math.round(la.hp),
+      Math.round(la.armor),
+      Math.round(la.pendingHeal),
+      la.weaponIndex,
+      la.ammoMag[la.weaponIndex],
+      la.reserve[la.weaponIndex],
+      la.reloadTimer > 0 ? 1 : 0,
+      this.input.isFiring ? 1 : 0,
+      this.input.isAiming ? 1 : 0,
+      la.crouching ? 1 : 0,
+      la.prone ? 1 : 0,
+      this.input.isRunningHold ? 1 : 0,
+      this.sprintLocked ? 1 : 0,
+      la.healActive ? Math.round(la.healChannelTimer * 10) : -1,
+      Math.round(la.healCooldown),
+      this.healBlockedReason,
+      la.bandages,
+      la.medkits,
+      la.energyDrinks,
+      la.activeConsumable,
+      Math.ceil(la.energyBuffTimer),
+      la.legSlowTimer > 0 ? 1 : 0,
+      isEnemyTargetLocked ? 1 : 0,
+      la.glooCharges,
+      la.grenades,
+      this.glooPreviewActive ? 1 : 0,
+      this.roundNumber,
+      roundTimeCeil,
+      this.alphaScore,
+      this.bravoScore,
+      this.eliminations,
+      this.deaths,
+      this.damageDealt,
+      yawDegRounded,
+      this.hitFlashTimer > 0 ? 1 : 0,
+      this.hitConfirmKind,
+      projectedDamages.length,
+      projectedHeadshots.length,
+      projectedArrows.length,
+      Math.round(this.bloodIntensity * 20),
+      la.alive ? 1 : 0,
+      la.unarmed ? 1 : 0,
+      la.reviveState,
+      this.isLocalReviving ? 1 : 0,
+      this.teamPingText,
+      this.killBanner ? 1 : 0,
+      this.roundTransitionText,
+      shopOpenNow ? 1 : 0,
+      this.roundShopOpen ? 1 : 0,
+      shopCeil,
+      redCubeNow ? 1 : 0,
+      redCubeCeil,
+      this.roundCoins,
+      this.helmetLevel,
+      this.vestLevel,
+      this.backpackLevel,
+      Math.round(this.ep),
+      this.ownedShopWeaponIds.size,
+      this.equippedShopWeaponId ?? '',
+      lootLabel,
+      actorMoveHash,
+      Math.ceil(this.zoneSystem.phaseTimerSec),
+      Math.round(this.zoneSystem.currentRadius),
+      this.paused ? 1 : 0,
+    ].join('|');
+    const hasActiveTransientFx =
+      projectedDamages.length > 0 ||
+      projectedHeadshots.length > 0 ||
+      projectedArrows.length > 0 ||
+      this.bloodIntensity > 0.01;
+    if (!hasActiveTransientFx && hudSig === this.lastHudSignature) {
+      return;
+    }
+    this.lastHudSignature = hudSig;
+
     this.cfg.onHudUpdate({
       hp: Math.round(this.localActor.hp),
       pendingHeal: Math.round(this.localActor.pendingHeal),
@@ -5799,6 +5979,9 @@ export class MatchEngine {
 
   private startLoop(): void {
     const FIXED_DT = 1 / 60;
+    this.lastFrameMs = performance.now();
+    this.roundStartWallMs = this.lastFrameMs;
+    this.pausedAccumMs = 0;
 
     const tick = () => {
       if (this.disposed) return;
@@ -5806,8 +5989,8 @@ export class MatchEngine {
       const frameNowMs = performance.now();
       const rawDt = Math.max(0.0001, (frameNowMs - this.lastFrameMs) / 1000);
       this.lastFrameMs = frameNowMs;
-      // Guard background/tab-resume spikes cleanly
-      const dt = Math.min(rawDt, 0.05);
+      // Strict 1:1 real wall-clock speed (Time Scale = 1.0 always; only cap background tab spikes > 0.25s)
+      const dt = Math.min(rawDt, 0.25) * this.timeScale;
       this.elapsedSec += dt;
       const elapsed = this.elapsedSec;
 
@@ -5864,11 +6047,19 @@ export class MatchEngine {
         this.perfTimeAccum = 0;
       }
 
-      this.simAccum = Math.min(this.simAccum + dt, FIXED_DT * 3);
+      this.simAccum = Math.min(this.simAccum + dt, 0.25);
       while (this.simAccum >= FIXED_DT) {
         this.stepSimulation(FIXED_DT);
         this.simAccum -= FIXED_DT;
       }
+      // Sync cannon-es SAPBroadphase world once per frame (<= ~250 broadphase checks)
+      for (let i = 0; i < this.actors.length; i++) {
+        const ac = this.actors[i];
+        if (ac.alive) {
+          this.physicsWorld.syncActor(ac.id, ac.x, ac.y, ac.z, 0.44, ac.prone ? 0.65 : ac.crouching ? 1.25 : 1.8);
+        }
+      }
+      this.physicsWorld.step(dt);
       this.vfxSystem.update(dt);
 
       const alpha = this.paused ? 1 : Math.min(1, this.simAccum / FIXED_DT);
@@ -6183,8 +6374,9 @@ export class MatchEngine {
 
       // Drift sky dome texture & 3D volumetric cloud clusters cleanly
       this.builtMap.update?.(elapsed);
+      this.sceneEnv.update(this.camera);
 
-      this.renderer.render(this.scene, this.camera);
+      this.postFx.render(dt);
     };
 
     if (this.isSoftwareGl) {
@@ -6286,7 +6478,10 @@ export class MatchEngine {
     for (const m of this.redCubeMaterials) m.dispose();
     this.redCubeMaterials = [];
     for (const d of this.disposables) d.dispose();
-    this.envTarget?.dispose();
+    this.combatCollision.dispose();
+    this.physicsWorld.dispose();
+    this.postFx.dispose();
+    this.sceneEnv.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

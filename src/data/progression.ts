@@ -25,10 +25,13 @@ export const RANK_TIERS: RankDef[] = [
   { id: 'master', minLevel: 22, nameAr: 'ماستر', nameEn: 'Master', colorHex: '#f43f5e' },
 ];
 
-export const XP_PER_LEVEL = 1000;
+/** Very slow progressive XP curve: Lv1->2 = 4,500 XP, Lv5->6 = ~10,000 XP, Lv10->11 = ~27,000 XP */
+export const BASE_XP_LEVEL_1 = 4500;
+export const XP_GROWTH_FACTOR = 1.22;
 
-export function xpRequiredForLevel(_level: number): number {
-  return XP_PER_LEVEL;
+export function xpRequiredForLevel(level: number): number {
+  const safeLevel = Math.max(1, Math.floor(level));
+  return Math.round((BASE_XP_LEVEL_1 * Math.pow(XP_GROWTH_FACTOR, safeLevel - 1)) / 50) * 50;
 }
 
 export function getRankForLevel(level: number): RankDef {
@@ -45,15 +48,25 @@ export function getMaxCoinsCap(level: number): number {
 
 export function calculateLevelFromXp(rawTotalXp: number): LevelProgress {
   const totalXp = Number.isFinite(rawTotalXp) && rawTotalXp > 0 ? Math.floor(rawTotalXp) : 0;
-  const level = Math.floor(totalXp / XP_PER_LEVEL) + 1;
-  const currentLevelXp = totalXp % XP_PER_LEVEL;
-  const progressPercent = Math.min(100, Math.round((currentLevelXp / XP_PER_LEVEL) * 100));
+  let level = 1;
+  let remaining = totalXp;
+  let req = xpRequiredForLevel(level);
+  const MAX_LEVEL = 200;
+
+  while (remaining >= req && level < MAX_LEVEL) {
+    remaining -= req;
+    level += 1;
+    req = xpRequiredForLevel(level);
+  }
+
+  const currentLevelXp = remaining;
+  const progressPercent = Math.min(100, Math.round((currentLevelXp / Math.max(1, req)) * 100));
 
   return {
     level,
     totalXp,
     currentLevelXp,
-    xpRequiredForNext: XP_PER_LEVEL,
+    xpRequiredForNext: req,
     progressPercent,
     maxCoinsCap: getMaxCoinsCap(level),
     rank: getRankForLevel(level),

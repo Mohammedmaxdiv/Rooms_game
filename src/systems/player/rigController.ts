@@ -4,7 +4,8 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader, GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CHARACTER_MAP, HAIRSTYLE_MAP, SELECTABLE_WEAPON_MAP } from '../../data/characters/characters';
-import { ensureMaterialColorMapsSrgb, isMobileDevice } from '../../shared/utils/webglUtils';
+import { ensureMaterialColorMapsSrgb } from '../../shared/utils/webglUtils';
+import { ensureThreeAssetCacheEnabled, getMeshoptDecoder } from '../../shared/utils/assetCache';
 import {
   BackpackId,
   CharacterCustomization,
@@ -33,10 +34,12 @@ export type AnimState =
   | 'reviving'
   | 'death';
 
+ensureThreeAssetCacheEnabled();
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('/draco/gltf/');
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
+gltfLoader.setMeshoptDecoder(getMeshoptDecoder());
 const fbxLoader = new FBXLoader();
 const gltfCache = new Map<string, Promise<GLTF>>();
 interface BoneRestInfo {
@@ -63,65 +66,44 @@ const SHARED_MIXAMO_ANIMS: Record<string, string> = {
   death: '/models/animations/death.fbx',
 };
 
-function downscaleOversizedTextures(root: THREE.Object3D, maxDim: number): void {
-  if (typeof document === 'undefined') return;
-  const seen = new Set<string>();
-  const mapKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'] as const;
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    for (const mat of mats) {
-      const m = mat as unknown as Record<string, THREE.Texture | null | undefined>;
-      for (const k of mapKeys) {
-        const tex = m[k];
-        if (!tex || seen.has(tex.uuid)) continue;
-        seen.add(tex.uuid);
-        const img = tex.image as
-          | (HTMLImageElement & { width: number; height: number })
-          | (ImageBitmap & { width: number; height: number })
-          | (HTMLCanvasElement & { width: number; height: number })
-          | null;
-        if (!img || typeof img.width !== 'number' || typeof img.height !== 'number') continue;
-        const w = img.width;
-        const h = img.height;
-        const largest = Math.max(w, h);
-        if (largest <= maxDim) continue;
-        try {
-          const scale = maxDim / largest;
-          const nw = Math.max(1, Math.round(w * scale));
-          const nh = Math.max(1, Math.round(h * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = nw;
-          canvas.height = nh;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) continue;
-          ctx.drawImage(img as CanvasImageSource, 0, 0, nw, nh);
-          if (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) {
-            try { img.close(); } catch { /* noop */ }
-          }
-          tex.image = canvas;
-          tex.generateMipmaps = true;
-          tex.minFilter = THREE.LinearMipmapLinearFilter;
-          tex.needsUpdate = true;
-        } catch {
-          // keep original image if canvas draw fails
-        }
-      }
-    }
-  });
+function cloneAndDownscaleTextureIfNeeded(tex: THREE.Texture, maxDim: number): THREE.Texture {
+  const img = tex.image as
+    | (HTMLImageElement & { width: number; height: number })
+    | (ImageBitmap & { width: number; height: number })
+    | (HTMLCanvasElement & { width: number; height: number })
+    | null;
+  if (!img || typeof img.width !== 'number' || typeof img.height !== 'number') return tex;
+  const largest = Math.max(img.width, img.height);
+  if (largest <= maxDim) return tex;
+  try {
+    const scale = maxDim / largest;
+    const nw = Math.max(1, Math.round(img.width * scale));
+    const nh = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = nw;
+    canvas.height = nh;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return tex;
+    ctx.drawImage(img as CanvasImageSource, 0, 0, nw, nh);
+    const cloned = tex.clone();
+    cloned.image = canvas;
+    cloned.generateMipmaps = true;
+    cloned.minFilter = THREE.LinearMipmapLinearFilter;
+    cloned.needsUpdate = true;
+    return cloned;
+  } catch {
+    return tex;
+  }
 }
 
 export function loadGltfCached(url: string): Promise<GLTF> {
+  ensureThreeAssetCacheEnabled();
   const existing = gltfCache.get(url);
   if (existing) return existing;
-  const maxTexDim = isMobileDevice() ? 1024 : 2048;
   const p = new Promise<GLTF>((resolve, reject) => {
     gltfLoader.load(
       url,
       (gltf) => {
-        if (url.includes('/characters/')) {
-          downscaleOversizedTextures(gltf.scene, maxTexDim);
-        }
         resolve(gltf);
       },
       undefined,
@@ -985,7 +967,9 @@ export interface RigInstance {
 
 export function preloadCoreAnimations(): Promise<unknown> {
   return Promise.all(
-    ['idle', 'rifle_idle', 'rifle_run', 'rifle_fire'].map((k) => loadMixamoClipCached(k)),
+    ['idle', 'rifle_idle', 'walk', 'rifle_run', 'rifle_fire', 'jump'].map((k) =>
+      loadMixamoClipCached(k),
+    ),
   );
 }
 
@@ -1002,7 +986,10 @@ export function preloadWeaponGlb(url: string): Promise<unknown> {
 export async function createCharacterRigInstance(
   characterId: CharacterId,
   customization?: CharacterCustomization,
+  options?: { isHero?: boolean; maxBotTexDim?: number },
 ): Promise<RigInstance> {
+  const isHero = options?.isHero !== false;
+  const botMaxTexDim = options?.maxBotTexDim ?? 1024;
   const def = CHARACTER_MAP[characterId];
   const [gltf, idleClipRaw, rifleIdleRaw] = await Promise.all([
     loadGltfCached(def.modelUrl),
@@ -1051,12 +1038,28 @@ export async function createCharacterRigInstance(
         hairMeshes.push(obj);
       }
 
-      const isTinySecondary = /eye|eyelash|brow|teeth|tongue|glasses|visor|cornea|pupil|mouth/.test(meshLower);
+      const geoIndexCount = obj.geometry.index
+        ? obj.geometry.index.count
+        : (obj.geometry.attributes.position?.count ?? 0);
+      const triCount = Math.floor(geoIndexCount / 3);
+      const isTinySecondary =
+        triCount < 500 ||
+        /eye|eyelash|brow|teeth|tongue|glasses|visor|cornea|pupil|mouth/.test(meshLower);
       obj.castShadow = !isTinySecondary;
-      obj.receiveShadow = !isTinySecondary;
+      obj.receiveShadow = !/eye|eyelash|brow|teeth|tongue|cornea|pupil|mouth/.test(meshLower);
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      const mapKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'] as const;
       const clonedMats = mats.map((m) => {
         const clone = m.clone();
+        // Distant characters must NEVER dissolve into fog or appear transparent!
+        clone.fog = false;
+        if (!isHero && typeof document !== 'undefined') {
+          const rec = clone as unknown as Record<string, THREE.Texture | null | undefined>;
+          for (const k of mapKeys) {
+            const t = rec[k];
+            if (t) rec[k] = cloneAndDownscaleTextureIfNeeded(t, botMaxTexDim);
+          }
+        }
         if (
           clone instanceof THREE.MeshStandardMaterial ||
           clone instanceof THREE.MeshBasicMaterial ||
@@ -1068,7 +1071,7 @@ export async function createCharacterRigInstance(
             if (kind === 'hair') {
               clone.roughness = 0.78;
               clone.metalness = 0.04;
-              clone.envMapIntensity = 0.28;
+              clone.envMapIntensity = 0;
               clone.depthWrite = true;
               if (clone.map) {
                 clone.alphaTest = 0.14;
@@ -1086,12 +1089,14 @@ export async function createCharacterRigInstance(
                 clone.depthWrite = true;
                 clone.roughness = 0.18;
                 clone.metalness = 0.04;
+                clone.envMapIntensity = 0;
               }
             } else if (kind === 'visor') {
               clone.transparent = false;
               clone.depthWrite = true;
               clone.roughness = 0.2;
               clone.metalness = 0.65;
+              clone.envMapIntensity = 0.8;
             } else if (def.preservePbrMaps) {
               clone.transparent = false;
               clone.depthWrite = true;
@@ -1099,7 +1104,8 @@ export async function createCharacterRigInstance(
               clone.side = THREE.FrontSide;
               clone.roughness = clone.roughnessMap ? 1.0 : 0.58;
               clone.metalness = clone.metalnessMap ? 1.0 : 0.18;
-              clone.envMapIntensity = 0.72;
+              // Keep env reflection ONLY on metallic surfaces, off matte cloth garments
+              clone.envMapIntensity = kind === 'skin' || kind === 'top' || kind === 'bottom' ? 0 : 0.65;
             } else {
               clone.transparent = false;
               clone.depthWrite = true;
@@ -1107,7 +1113,7 @@ export async function createCharacterRigInstance(
               clone.side = THREE.FrontSide;
               clone.roughnessMap = null;
               clone.metalnessMap = null;
-              clone.envMapIntensity = kind === 'skin' ? 0.22 : 0.3;
+              clone.envMapIntensity = 0;
               if (kind === 'skin') {
                 clone.roughness = 0.76;
                 clone.metalness = 0;
@@ -1547,11 +1553,38 @@ export async function createCharacterRigInstance(
     bone.quaternion.multiply(_deltaQ);
   };
 
+  /** Rotates bone around rig +X axis (left). In rig space (+Z fwd, +Y up, +X left):
+   *  NEGATIVE angle swings a hanging limb FORWARD (+Z) (hip flexion).
+   *  POSITIVE angle bends a knee BACKWARD (-Z) or leans torso FORWARD (+Z).
+   *  Immune to Mixamo's 180° Z-flipped local bone axes across all GLB rigs! */
+  const rotateBoneAroundRigX = (bone: THREE.Object3D | null, angleRad: number) => {
+    if (!bone || Math.abs(angleRad) < 1e-4) return;
+    root.getWorldQuaternion(_rootQuat);
+    _tmpV1.set(1, 0, 0).applyQuaternion(_rootQuat).normalize();
+    _dqWorld.setFromAxisAngle(_tmpV1, angleRad);
+    bone.getWorldQuaternion(_boneWQ);
+    _dqLocal.copy(_boneWQ).invert().multiply(_dqWorld).multiply(_boneWQ);
+    bone.quaternion.multiply(_dqLocal);
+    bone.updateWorldMatrix(false, true);
+  };
+
   /** Rotates bone around rig +Y axis cleanly across any Mixamo bone rest orientation */
   const rotateBoneAroundRigY = (bone: THREE.Object3D | null, angleRad: number) => {
     if (!bone || Math.abs(angleRad) < 1e-4) return;
     root.getWorldQuaternion(_rootQuat);
     _tmpV1.set(0, 1, 0).applyQuaternion(_rootQuat).normalize();
+    _dqWorld.setFromAxisAngle(_tmpV1, angleRad);
+    bone.getWorldQuaternion(_boneWQ);
+    _dqLocal.copy(_boneWQ).invert().multiply(_dqWorld).multiply(_boneWQ);
+    bone.quaternion.multiply(_dqLocal);
+    bone.updateWorldMatrix(false, true);
+  };
+
+  /** Rotates bone around rig +Z axis (forward) cleanly across any Mixamo bone rest orientation */
+  const rotateBoneAroundRigZ = (bone: THREE.Object3D | null, angleRad: number) => {
+    if (!bone || Math.abs(angleRad) < 1e-4) return;
+    root.getWorldQuaternion(_rootQuat);
+    _tmpV1.set(0, 0, 1).applyQuaternion(_rootQuat).normalize();
     _dqWorld.setFromAxisAngle(_tmpV1, angleRad);
     bone.getWorldQuaternion(_boneWQ);
     _dqLocal.copy(_boneWQ).invert().multiply(_dqWorld).multiply(_boneWQ);
@@ -1923,7 +1956,7 @@ export async function createCharacterRigInstance(
       if (Number.isFinite(minLocalFootY)) {
         const rawMinLocalFootY = minLocalFootY - footGroundOffsetSmoothed + crouchBlend * 0.28;
         const liftAboveGround = rawMinLocalFootY - footSoleOffsetY;
-        desiredFootOffset = THREE.MathUtils.clamp(-liftAboveGround, -0.18, 0.04);
+        desiredFootOffset = THREE.MathUtils.clamp(-liftAboveGround, -0.09, 0.03);
       }
     } else if (currentState === 'death') {
       desiredFootOffset = -0.02;
@@ -1931,7 +1964,7 @@ export async function createCharacterRigInstance(
     footGroundOffsetSmoothed = THREE.MathUtils.damp(
       footGroundOffsetSmoothed,
       desiredFootOffset,
-      currentState === 'run' ? 22 : 15,
+      currentState === 'run' ? 20 : 14,
       delta,
     );
     smoothedLandingDip = THREE.MathUtils.damp(smoothedLandingDip, landingImpact01, 22, delta);
@@ -1939,7 +1972,7 @@ export async function createCharacterRigInstance(
     clonedScene.position.y =
       baseGroundedY +
       proneBlend * 0.16 -
-      crouchBlend * 0.28 -
+      crouchBlend * 0.24 -
       smoothedLandingDip * 0.16 +
       footGroundOffsetSmoothed * (1 - proneBlend) +
       vaultTuckY;
@@ -1948,78 +1981,106 @@ export async function createCharacterRigInstance(
     const isMoving = currentState === 'walk' || currentState === 'run' || currentState === 'crouch';
     const rawSlopeLean =
       isMoving && jumpPhase === 'none'
-        ? slopeIntensity * (terrainSlopeForwardDot > 0.12 ? 0.175 : terrainSlopeForwardDot < -0.12 ? -0.087 : 0)
+        ? slopeIntensity * (terrainSlopeForwardDot > 0.12 ? 0.16 : terrainSlopeForwardDot < -0.12 ? -0.08 : 0)
         : 0;
     smoothedSlopeLean = THREE.MathUtils.damp(smoothedSlopeLean, rawSlopeLean, 10, delta);
     smoothedDecelLean = THREE.MathUtils.damp(smoothedDecelLean, decelLeanTarget, 14, delta);
     decelLeanTarget = Math.max(0, decelLeanTarget - delta * 4.5);
 
     const isCombatAimState = isAimingFlag || currentState === 'aim' || currentState === 'fire' || fireKick > 0.02;
+    // Note: in rig space (+Z forward, +Y up, +X left), POSITIVE rotation.x leans FORWARD (+Z)!
     const targetTilt =
       currentState === 'death' && !actions.death
         ? Math.PI * 0.48
         : proneBlend > 0.08
           ? proneBlend * 1.44
           : currentState === 'downed'
-            ? 0.42
+            ? 0.36
             : currentState === 'reviving'
-              ? 0.36
+              ? 0.32
               : jumpPhase === 'vault'
-                ? 0.48 * Math.sin(jumpVaultT * Math.PI)
+                ? 0.42 * Math.sin(jumpVaultT * Math.PI)
                 : jumpPhase === 'prejump'
-                  ? 0.24
+                  ? 0.22
                   : currentState === 'run' && !isCombatAimState
-                    ? -0.22 + smoothedSlopeLean + smoothedDecelLean * 0.18
-                    : crouchBlend * 0.26 + smoothedSlopeLean + smoothedDecelLean * 0.18 + smoothedLandingDip * 0.14;
+                    ? 0.09 + smoothedSlopeLean + smoothedDecelLean * 0.14
+                    : crouchBlend * 0.22 + smoothedSlopeLean + smoothedDecelLean * 0.14 + smoothedLandingDip * 0.12;
     if (proneBlend > 0.02) {
       modelWrap.rotation.x = proneBlend * 1.44;
     } else {
       modelWrap.rotation.x = THREE.MathUtils.damp(modelWrap.rotation.x, targetTilt, 18, delta);
     }
 
-    // 0.5 Exact Procedural Leg IK:
+    // Derive exact stride phase synced 1:1 with the active Mixamo mocap clip so arms, torso & slope lifts lock to real footfalls
+    const activeLocomotionAction =
+      currentState === 'run' ? actions.run : (currentState === 'walk' || (currentState === 'crouch' && isMoving)) ? actions.walk : null;
+    const hasActiveMocapStride = Boolean(
+      activeLocomotionAction &&
+        activeLocomotionAction.getClip().duration > 0.05 &&
+        activeLocomotionAction.getEffectiveWeight() > 0.15,
+    );
+    const clipPhaseRad =
+      hasActiveMocapStride && activeLocomotionAction
+        ? (activeLocomotionAction.time / activeLocomotionAction.getClip().duration) * Math.PI * 2
+        : elapsed * (runningHoldFlag || currentState === 'run' ? 12.5 : 8.2);
+
+    // 0.5 Exact Rig-Space Leg & Knee Articulation (preserves Mixamo mocap's 74°–105° knee flexion!)
+    // Negative rig-X rotates thigh FORWARD (+Z); POSITIVE rig-X bends knee BACKWARD (-Z).
     if (currentState !== 'death') {
       if (proneBlend > 0.25) {
-        // Flat prone legs extended backward behind character
-        applyLocalOffset(leftUpLegBone, 0.08, 0, -0.08);
-        applyLocalOffset(leftLegBone, 0.14, 0, 0);
-        applyLocalOffset(rightUpLegBone, 0.08, 0, 0.08);
-        applyLocalOffset(rightLegBone, 0.14, 0, 0);
+        // Flat prone legs extended backward behind character with subtle natural knee rest bend
+        rotateBoneAroundRigX(leftUpLegBone, 0.06 * proneBlend);
+        rotateBoneAroundRigZ(leftUpLegBone, -0.08 * proneBlend);
+        rotateBoneAroundRigX(leftLegBone, 0.18 * proneBlend);
+        rotateBoneAroundRigX(rightUpLegBone, 0.06 * proneBlend);
+        rotateBoneAroundRigZ(rightUpLegBone, 0.08 * proneBlend);
+        rotateBoneAroundRigX(rightLegBone, 0.18 * proneBlend);
       } else if (jumpPhase === 'prejump') {
-        applyLocalOffset(leftUpLegBone, -0.38, 0, 0);
-        applyLocalOffset(leftLegBone, 0.58, 0, 0);
-        applyLocalOffset(rightUpLegBone, -0.38, 0, 0);
-        applyLocalOffset(rightLegBone, 0.58, 0, 0);
-      } else if (jumpPhase === 'airborne') {
-        applyLocalOffset(leftUpLegBone, 0.22, 0, 0);
-        applyLocalOffset(leftLegBone, 0.28, 0, 0);
-        applyLocalOffset(rightUpLegBone, -0.18, 0, 0);
-        applyLocalOffset(rightLegBone, 0.42, 0, 0);
+        // Spring coil before launch: thighs forward, knees deeply bent backward
+        rotateBoneAroundRigX(leftUpLegBone, -0.44);
+        rotateBoneAroundRigX(leftLegBone, 0.78);
+        rotateBoneAroundRigX(rightUpLegBone, -0.44);
+        rotateBoneAroundRigX(rightLegBone, 0.78);
+      } else if (jumpPhase === 'airborne' && !actions.jump) {
+        // Fallback tuck only when Mixamo jump.fbx has not loaded yet
+        rotateBoneAroundRigX(leftUpLegBone, -0.36);
+        rotateBoneAroundRigX(leftLegBone, 0.62);
+        rotateBoneAroundRigX(rightUpLegBone, 0.22);
+        rotateBoneAroundRigX(rightLegBone, 0.72);
       } else if (currentState === 'downed') {
-        applyLocalOffset(leftUpLegBone, -0.95, 0, 0);
-        applyLocalOffset(leftLegBone, 1.35, 0, 0);
-        applyLocalOffset(rightUpLegBone, -0.45, 0, 0);
-        applyLocalOffset(rightLegBone, 1.15, 0, 0);
+        rotateBoneAroundRigX(leftUpLegBone, -0.88);
+        rotateBoneAroundRigX(leftLegBone, 1.28);
+        rotateBoneAroundRigX(rightUpLegBone, -0.42);
+        rotateBoneAroundRigX(rightLegBone, 1.05);
       } else if (currentState === 'reviving') {
-        applyLocalOffset(leftUpLegBone, -0.82, 0, 0);
-        applyLocalOffset(leftLegBone, 1.12, 0, 0);
-        applyLocalOffset(rightUpLegBone, -0.68, 0, 0);
-        applyLocalOffset(rightLegBone, 0.98, 0, 0);
+        rotateBoneAroundRigX(leftUpLegBone, -0.78);
+        rotateBoneAroundRigX(leftLegBone, 1.12);
+        rotateBoneAroundRigX(rightUpLegBone, -0.62);
+        rotateBoneAroundRigX(rightLegBone, 0.96);
       } else {
-        // Continuous natural agile Free-Fire-style stride (snappy hip swing + knee flexion)
-        if (isMoving && jumpPhase === 'none') {
-          const strideRate = runningHoldFlag || currentState === 'run' ? 16.2 : 10.5;
-          const legCycle = Math.sin(elapsed * strideRate);
-          const legSwingAmp = currentState === 'run' ? 0.52 : 0.30;
-          applyLocalOffset(leftUpLegBone, legCycle * legSwingAmp, 0, 0);
-          applyLocalOffset(leftLegBone, Math.max(0, -legCycle) * legSwingAmp * 1.4, 0, 0);
-          applyLocalOffset(rightUpLegBone, -legCycle * legSwingAmp, 0, 0);
-          applyLocalOffset(rightLegBone, Math.max(0, legCycle) * legSwingAmp * 1.4, 0, 0);
-        } else if (crouchBlend > 0.2) {
-          applyLocalOffset(leftUpLegBone, -0.62 * crouchBlend, 0, 0);
-          applyLocalOffset(leftLegBone, 1.1 * crouchBlend, 0, 0);
-          applyLocalOffset(rightUpLegBone, -0.52 * crouchBlend, 0, 0);
-          applyLocalOffset(rightLegBone, 0.95 * crouchBlend, 0, 0);
+        // When Mixamo rifle_run.fbx / walk.fbx is active, DO NOT overwrite its real mocap knee bends!
+        // Only run procedural stride fallback if the clip is still streaming.
+        if (isMoving && jumpPhase === 'none' && !hasActiveMocapStride) {
+          const swingAmp = currentState === 'run' ? 0.56 : 0.34;
+          const thighSwingL = Math.sin(clipPhaseRad);
+          const thighSwingR = -thighSwingL;
+          // Swing thigh forward/back around rig X (negative = forward, positive = back)
+          rotateBoneAroundRigX(leftUpLegBone, -thighSwingL * swingAmp);
+          rotateBoneAroundRigX(rightUpLegBone, -thighSwingR * swingAmp);
+          // Anatomical knee bend ALWAYS POSITIVE (bends shin backward, peak on swing recovery!)
+          const kneeL = (0.14 + Math.max(0, Math.cos(clipPhaseRad)) * 0.85) * (currentState === 'run' ? 1.0 : 0.68);
+          const kneeR = (0.14 + Math.max(0, -Math.cos(clipPhaseRad)) * 0.85) * (currentState === 'run' ? 1.0 : 0.68);
+          rotateBoneAroundRigX(leftLegBone, kneeL);
+          rotateBoneAroundRigX(rightLegBone, kneeR);
+        }
+
+        // Smooth crouch hip/knee flexion works cleanly for BOTH stationary crouch AND crouch-walking
+        if (crouchBlend > 0.08 && jumpPhase === 'none') {
+          const scaleC = isMoving && hasActiveMocapStride ? 0.55 : 1.0;
+          rotateBoneAroundRigX(leftUpLegBone, -0.58 * crouchBlend * scaleC);
+          rotateBoneAroundRigX(leftLegBone, 1.02 * crouchBlend * scaleC);
+          rotateBoneAroundRigX(rightUpLegBone, -0.48 * crouchBlend * scaleC);
+          rotateBoneAroundRigX(rightLegBone, 0.88 * crouchBlend * scaleC);
         }
 
         const uphillFactor =
@@ -2027,35 +2088,35 @@ export async function createCharacterRigInstance(
         const downhillFactor =
           isMoving && terrainSlopeForwardDot < -0.12 ? slopeIntensity * -terrainSlopeForwardDot : 0;
         if (uphillFactor > 0.04) {
-          const strideSin = Math.sin(elapsed * (runningHoldFlag || currentState === 'run' ? 14.5 : 10.2));
-          const liftL = Math.max(0, strideSin) * uphillFactor * 0.44;
-          const liftR = Math.max(0, -strideSin) * uphillFactor * 0.44;
-          applyLocalOffset(leftUpLegBone, -liftL, 0, 0);
-          applyLocalOffset(leftLegBone, liftL * 1.05, 0, 0);
-          applyLocalOffset(rightUpLegBone, -liftR, 0, 0);
-          applyLocalOffset(rightLegBone, liftR * 1.05, 0, 0);
+          const strideSin = Math.sin(clipPhaseRad);
+          const liftL = Math.max(0, strideSin) * uphillFactor * 0.28;
+          const liftR = Math.max(0, -strideSin) * uphillFactor * 0.28;
+          rotateBoneAroundRigX(leftUpLegBone, -liftL);
+          rotateBoneAroundRigX(leftLegBone, liftL * 1.1);
+          rotateBoneAroundRigX(rightUpLegBone, -liftR);
+          rotateBoneAroundRigX(rightLegBone, liftR * 1.1);
         } else if (downhillFactor > 0.04) {
-          const ext = downhillFactor * 0.22;
-          applyLocalOffset(leftUpLegBone, ext, 0, 0);
-          applyLocalOffset(leftLegBone, -ext * 0.55, 0, 0);
-          applyLocalOffset(rightUpLegBone, ext, 0, 0);
-          applyLocalOffset(rightLegBone, -ext * 0.55, 0, 0);
+          const ext = downhillFactor * 0.16;
+          rotateBoneAroundRigX(leftUpLegBone, -ext * 0.45);
+          rotateBoneAroundRigX(leftLegBone, ext * 0.65);
+          rotateBoneAroundRigX(rightUpLegBone, -ext * 0.45);
+          rotateBoneAroundRigX(rightLegBone, ext * 0.65);
         }
-        // Cross-slope differential foot leveling (raise upper foot, extend lower foot)
+        // Cross-slope differential foot leveling
         const crossSlope = slopeIntensity * Math.max(0, 1 - Math.abs(terrainSlopeForwardDot));
         if (crossSlope > 0.1 && terrainSlopeDeg > 12) {
-          applyLocalOffset(leftUpLegBone, -crossSlope * 0.24, 0, 0);
-          applyLocalOffset(leftLegBone, crossSlope * 0.32, 0, 0);
-          applyLocalOffset(rightUpLegBone, crossSlope * 0.1, 0, 0);
-          applyLocalOffset(rightLegBone, -crossSlope * 0.14, 0, 0);
+          rotateBoneAroundRigX(leftUpLegBone, -crossSlope * 0.18);
+          rotateBoneAroundRigX(leftLegBone, crossSlope * 0.28);
+          rotateBoneAroundRigX(rightUpLegBone, crossSlope * 0.06);
+          rotateBoneAroundRigX(rightLegBone, crossSlope * 0.08);
         }
-        // Landing shock absorption: up to 45° (0.785 rad) knee bend
+        // Landing shock absorption: thighs forward & knees bend BACKWARD up to ~40° (0.70 rad)
         if (smoothedLandingDip > 0.025) {
-          const flex = smoothedLandingDip * 0.785;
-          applyLocalOffset(leftUpLegBone, -flex * 0.55, 0, 0);
-          applyLocalOffset(leftLegBone, flex, 0, 0);
-          applyLocalOffset(rightUpLegBone, -flex * 0.55, 0, 0);
-          applyLocalOffset(rightLegBone, flex, 0, 0);
+          const flex = smoothedLandingDip * 0.7;
+          rotateBoneAroundRigX(leftUpLegBone, -flex * 0.52);
+          rotateBoneAroundRigX(leftLegBone, flex);
+          rotateBoneAroundRigX(rightUpLegBone, -flex * 0.52);
+          rotateBoneAroundRigX(rightLegBone, flex);
         }
       }
     }
@@ -2206,9 +2267,14 @@ export async function createCharacterRigInstance(
       const recPitch = fireKick * 0.08;
       if (isCombatAimState) {
         rotateBoneAroundRigY(spine2Bone, currentHoldStyle === 'pistol' ? -0.14 : -0.34);
-        applyLocalOffset(spine2Bone, pitchClamp * 0.16 - recPitch * 0.3, 0, 0);
+        rotateBoneAroundRigX(spine2Bone, pitchClamp * 0.16 - recPitch * 0.3);
       } else {
-        rotateBoneAroundRigY(spine2Bone, currentHoldStyle === 'pistol' ? -0.12 : -0.22);
+        const isSprinting = currentState === 'run';
+        const twistAmp = isMoving ? (isSprinting ? 0.17 : 0.09) : 0;
+        const torsoCounterTwist = isMoving ? Math.sin(clipPhaseRad) * twistAmp : 0;
+        const torsoBobPitch = isMoving ? Math.cos(clipPhaseRad * 2) * (isSprinting ? 0.045 : 0.02) : Math.sin(elapsed * 2.2) * 0.012;
+        rotateBoneAroundRigY(spine2Bone, (currentHoldStyle === 'pistol' ? -0.10 : -0.20) + torsoCounterTwist);
+        rotateBoneAroundRigX(spine2Bone, torsoBobPitch);
       }
 
       root.getWorldQuaternion(_rootQuat);
@@ -2247,40 +2313,50 @@ export async function createCharacterRigInstance(
             .addScaledVector(_rigFwdW, 0.255 - fireKick * 0.025);
         }
       } else {
-        // Two-handed tactical ready/carry stance: close to chest, angled slightly upward, locked together on move
-        const stridePhase = isMoving ? elapsed * (currentState === 'run' ? 14.5 : 9.5) : elapsed * 2.2;
-        const bobU = isMoving ? Math.sin(stridePhase * 2) * (currentState === 'run' ? 0.012 : 0.006) : Math.sin(stridePhase) * 0.004;
-        const bobL = isMoving ? Math.cos(stridePhase) * (currentState === 'run' ? 0.014 : 0.006) : 0;
+        // Dynamic rhythmic two-handed tactical carry synced 1:1 with real mocap footfalls (never frozen!)
+        const isSprinting = currentState === 'run';
+        const stridePhase = isMoving ? clipPhaseRad : elapsed * 2.1;
+        const bobU = isMoving
+          ? Math.sin(stridePhase * 2) * (isSprinting ? 0.068 : 0.032)
+          : Math.sin(stridePhase) * 0.015;
+        const bobL = isMoving
+          ? Math.cos(stridePhase) * (isSprinting ? 0.062 : 0.030)
+          : Math.cos(stridePhase * 0.5) * 0.006;
+        const bobF = isMoving
+          ? Math.sin(stridePhase) * (isSprinting ? 0.056 : 0.026)
+          : 0;
+        const aimSwayX = isMoving ? Math.cos(stridePhase) * (isSprinting ? 0.16 : 0.07) : 0;
+        const aimSwayY = isMoving ? Math.sin(stridePhase * 2) * (isSprinting ? 0.085 : 0.035) : Math.sin(stridePhase) * 0.018;
 
         if (currentHoldStyle === 'pistol') {
-          _aimDirW.set(0.24, 0.34, 0.91).normalize().applyQuaternion(_rootQuat);
+          _aimDirW.set(0.24 + aimSwayX, 0.30 + aimSwayY, 0.92).normalize().applyQuaternion(_rootQuat);
           _gripTargetW
             .copy(_sternumW)
             .addScaledVector(_rigLeftW, -0.05 + bobL)
             .addScaledVector(_rigUpW, -0.15 + bobU)
-            .addScaledVector(_rigFwdW, 0.24);
+            .addScaledVector(_rigFwdW, 0.24 + bobF);
         } else if (currentHoldStyle === 'sniper' || currentHoldStyle === 'lmg') {
-          _aimDirW.set(0.46, 0.26, 0.85).normalize().applyQuaternion(_rootQuat);
+          _aimDirW.set(0.46 + aimSwayX, 0.24 + aimSwayY, 0.85).normalize().applyQuaternion(_rootQuat);
           _gripTargetW
             .copy(_sternumW)
             .addScaledVector(_rigLeftW, -0.11 + bobL)
             .addScaledVector(_rigUpW, -0.145 + bobU)
-            .addScaledVector(_rigFwdW, 0.19);
+            .addScaledVector(_rigFwdW, 0.19 + bobF);
         } else if (currentHoldStyle === 'compact') {
-          _aimDirW.set(0.48, 0.28, 0.83).normalize().applyQuaternion(_rootQuat);
+          _aimDirW.set(0.48 + aimSwayX, 0.26 + aimSwayY, 0.83).normalize().applyQuaternion(_rootQuat);
           _gripTargetW
             .copy(_sternumW)
             .addScaledVector(_rigLeftW, -0.095 + bobL)
             .addScaledVector(_rigUpW, -0.14 + bobU)
-            .addScaledVector(_rigFwdW, 0.205);
+            .addScaledVector(_rigFwdW, 0.205 + bobF);
         } else {
-          // Rifle / Shotgun chest-close diagonal carry pointed slightly upward
-          _aimDirW.set(0.46, 0.27, 0.845).normalize().applyQuaternion(_rootQuat);
+          // Rifle / Shotgun expressive chest carry swinging rhythmically with stride
+          _aimDirW.set(0.46 + aimSwayX, 0.25 + aimSwayY, 0.845).normalize().applyQuaternion(_rootQuat);
           _gripTargetW
             .copy(_sternumW)
             .addScaledVector(_rigLeftW, -0.105 + bobL)
             .addScaledVector(_rigUpW, -0.145 + bobU)
-            .addScaledVector(_rigFwdW, 0.195);
+            .addScaledVector(_rigFwdW, 0.195 + bobF);
         }
       }
 
@@ -2379,13 +2455,19 @@ export async function createCharacterRigInstance(
           0.9,
         );
       }
-    } else if (unarmedMode && currentState === 'run') {
-      // Dynamic fast-sprint unarmed arm pumping
-      const pump = Math.sin(elapsed * 16.5);
-      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.26, -0.62 + pump * 0.42, 0.56 + pump * 0.4, 0.65);
-      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.26, -0.62 - pump * 0.42, 0.56 - pump * 0.4, 0.65);
+    } else if (unarmedMode && (currentState === 'run' || currentState === 'walk')) {
+      // Expressive opposite-phase arm pumping with bent elbows synced to footfalls
+      const isRun = currentState === 'run';
+      const pump = Math.sin(clipPhaseRad);
+      const swingZ = isRun ? 0.62 : 0.42;
+      const elbowFwd = isRun ? 0.72 : 0.45;
+      rotateBoneAroundRigY(spine2Bone, pump * (isRun ? 0.14 : 0.08));
+      rotateBoneSegmentToward(rightArmBone, rightForeArmBone, -0.22, -0.62 + pump * (isRun ? 0.28 : 0.14), pump * swingZ, 0.85);
+      rotateBoneSegmentToward(rightForeArmBone, handBone, -0.08, 0.12 + Math.max(0, pump) * 0.42, elbowFwd + pump * 0.28, 0.88);
+      rotateBoneSegmentToward(leftArmBone, leftForeArmBone, 0.22, -0.62 - pump * (isRun ? 0.28 : 0.14), -pump * swingZ, 0.85);
+      rotateBoneSegmentToward(leftForeArmBone, leftHandBone, 0.08, 0.12 + Math.max(0, -pump) * 0.42, elbowFwd - pump * 0.28, 0.88);
       if (heldMeleeMount) {
-        heldMeleeMount.visible = true;
+        heldMeleeMount.visible = Boolean(activeMeleeId);
         heldMeleeMount.rotation.set(0.25, 0, 0);
       }
     } else if (heldMeleeMount) {

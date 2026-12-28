@@ -540,10 +540,10 @@ class PlayerDataStore {
     const won = summary.winningTeam === summary.playerTeam;
     const now = Date.now();
     const elims = Math.max(0, Math.floor(summary.eliminations));
-    const top10Bonus = (summary.placementRank ?? (won ? 1 : 2)) <= 10 ? 50 : 0;
-    const rawXp = elims * 20 + (won ? 200 : 0) + top10Bonus;
+    const top10Bonus = (summary.placementRank ?? (won ? 1 : 2)) <= 10 ? 10 : 0;
+    const rawXp = elims * 8 + (won ? 40 : 15) + top10Bonus;
     const xpMult = (this.profile.xpBoostUntil ?? 0) > now ? 2 : 1;
-    const finalXp = Math.max(summary.xpEarned, rawXp) * xpMult;
+    const finalXp = Math.min(summary.xpEarned > 0 ? Math.min(summary.xpEarned, rawXp + 25) : rawXp, 220) * xpMult;
     const coinsEarned = (won ? 200 : 80) + elims * 40;
     const gemsEarned = (won ? 5 : 2) + (elims >= 3 ? 2 : 0);
     const pointsEarned = (won ? 10 : 3) + elims * 2;

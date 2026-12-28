@@ -41,6 +41,7 @@ import {
 import { HeadgearArtwork } from '../shop/VaultArtwork';
 import { GLOO_WALL_SKINS } from '../weapons/weaponCatalog';
 import { OperatorGlyph } from './OperatorGlyph';
+import { runCharacterSaveOptimization } from './characterOptimizer';
 
 interface CustomizeCharacterModalProps {
   profile: PlayerProfile;
@@ -85,6 +86,7 @@ export function CustomizeCharacterModal({
   const [tab, setTab] = useState<CustTab>('outfits');
   const [draftName, setDraftName] = useState(profile.playerName);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const charId = profile.selectedCharacterId;
   const charDef = CHARACTER_MAP[charId];
@@ -98,6 +100,17 @@ export function CustomizeCharacterModal({
     onChangeName(draftName);
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 1600);
+  };
+
+  const handleSaveAndClose = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      await runCharacterSaveOptimization(charId, custom);
+    } finally {
+      setIsSaving(false);
+      onClose();
+    }
   };
 
   const presets: { id: CameraPreset; label: string }[] = [
@@ -611,14 +624,35 @@ export function CustomizeCharacterModal({
             </button>
             <button
               type="button"
-              onClick={onClose}
-              className="rg-btn-gold h-8 px-5 rounded-lg text-xs font-extrabold cursor-pointer"
+              onClick={() => void handleSaveAndClose()}
+              disabled={isSaving}
+              className="rg-btn-gold h-8 px-5 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-70"
             >
-              {isAr ? 'اعتماد والعودة' : 'Done'}
+              {isSaving
+                ? isAr
+                  ? 'جاري الحفظ...'
+                  : 'Saving...'
+                : isAr
+                  ? 'اعتماد والعودة'
+                  : 'Done'}
             </button>
           </div>
         </aside>
       </div>
+
+      {isSaving && (
+        <div
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/65"
+        >
+          <div className="rg-panel px-6 py-4 rounded-xl border border-[#d4af37]/70 flex items-center gap-3">
+            <div className="w-5 h-5 rounded-full border-2 border-[#d4af37] border-t-transparent animate-spin" />
+            <span className="text-sm font-extrabold text-white">
+              {isAr ? 'جاري الحفظ وتحسين الشخصية...' : 'Saving & optimizing character...'}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
