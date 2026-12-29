@@ -138,6 +138,7 @@ export function createInitialSettings(): AppSettings {
     sensitivity: 1.0,
     aimSensitivity: 0.6,
     aimPrecision: 'default',
+    sensCamera: 80,
     sensGeneral: 100,
     sensRedDot: 100,
     sens2x: 90,
@@ -364,6 +365,7 @@ function safeParseSettings(raw: string | null): AppSettings {
         parsed.aimPrecision === 'full_control'
           ? parsed.aimPrecision
           : defaults.aimPrecision,
+      sensCamera: clamp(parsed.sensCamera, 0, 200, defaults.sensCamera ?? 80),
       sensGeneral: clamp(parsed.sensGeneral, 0, 200, defaults.sensGeneral),
       sensRedDot: clamp(parsed.sensRedDot, 0, 200, defaults.sensRedDot),
       sens2x: clamp(parsed.sens2x, 0, 200, defaults.sens2x),

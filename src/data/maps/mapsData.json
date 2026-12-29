@@ -1,193 +1,279 @@
 {
   "maps": {
-    "battle_island": {
-      "id": "battle_island",
-      "nameAr": "جزيرة المعركة 300×300",
-      "nameEn": "BATTLE ISLAND 300×300",
-      "subtitleAr": "خريطة باتل رويال 300×300م: مدينة مسطحة، تلال، جبال منحدرة، ساحل، مستودعات، وأبراج مراقبة",
-      "subtitleEn": "300×300m BR terrain: flat city, rolling hills, steep mountains, coast, warehouses & watch towers",
-      "arenaHalfSize": 150,
-      "skyTopHex": "#1d568a",
-      "skyHorizonHex": "#c6e2f5",
-      "fogHex": "#b4d3e8",
-      "fogDensity": 0.00028,
-      "alphaSpawns": [
-        { "x": -36, "y": 2.0, "z": 20 },
-        { "x": -36, "y": 2.0, "z": 30 },
-        { "x": -44, "y": 2.0, "z": 16 },
-        { "x": -28, "y": 2.0, "z": 36 }
-      ],
-      "bravoSpawns": [
-        { "x": 36, "y": 2.0, "z": -14 },
-        { "x": 36, "y": 2.0, "z": -24 },
-        { "x": 44, "y": 2.0, "z": -12 },
-        { "x": 28, "y": 2.0, "z": -30 }
-      ],
-      "lootSpawns": [
-        { "x": -20, "y": 2.25, "z": 22 },
-        { "x": 18, "y": 2.25, "z": -18 },
-        { "x": 18, "y": 5.5, "z": 24 },
-        { "x": -18, "y": 5.5, "z": -18 },
-        { "x": 18, "y": 12.1, "z": 24 },
-        { "x": 0, "y": 2.25, "z": 6 },
-        { "x": -12, "y": 2.25, "z": -4 },
-        { "x": 10, "y": 2.25, "z": 12 },
-        { "x": 88, "y": 2.8, "z": -4 },
-        { "x": 96, "y": 2.8, "z": 6 },
-        { "x": 80, "y": 2.8, "z": -14 },
-        { "x": 92, "y": 2.8, "z": -14 },
-        { "x": 84, "y": 2.8, "z": 10 },
-        { "x": 98, "y": 2.8, "z": -4 },
-        { "x": -96, "y": 10.2, "z": 4 },
-        { "x": -80, "y": 5.4, "z": -34 },
-        { "x": -64, "y": 4.5, "z": 28 },
-        { "x": -72, "y": 6.0, "z": -6 },
-        { "x": -68, "y": 16.8, "z": -98 },
-        { "x": 84, "y": 21.0, "z": -96 },
-        { "x": -36, "y": 2.0, "z": 90 },
-        { "x": 36, "y": 2.0, "z": 90 },
-        { "x": 0, "y": 2.0, "z": 78 }
-      ]
-    },
     "white_room": {
       "id": "white_room",
-      "nameAr": "الغرفة البيضاء",
-      "nameEn": "WHITE ROOM",
-      "subtitleAr": "أرض مفتوحة بالكامل (129×46م) بدون عوائق داخلية وبسماء مفتوحة",
-      "subtitleEn": "Completely open 129m×46m white ground arena with zero interior obstacles",
-      "arenaHalfSize": 66,
-      "arenaHalfX": 64.5,
-      "arenaHalfZ": 23.0,
+      "nameAr": "أرض الهروب",
+      "nameEn": "ESCAPE GROUNDS",
+      "subtitleAr": "ساحة هروب مفتوحة بالكامل (176×84م) محاطة ببوابات وأبراج مراقبة بدون عوائق داخلية",
+      "subtitleEn": "Expanded 176×84m open Escape Grounds perimeter with security gates & clear sightlines",
+      "arenaHalfSize": 90,
+      "arenaHalfX": 88.0,
+      "arenaHalfZ": 42.0,
       "skyTopHex": "#4b89c8",
       "skyHorizonHex": "#cbe2f7",
       "fogHex": "#dbe9f6",
-      "fogDensity": 0.00025,
+      "fogDensity": 0.00010,
       "alphaSpawns": [
-        { "x": -54.0, "y": 0, "z": -4.0 },
-        { "x": -54.0, "y": 0, "z": 4.0 },
-        { "x": -57.5, "y": 0, "z": -8.0 },
-        { "x": -57.5, "y": 0, "z": 8.0 }
+        { "x": -74.0, "y": 0, "z": -6.0 },
+        { "x": -74.0, "y": 0, "z": 6.0 },
+        { "x": -78.5, "y": 0, "z": -12.0 },
+        { "x": -78.5, "y": 0, "z": 12.0 }
       ],
       "bravoSpawns": [
-        { "x": 54.0, "y": 0, "z": 4.0 },
-        { "x": 54.0, "y": 0, "z": -4.0 },
-        { "x": 57.5, "y": 0, "z": 8.0 },
-        { "x": 57.5, "y": 0, "z": -8.0 }
+        { "x": 74.0, "y": 0, "z": 6.0 },
+        { "x": 74.0, "y": 0, "z": -6.0 },
+        { "x": 78.5, "y": 0, "z": 12.0 },
+        { "x": 78.5, "y": 0, "z": -12.0 }
       ],
       "lootSpawns": [
-        { "x": -42.0, "y": 0, "z": -12.0 },
-        { "x": -42.0, "y": 0, "z": 12.0 },
-        { "x": 42.0, "y": 0, "z": -12.0 },
-        { "x": 42.0, "y": 0, "z": 12.0 },
-        { "x": -16.0, "y": 0, "z": -14.0 },
-        { "x": 16.0, "y": 0, "z": 14.0 },
-        { "x": -16.0, "y": 0, "z": 14.0 },
-        { "x": 16.0, "y": 0, "z": -14.0 },
-        { "x": 0, "y": 0, "z": -6.5 },
-        { "x": 0, "y": 0, "z": 6.5 }
+        { "x": -56.0, "y": 0, "z": -18.0 },
+        { "x": -56.0, "y": 0, "z": 18.0 },
+        { "x": 56.0, "y": 0, "z": -18.0 },
+        { "x": 56.0, "y": 0, "z": 18.0 },
+        { "x": -22.0, "y": 0, "z": -22.0 },
+        { "x": 22.0, "y": 0, "z": 22.0 },
+        { "x": -22.0, "y": 0, "z": 22.0 },
+        { "x": 22.0, "y": 0, "z": -22.0 },
+        { "x": 0, "y": 0, "z": -10.0 },
+        { "x": 0, "y": 0, "z": 10.0 }
+      ]
+    },
+    "battle_island": {
+      "id": "battle_island",
+      "nameAr": "جزيرة الموت",
+      "nameEn": "DEATH ISLAND",
+      "subtitleAr": "جزيرة قتالية واسعة (350×350م): مباني واقعية، حاويات شحن، صناديق خشبية، ولوت بسيط داخل المباني",
+      "subtitleEn": "Expanded 350×350m island: realistic buildings, shipping containers, wooden crates & simple indoor loot",
+      "arenaHalfSize": 175,
+      "skyTopHex": "#1d568a",
+      "skyHorizonHex": "#c6e2f5",
+      "fogHex": "#b4d3e8",
+      "fogDensity": 0.00012,
+      "alphaSpawns": [
+        { "x": -44, "y": 2.0, "z": 24 },
+        { "x": -44, "y": 2.0, "z": 36 },
+        { "x": -54, "y": 2.0, "z": 16 },
+        { "x": -34, "y": 2.0, "z": 42 }
+      ],
+      "bravoSpawns": [
+        { "x": 44, "y": 2.0, "z": -16 },
+        { "x": 44, "y": 2.0, "z": -28 },
+        { "x": 54, "y": 2.0, "z": -10 },
+        { "x": 34, "y": 2.0, "z": -34 }
+      ],
+      "lootSpawns": [
+        { "x": -22, "y": 2.25, "z": 24 },
+        { "x": 20, "y": 2.25, "z": -20 },
+        { "x": 20, "y": 2.25, "z": 24 },
+        { "x": -20, "y": 2.25, "z": -20 },
+        { "x": -42, "y": 2.25, "z": -18 },
+        { "x": 96, "y": 2.25, "z": -4 },
+        { "x": -38, "y": 2.25, "z": 100 },
+        { "x": 38, "y": 2.25, "z": 100 }
+      ]
+    },
+    "abandoned_mansion": {
+      "id": "abandoned_mansion",
+      "nameAr": "المنزل المهجور",
+      "nameEn": "ABANDONED MANSION",
+      "subtitleAr": "قصر فخم مهجور بطابقين وبابين من كل جهة، غرف داخلية متعددة، صناديق وأماكن اختباء تكتيكية",
+      "subtitleEn": "Grand abandoned 2-story mansion with dual entrances per side, interior rooms, crates & hiding alcoves",
+      "arenaHalfSize": 66,
+      "arenaHalfX": 66.0,
+      "arenaHalfZ": 52.0,
+      "skyTopHex": "#2a5d8f",
+      "skyHorizonHex": "#d8e4ef",
+      "fogHex": "#cfdbe6",
+      "fogDensity": 0.00016,
+      "alphaSpawns": [
+        { "x": -48.0, "y": 0, "z": -10.0 },
+        { "x": -48.0, "y": 0, "z": 10.0 },
+        { "x": -53.0, "y": 0, "z": -18.0 },
+        { "x": -53.0, "y": 0, "z": 18.0 }
+      ],
+      "bravoSpawns": [
+        { "x": 48.0, "y": 0, "z": 10.0 },
+        { "x": 48.0, "y": 0, "z": -10.0 },
+        { "x": 53.0, "y": 0, "z": 18.0 },
+        { "x": 53.0, "y": 0, "z": -18.0 }
+      ],
+      "lootSpawns": [
+        { "x": 0, "y": 0.3, "z": 0 },
+        { "x": 0, "y": 4.0, "z": 0 },
+        { "x": -7, "y": 0.3, "z": -11 },
+        { "x": 7, "y": 0.3, "z": 11 },
+        { "x": -7, "y": 0.3, "z": 11 },
+        { "x": 7, "y": 0.3, "z": -11 },
+        { "x": 0, "y": 0.3, "z": -28 },
+        { "x": 0, "y": 0.3, "z": 28 }
+      ]
+    },
+    "clock_tower": {
+      "id": "clock_tower",
+      "nameAr": "برج الساعة (كلاش سكواد)",
+      "nameEn": "CLOCK TOWER CS",
+      "subtitleAr": "ساحة كلاش سكواد الأسطورية: برج الساعة المركزي محاط بمنازل بطابقين وشرفات وممرات قتالية",
+      "subtitleEn": "Iconic Clash Squad square: central multi-story Clock Tower flanked by 2-story townhouses & alleys",
+      "arenaHalfSize": 64,
+      "arenaHalfX": 64.0,
+      "arenaHalfZ": 54.0,
+      "skyTopHex": "#215a94",
+      "skyHorizonHex": "#cde1f3",
+      "fogHex": "#c2d8ec",
+      "fogDensity": 0.00014,
+      "alphaSpawns": [
+        { "x": -48.0, "y": 0, "z": -8.0 },
+        { "x": -48.0, "y": 0, "z": 8.0 },
+        { "x": -52.0, "y": 0, "z": -18.0 },
+        { "x": -52.0, "y": 0, "z": 18.0 }
+      ],
+      "bravoSpawns": [
+        { "x": 48.0, "y": 0, "z": 8.0 },
+        { "x": 48.0, "y": 0, "z": -8.0 },
+        { "x": 52.0, "y": 0, "z": 18.0 },
+        { "x": 52.0, "y": 0, "z": -18.0 }
+      ],
+      "lootSpawns": [
+        { "x": 0, "y": 0.25, "z": 0 },
+        { "x": 0, "y": 3.85, "z": 0 },
+        { "x": -18, "y": 0.25, "z": -24 },
+        { "x": 18, "y": 0.25, "z": 24 },
+        { "x": 0, "y": 0, "z": -17 },
+        { "x": 0, "y": 0, "z": 17 }
+      ]
+    },
+    "cs_mill": {
+      "id": "cs_mill",
+      "nameAr": "طاحونة الحاويات (كلاش سكواد)",
+      "nameEn": "INDUSTRIAL MILL CS",
+      "subtitleAr": "ساحة المصنع والميناء لكلاش سكواد: مستودعان فولاذيان، جسور علوية، متاهة حاويات وصناديق",
+      "subtitleEn": "Clash Squad industrial yard: twin steel warehouses, upper catwalks, ribbed containers & cargo crates",
+      "arenaHalfSize": 68,
+      "arenaHalfX": 68.0,
+      "arenaHalfZ": 54.0,
+      "skyTopHex": "#265c92",
+      "skyHorizonHex": "#cbe0f2",
+      "fogHex": "#bfd4e6",
+      "fogDensity": 0.00014,
+      "alphaSpawns": [
+        { "x": -52.0, "y": 0, "z": -9.0 },
+        { "x": -52.0, "y": 0, "z": 9.0 },
+        { "x": -56.0, "y": 0, "z": -20.0 },
+        { "x": -56.0, "y": 0, "z": 20.0 }
+      ],
+      "bravoSpawns": [
+        { "x": 52.0, "y": 0, "z": 9.0 },
+        { "x": 52.0, "y": 0, "z": -9.0 },
+        { "x": 56.0, "y": 0, "z": 20.0 },
+        { "x": 56.0, "y": 0, "z": -20.0 }
+      ],
+      "lootSpawns": [
+        { "x": 0, "y": 4.2, "z": -16 },
+        { "x": 0, "y": 4.2, "z": 16 },
+        { "x": -18, "y": 0.25, "z": 0 },
+        { "x": 18, "y": 0.25, "z": 0 },
+        { "x": 0, "y": 0, "z": 0 }
       ]
     },
     "small_island": {
       "id": "small_island",
-      "nameAr": "الجزيرة الصغيرة",
-      "nameEn": "SMALL ISLAND",
-      "subtitleAr": "جزيرة ساحلية موسعة 3× مع منازل بطابقين وسلالم ونوافذ واسعة ولوت أرضي",
-      "subtitleEn": "3× expanded island with 2-story enterable houses, walkable stairs, wide windows & floor loot",
-      "arenaHalfSize": 90,
+      "nameAr": "ميناء العاصفة",
+      "nameEn": "STORM HARBOR",
+      "subtitleAr": "جزيرة ساحلية موسعة (240×240م) بمنازل واقعية متعددة الطوابق، رصيف حاويات، ومنارة مراقبة",
+      "subtitleEn": "Expanded 240×240m coastal harbor with realistic 2-story villas, shipping containers & lighthouse",
+      "arenaHalfSize": 120,
       "skyTopHex": "#1f5a8a",
       "skyHorizonHex": "#bddaf0",
       "fogHex": "#a7cce3",
-      "fogDensity": 0.00035,
+      "fogDensity": 0.00015,
       "alphaSpawns": [
-        { "x": -64, "y": 0, "z": -8 },
-        { "x": -64, "y": 0, "z": 8 },
-        { "x": -58, "y": 0, "z": -18 },
-        { "x": -58, "y": 0, "z": 18 }
+        { "x": -82, "y": 0, "z": -10 },
+        { "x": -82, "y": 0, "z": 10 },
+        { "x": -74, "y": 0, "z": -22 },
+        { "x": -74, "y": 0, "z": 22 }
       ],
       "bravoSpawns": [
-        { "x": 64, "y": 0, "z": 8 },
-        { "x": 64, "y": 0, "z": -8 },
-        { "x": 58, "y": 0, "z": 18 },
-        { "x": 58, "y": 0, "z": -18 }
+        { "x": 82, "y": 0, "z": 10 },
+        { "x": 82, "y": 0, "z": -10 },
+        { "x": 74, "y": 0, "z": 22 },
+        { "x": 74, "y": 0, "z": -22 }
       ],
       "lootSpawns": [
-        { "x": -24, "y": 0.25, "z": -20 },
-        { "x": -22, "y": 3.35, "z": -17 },
-        { "x": 24, "y": 0.25, "z": 20 },
-        { "x": 22, "y": 3.35, "z": 17 },
-        { "x": 0, "y": 0.25, "z": -38 },
-        { "x": 2, "y": 3.35, "z": -35 },
-        { "x": 0, "y": 0.25, "z": 36 },
-        { "x": -15.0, "y": 0, "z": 4 },
-        { "x": 15.0, "y": 0, "z": -4 },
-        { "x": -42, "y": 0, "z": 24 },
-        { "x": 42, "y": 0, "z": -24 },
-        { "x": 0, "y": 0, "z": 3.0 }
+        { "x": -30, "y": 0.25, "z": -26 },
+        { "x": -28, "y": 3.35, "z": -23 },
+        { "x": 30, "y": 0.25, "z": 26 },
+        { "x": 28, "y": 3.35, "z": 23 },
+        { "x": 0, "y": 0.25, "z": -48 },
+        { "x": 0, "y": 0.25, "z": 46 },
+        { "x": -18.0, "y": 0, "z": 6 },
+        { "x": 18.0, "y": 0, "z": -6 },
+        { "x": -52, "y": 0, "z": 28 },
+        { "x": 52, "y": 0, "z": -28 }
       ]
     },
     "tower_room": {
       "id": "tower_room",
-      "nameAr": "غرفة الأبراج",
-      "nameEn": "TOWER ROOM",
-      "subtitleAr": "أبراج ومنصات وجسور متعددة المستويات",
-      "subtitleEn": "Towers, platforms, bridges, and multi-level sightlines",
-      "arenaHalfSize": 30,
+      "nameAr": "قلعة القناصة",
+      "nameEn": "SNIPER CITADEL",
+      "subtitleAr": "حصن قناصة موسع (116×116م) بأبراج فولاذية متعددة الطوابق، جسور معلقة، حاويات وأسوار حجرية",
+      "subtitleEn": "Expanded 116×116m fortress with multi-story steel towers, suspended catwalks, containers & ramparts",
+      "arenaHalfSize": 58,
       "skyTopHex": "#1a2030",
       "skyHorizonHex": "#4f586b",
       "fogHex": "#3f4756",
-      "fogDensity": 0.00055,
+      "fogDensity": 0.00020,
       "alphaSpawns": [
-        { "x": -20, "y": 0, "z": -6 },
-        { "x": -20, "y": 0, "z": 6 },
-        { "x": -14, "y": 0, "z": -13 },
-        { "x": -14, "y": 0, "z": 13 }
+        { "x": -42, "y": 0, "z": -10 },
+        { "x": -42, "y": 0, "z": 10 },
+        { "x": -34, "y": 0, "z": -22 },
+        { "x": -34, "y": 0, "z": 22 }
       ],
       "bravoSpawns": [
-        { "x": 20, "y": 0, "z": 6 },
-        { "x": 20, "y": 0, "z": -6 },
-        { "x": 14, "y": 0, "z": 13 },
-        { "x": 14, "y": 0, "z": -13 }
+        { "x": 42, "y": 0, "z": 10 },
+        { "x": 42, "y": 0, "z": -10 },
+        { "x": 34, "y": 0, "z": 22 },
+        { "x": 34, "y": 0, "z": -22 }
       ],
       "lootSpawns": [
-        { "x": 0, "y": 0, "z": 6.5 },
-        { "x": 0, "y": 3.6, "z": 0 },
-        { "x": -12, "y": 3.6, "z": 0 },
-        { "x": 12, "y": 3.6, "z": 0 },
-        { "x": 0, "y": 0, "z": -14 },
-        { "x": 0, "y": 0, "z": 14 }
+        { "x": 0, "y": 0, "z": 10 },
+        { "x": 0, "y": 4.2, "z": 0 },
+        { "x": -20, "y": 4.2, "z": 0 },
+        { "x": 20, "y": 4.2, "z": 0 },
+        { "x": 0, "y": 0, "z": -22 },
+        { "x": 0, "y": 0, "z": 22 }
       ]
     },
     "jungle_ruins": {
       "id": "jungle_ruins",
-      "nameAr": "أطلال الغابة",
-      "nameEn": "JUNGLE RUINS",
-      "subtitleAr": "أطلال حجرية وأشجار وصخور وتغطية طبيعية",
-      "subtitleEn": "Forest ruins, pillars, boulders, and natural lanes",
-      "arenaHalfSize": 31,
+      "nameAr": "معبد الأدغال",
+      "nameEn": "TEMPLE RUINS",
+      "subtitleAr": "معبد أثري موسع (120×120م) بهرم حجري مدرّج وأقواس منحوتة وأعمدة وصناديق وسط الغابة",
+      "subtitleEn": "Expanded 120×120m stepped temple pyramid, carved stone arches, columns & supply crates in jungle",
+      "arenaHalfSize": 60,
       "skyTopHex": "#2f5d50",
       "skyHorizonHex": "#b4c9b2",
       "fogHex": "#8ea88f",
-      "fogDensity": 0.0006,
+      "fogDensity": 0.00020,
       "alphaSpawns": [
-        { "x": -21, "y": 0, "z": -5 },
-        { "x": -21, "y": 0, "z": 5 },
-        { "x": -17, "y": 0, "z": -12 },
-        { "x": -17, "y": 0, "z": 12 }
+        { "x": -44, "y": 0, "z": -9 },
+        { "x": -44, "y": 0, "z": 9 },
+        { "x": -36, "y": 0, "z": -22 },
+        { "x": -36, "y": 0, "z": 22 }
       ],
       "bravoSpawns": [
-        { "x": 21, "y": 0, "z": 5 },
-        { "x": 21, "y": 0, "z": -5 },
-        { "x": 17, "y": 0, "z": 12 },
-        { "x": 17, "y": 0, "z": -12 }
+        { "x": 44, "y": 0, "z": 9 },
+        { "x": 44, "y": 0, "z": -9 },
+        { "x": 36, "y": 0, "z": 22 },
+        { "x": 36, "y": 0, "z": -22 }
       ],
       "lootSpawns": [
-        { "x": 0, "y": 0, "z": 0 },
-        { "x": -7, "y": 0, "z": -7 },
-        { "x": 7, "y": 0, "z": 7 },
-        { "x": -7, "y": 0, "z": 7 },
-        { "x": 7, "y": 0, "z": -7 },
-        { "x": 0, "y": 0, "z": -15 },
-        { "x": 0, "y": 0, "z": 15 }
+        { "x": 0, "y": 2.4, "z": 0 },
+        { "x": -16, "y": 0, "z": -14 },
+        { "x": 16, "y": 0, "z": 14 },
+        { "x": -16, "y": 0, "z": 14 },
+        { "x": 16, "y": 0, "z": -14 },
+        { "x": 0, "y": 0, "z": -26 },
+        { "x": 0, "y": 0, "z": 26 }
       ]
     }
   }

@@ -78,8 +78,11 @@ export interface MapDefinition {
 export const MAP_DEFS: Record<MapId, MapDefinition> = mapsJson.maps as Record<MapId, MapDefinition>;
 
 export const MAP_LIST: MapDefinition[] = [
-  MAP_DEFS.battle_island,
   MAP_DEFS.white_room,
+  MAP_DEFS.abandoned_mansion,
+  MAP_DEFS.clock_tower,
+  MAP_DEFS.cs_mill,
+  MAP_DEFS.battle_island,
   MAP_DEFS.small_island,
   MAP_DEFS.tower_room,
   MAP_DEFS.jungle_ruins,

@@ -45,59 +45,14 @@ interface RoomLobbyScreenProps {
 
 /** Crisp stylized architectural mini-banner for each real ROOM GAMES map (no fake external images) */
 function MapPreviewBanner({ mapId, mapName }: { mapId: string; mapName: string }) {
-  const isWhite = mapId === 'white_room';
-  const isIsland = mapId === 'small_island' || mapId === 'battle_island';
-  const isTower = mapId === 'tower_room';
-
   return (
     <div className="relative h-16 lg:h-22 w-full overflow-hidden border border-white/25 bg-[#0e0e12]">
-      {isWhite ? (
-        <svg viewBox="0 0 260 96" className="w-full h-full block" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="wrSky" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#26262d" />
-              <stop offset="55%" stopColor="#d8d8de" />
-              <stop offset="100%" stopColor="#f4f4f6" />
-            </linearGradient>
-          </defs>
-          <rect width="260" height="96" fill="url(#wrSky)" />
-          <polygon points="0,78 260,78 260,96 0,96" fill="#18181d" />
-          {/* Raised open opposing rooms */}
-          <rect x="18" y="34" width="52" height="44" fill="#ffffff" stroke="#d4af37" strokeWidth="1.5" />
-          <rect x="24" y="42" width="16" height="36" fill="#2b2b33" />
-          <rect x="190" y="34" width="52" height="44" fill="#ffffff" stroke="#d4af37" strokeWidth="1.5" />
-          <rect x="220" y="42" width="16" height="36" fill="#2b2b33" />
-          {/* Open arena span line */}
-          <line x1="70" y1="74" x2="190" y2="74" stroke="#d4af37" strokeWidth="1" strokeDasharray="4 4" />
-        </svg>
-      ) : isIsland ? (
-        <svg viewBox="0 0 260 96" className="w-full h-full block" preserveAspectRatio="none">
-          <rect width="260" height="96" fill="#17171c" />
-          <rect y="58" width="260" height="38" fill="#0d0d10" />
-          <polygon points="28,62 90,38 175,38 232,62" fill="#2f2c22" stroke="#d4af37" strokeWidth="1.2" />
-          <rect x="108" y="24" width="44" height="22" fill="#1c1c21" stroke="#f2cf66" strokeWidth="1" />
-        </svg>
-      ) : isTower ? (
-        <svg viewBox="0 0 260 96" className="w-full h-full block" preserveAspectRatio="none">
-          <rect width="260" height="96" fill="#141418" />
-          <rect x="38" y="20" width="38" height="62" fill="#222228" stroke="#d4af37" strokeWidth="1.2" />
-          <rect x="184" y="20" width="38" height="62" fill="#222228" stroke="#d4af37" strokeWidth="1.2" />
-          <rect x="76" y="48" width="108" height="8" fill="#2d2614" stroke="#f2cf66" strokeWidth="1" />
-          <line x1="0" y1="82" x2="260" y2="82" stroke="#8c6d1f" strokeWidth="1.5" />
-        </svg>
-      ) : (
-        <svg viewBox="0 0 260 96" className="w-full h-full block" preserveAspectRatio="none">
-          <rect width="260" height="96" fill="#121216" />
-          <polygon points="0,84 48,36 96,84" fill="#1e1e24" stroke="#8c6d1f" strokeWidth="1" />
-          <polygon points="84,84 140,28 196,84" fill="#26241b" stroke="#d4af37" strokeWidth="1.2" />
-          <polygon points="168,84 218,40 260,84" fill="#1e1e24" stroke="#8c6d1f" strokeWidth="1" />
-        </svg>
-      )}
-
-      {/* Gold top-right corner diamond marker */}
+      <img
+        src={`/assets/maps/${mapId}.jpg`}
+        alt={mapName}
+        className="w-full h-full object-cover"
+      />
       <div className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rotate-45 bg-[#f2cf66] border border-[#050506]" />
-
-      {/* Bottom dark label strip matching reference #1 */}
       <div className="absolute inset-x-0 bottom-0 bg-[#050506]/85 border-t border-white/15 px-2.5 py-1 text-center">
         <span className="text-[11px] font-black tracking-wider uppercase text-white">
           {mapName}

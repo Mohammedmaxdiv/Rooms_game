@@ -26,7 +26,16 @@ const ALLOWED_MODES = new Map<string, number>([
   ['4v4', 8],
 ]);
 
-const ALLOWED_MAPS = new Set(['battle_island', 'white_room', 'small_island', 'tower_room', 'jungle_ruins']);
+const ALLOWED_MAPS = new Set([
+  'battle_island',
+  'white_room',
+  'small_island',
+  'tower_room',
+  'jungle_ruins',
+  'abandoned_mansion',
+  'clock_tower',
+  'cs_mill',
+]);
 const ALLOWED_CHARS = new Set([
   'swat_guy',
   'swat_ops',

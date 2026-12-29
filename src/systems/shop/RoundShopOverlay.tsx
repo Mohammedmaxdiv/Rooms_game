@@ -85,7 +85,7 @@ const WeaponThumb: React.FC<{ catalogId: WeaponDef['id']; alt: string }> = ({ ca
 };
 
 const ToolIcon: React.FC<{ icon: string; color: string }> = ({ icon, color }) => {
-  const cls = 'w-7 h-7 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]';
+  const cls = 'w-9 h-9 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]';
   const style = { color };
   switch (icon) {
     case 'gloo': return <Shield className={cls} style={style} />;
@@ -162,9 +162,9 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
             onReopen();
           }}
           dir="rtl"
-          className="px-3.5 py-2 rounded bg-[#0c1220]/90 border border-[#7dd3fc]/60 text-white text-xs font-black flex items-center gap-2 shadow-xl active:scale-95"
+          className="px-4 py-2.5 rounded-md bg-[#0c1220]/92 border-2 border-[#7dd3fc]/70 text-white text-sm font-black flex items-center gap-2.5 shadow-xl active:scale-95"
         >
-          <ShoppingCart className="w-4 h-4 text-[#facc15]" />
+          <ShoppingCart className="w-5 h-5 text-[#facc15]" />
           <span>شراء ({formatShopTimer(timeLeftSec)})</span>
           <span className="text-[#facc15] font-mono">{coins}</span>
         </button>
@@ -229,31 +229,31 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
 
   return (
     <>
-      {/* Main Left-Anchored Clash Squad Shop Panel (~68% width matching attached Free Fire CS reference) */}
+      {/* Enlarged Full-Readability Clash Squad Shop Panel */}
       <div
         dir="rtl"
-        className="fixed top-[3.1rem] left-0 bottom-[3.2rem] w-[70%] min-w-[420px] max-w-[820px] z-40 flex flex-col text-white shadow-2xl border border-white/30 bg-[#101520]/88 overflow-hidden"
+        className="fixed inset-x-2 top-2 bottom-2 sm:inset-x-4 sm:top-3 sm:bottom-3 max-w-[1180px] mx-auto z-40 flex flex-col text-white shadow-2xl border-2 border-white/35 bg-[#101520]/94 rounded-lg overflow-hidden"
       >
         {/* Icy-Blue to Indigo Gradient Header Bar */}
         <div
-          className="px-4 py-1.5 flex items-center justify-between shrink-0 border-b border-white/25"
+          className="px-5 py-2.5 flex items-center justify-between shrink-0 border-b border-white/25"
           style={{
             background:
-              'linear-gradient(90deg, rgba(40,62,108,0.95) 0%, rgba(108,142,196,0.92) 50%, rgba(44,68,116,0.95) 100%)',
+              'linear-gradient(90deg, rgba(40,62,108,0.96) 0%, rgba(108,142,196,0.94) 50%, rgba(44,68,116,0.96) 100%)',
           }}
         >
-          <div className="w-16 flex items-center gap-1.5">
+          <div className="w-20 flex items-center gap-1.5">
             {roomTheme === 'red' && redCubeActive && (
-              <span className="px-1.5 py-0.5 rounded bg-red-600/80 text-[10px] font-black text-white whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded bg-red-600/85 text-xs font-black text-white whitespace-nowrap">
                 {redCubeTimeLeftSec}ث
               </span>
             )}
           </div>
-          <div className="text-sm font-black tracking-wide text-white drop-shadow">
+          <div className="text-base sm:text-lg font-black tracking-wide text-white drop-shadow">
             المتجر
           </div>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs font-black text-white drop-shadow">
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-sm sm:text-base font-black text-white drop-shadow">
               {formatShopTimer(timeLeftSec)}
             </span>
             <button
@@ -263,25 +263,25 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                 onClose();
               }}
               aria-label="إغلاق المتجر"
-              className="w-6 h-6 flex items-center justify-center rounded bg-black/25 hover:bg-black/45 border border-white/30 text-white active:scale-95"
+              className="w-9 h-9 flex items-center justify-center rounded-md bg-black/30 hover:bg-black/50 border border-white/35 text-white active:scale-95 cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto px-3 py-2.5 space-y-3.5">
+        <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-4">
           {/* Perk Point Bar (نقطة ميزة) */}
-          <section className="rounded bg-gradient-to-l from-[#3c2d5e]/75 via-[#1c2334]/80 to-[#141a26]/85 border border-white/15 p-2">
-            <div className="flex items-center justify-between mb-1.5">
-              <div className="flex items-center gap-1.5 text-xs font-black text-[#fde68a]">
-                <span className="w-1 h-3.5 bg-[#facc15] inline-block" />
+          <section className="rounded-md bg-gradient-to-l from-[#3c2d5e]/75 via-[#1c2334]/80 to-[#141a26]/85 border border-white/15 p-3">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2 text-sm font-black text-[#fde68a]">
+                <span className="w-1.5 h-4 bg-[#facc15] inline-block" />
                 <span>حدد تقوية لهذه المباراة</span>
               </div>
-              <span className="text-[10px] font-bold text-[#c4b5fd]">نقطة ميزة</span>
+              <span className="text-xs font-bold text-[#c4b5fd]">نقطة ميزة</span>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-2.5">
               {CS_PERKS.map((pk) => {
                 const active = selectedPerk === pk.id;
                 const Icon = pk.Icon;
@@ -293,14 +293,14 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                       playUiTone('perk', sfxEnabled);
                       setSelectedPerk(pk.id);
                     }}
-                    className={`rounded px-2.5 py-2 flex items-center justify-between border transition-all active:scale-95 ${
+                    className={`rounded-md px-3.5 py-3 flex items-center justify-between border transition-all active:scale-95 cursor-pointer ${
                       active
-                        ? 'bg-[#2a243d]/90 border-[#facc15] shadow-[0_0_10px_rgba(250,204,21,0.3)]'
+                        ? 'bg-[#2a243d]/90 border-[#facc15] shadow-[0_0_12px_rgba(250,204,21,0.3)]'
                         : 'bg-[#171c28]/85 border-white/15 hover:border-white/35'
                     }`}
                   >
-                    <span className="text-[11px] font-black text-white">{pk.nameAr}</span>
-                    <Icon className="w-6 h-6 shrink-0" style={{ color: pk.color }} />
+                    <span className="text-xs sm:text-sm font-black text-white">{pk.nameAr}</span>
+                    <Icon className="w-7 h-7 shrink-0" style={{ color: pk.color }} />
                   </button>
                 );
               })}
@@ -309,12 +309,12 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
 
           {/* SECTION: سلاح (4-column wide rectangular cards matching Free Fire CS) */}
           <section>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <h3 className="text-xs font-black text-white flex items-center gap-1.5">
-                <span className="w-1 h-3.5 bg-[#facc15] inline-block" />
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                <span className="w-1.5 h-4 bg-[#facc15] inline-block" />
                 <span>سلاح</span>
               </h3>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 {(
                   [
                     { id: 'all', label: 'الكل' },
@@ -330,10 +330,10 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                       playUiTone('select', sfxEnabled);
                       setWeaponTab(t.id);
                     }}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+                    className={`px-3 py-1.5 rounded text-xs font-bold border transition-colors cursor-pointer ${
                       weaponTab === t.id
                         ? 'bg-[#38bdf8]/25 border-[#7dd3fc] text-white'
-                        : 'bg-[#1a202c]/80 border-white/15 text-white/70 hover:text-white'
+                        : 'bg-[#1a202c]/80 border-white/15 text-white/75 hover:text-white'
                     }`}
                   >
                     {t.label}
@@ -342,7 +342,7 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
               {filteredWeapons.map((w) => {
                 const owned = ownedShopWeaponIds.includes(w.id);
                 const equipped = equippedShopWeaponId === w.id;
@@ -361,13 +361,13 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                         setSelected({ kind: 'weapon', item: w });
                       }
                     }}
-                    className={`relative aspect-[2.05/1] rounded-[3px] border px-2 py-1 text-right flex flex-col justify-between overflow-hidden transition-all active:scale-[0.97] ${
+                    className={`relative min-h-[108px] sm:min-h-[126px] rounded-md border px-3 py-2 text-right flex flex-col justify-between overflow-hidden transition-all active:scale-[0.97] cursor-pointer ${
                       isSelected
-                        ? 'border-[#bae6fd] shadow-[inset_0_0_18px_rgba(125,211,252,0.5)]'
+                        ? 'border-[#bae6fd] shadow-[inset_0_0_20px_rgba(125,211,252,0.5)]'
                         : equipped
                           ? 'border-[#facc15]'
                           : canAfford
-                            ? 'border-white/20 hover:border-white/50'
+                            ? 'border-white/25 hover:border-white/55'
                             : 'border-white/10 opacity-60'
                     }`}
                     style={{
@@ -379,34 +379,34 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                     }}
                   >
                     <div className="flex items-center justify-between gap-1 z-10">
-                      <span className="text-[10px] font-black text-white truncate drop-shadow">
+                      <span className="text-xs sm:text-sm font-black text-white truncate drop-shadow">
                         {w.nameEn}
                       </span>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        {isFrost && <Snowflake className="w-3 h-3 text-[#bae6fd]" />}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isFrost && <Snowflake className="w-3.5 h-3.5 text-[#bae6fd]" />}
                         {w.builtinScope && (
-                          <span className="px-1 rounded bg-sky-500/80 text-[8px] font-black text-white">
+                          <span className="px-1.5 py-0.5 rounded bg-sky-500/85 text-[10px] font-black text-white">
                             {w.builtinScope}
                           </span>
                         )}
                         {equipped && (
-                          <span className="w-3.5 h-3.5 rounded-full bg-[#facc15] text-black flex items-center justify-center">
-                            <Check className="w-2.5 h-2.5 stroke-[3]" />
+                          <span className="w-4 h-4 rounded-full bg-[#facc15] text-black flex items-center justify-center">
+                            <Check className="w-3 h-3 stroke-[3]" />
                           </span>
                         )}
                       </div>
                     </div>
 
-                    <div className="absolute inset-x-2 top-3 bottom-3 flex items-center justify-center">
+                    <div className="absolute inset-x-3 top-6 bottom-6 flex items-center justify-center">
                       <WeaponThumb catalogId={w.catalogId} alt={w.nameEn} />
                     </div>
 
                     <div className="flex items-center justify-between z-10">
-                      <span className="text-[8.5px] font-bold text-white/65">
+                      <span className="text-[11px] font-bold text-white/75">
                         {w.armorPenPct > 0 ? `AP ${w.armorPenPct}%` : `DMG ${w.damage}`}
                       </span>
                       <span
-                        className={`text-[10px] font-black font-mono flex items-center gap-0.5 drop-shadow ${
+                        className={`text-xs sm:text-sm font-black font-mono flex items-center gap-1 drop-shadow ${
                           owned ? 'text-emerald-300' : canAfford ? 'text-white' : 'text-red-400'
                         }`}
                       >
@@ -415,7 +415,7 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                         ) : (
                           <>
                             <span>{w.price}</span>
-                            <span className="w-3 h-3 rounded-full bg-white text-[#101520] text-[7.5px] font-black inline-flex items-center justify-center">
+                            <span className="w-4 h-4 rounded-full bg-white text-[#101520] text-[9px] font-black inline-flex items-center justify-center">
                               $
                             </span>
                           </>
@@ -430,14 +430,14 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
 
           {/* SECTION: الدرع (3-column wide cards matching Free Fire CS) */}
           <section>
-            <h3 className="text-xs font-black text-white flex items-center gap-1.5 mb-2">
-              <span className="w-1 h-3.5 bg-[#facc15] inline-block" />
+            <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2 mb-2.5">
+              <span className="w-1.5 h-4 bg-[#facc15] inline-block" />
               <span>الدرع</span>
-              <span className="text-[9.5px] text-white/55 font-mono mr-auto">
+              <span className="text-xs text-white/65 font-mono mr-auto">
                 H Lv{helmetLevel} · V Lv{vestLevel} · B Lv{backpackLevel}
               </span>
             </h3>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {ARMOR_AND_BACKPACK_ITEMS.slice(0, 6).map((item) => {
                 const current =
                   item.kind === 'helmet'
@@ -460,24 +460,24 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                         setSelected({ kind: 'armor', item });
                       }
                     }}
-                    className={`relative aspect-[2.1/1] rounded-[3px] border px-2.5 py-1.5 text-right flex flex-col justify-between transition-all active:scale-95 ${
+                    className={`relative min-h-[100px] sm:min-h-[112px] rounded-md border px-3 py-2 text-right flex flex-col justify-between transition-all active:scale-95 cursor-pointer ${
                       isSelected
                         ? 'border-[#bae6fd] bg-[#2a4a75]/80'
                         : owned
                           ? 'border-emerald-400/50 bg-emerald-950/35'
-                          : 'border-white/20 bg-[#1a202c]/90 hover:border-white/45'
+                          : 'border-white/25 bg-[#1a202c]/90 hover:border-white/50'
                     }`}
                   >
-                    <div className="text-[10.5px] font-black text-white truncate">{item.nameAr}</div>
+                    <div className="text-xs sm:text-sm font-black text-white truncate">{item.nameAr}</div>
                     <div className="flex items-center justify-center">
                       <Shield
-                        className={`w-7 h-7 ${
+                        className={`w-9 h-9 ${
                           item.kind === 'helmet' ? 'text-sky-300' : 'text-amber-300'
                         }`}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[9.5px] font-bold">
-                      <span className="text-white/60">
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span className="text-white/70">
                         {item.mitigationPct ? `${item.mitigationPct}%` : `+${item.capacity ?? 0}`}
                       </span>
                       <span className={`font-mono ${owned ? 'text-emerald-300' : 'text-white'}`}>
@@ -492,11 +492,11 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
 
           {/* SECTION: قنبلة يدوية والأدوات (4-column wide cards with 0/3 quotas) */}
           <section>
-            <h3 className="text-xs font-black text-white flex items-center gap-1.5 mb-2">
-              <span className="w-1 h-3.5 bg-[#facc15] inline-block" />
+            <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2 mb-2.5">
+              <span className="w-1.5 h-4 bg-[#facc15] inline-block" />
               <span>قنبلة يدوية والأدوات</span>
             </h3>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {SHOP_TOOLS_ITEMS.map((tool) => {
                 const count = toolCounts[tool.id] ?? 0;
                 const quota = tool.id === 'gloo_wall' || tool.id === 'medkit' ? 3 : 1;
@@ -514,20 +514,20 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                         setSelected({ kind: 'tool', id: tool.id, nameAr: tool.nameAr, price: tool.price });
                       }
                     }}
-                    className={`relative aspect-[1.85/1] rounded-[3px] border px-2 py-1 text-right flex flex-col justify-between transition-all active:scale-95 ${
+                    className={`relative min-h-[96px] sm:min-h-[108px] rounded-md border px-3 py-2 text-right flex flex-col justify-between transition-all active:scale-95 cursor-pointer ${
                       isSelected
                         ? 'border-[#bae6fd] bg-[#2a4a75]/80'
                         : canAfford
-                          ? 'border-white/20 bg-[#1a202c]/90 hover:border-white/45'
+                          ? 'border-white/25 bg-[#1a202c]/90 hover:border-white/50'
                           : 'border-white/10 bg-[#141822]/75 opacity-55'
                     }`}
                   >
-                    <div className="text-[9.5px] font-black text-white truncate">{tool.nameAr}</div>
+                    <div className="text-xs font-black text-white truncate">{tool.nameAr}</div>
                     <div className="flex items-center justify-center">
                       <ToolIcon icon={tool.icon} color={tool.accentHex} />
                     </div>
-                    <div className="flex items-center justify-between text-[9px] font-mono">
-                      <span className="text-white/65">
+                    <div className="flex items-center justify-between text-xs font-mono">
+                      <span className="text-white/75">
                         {count}/{quota}
                       </span>
                       <span className="font-black text-white">{tool.price}</span>
@@ -540,12 +540,12 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
 
           {/* SECTION: أسلحة نادرة (Lobby-Store gated) */}
           <section>
-            <h3 className="text-xs font-black text-white flex items-center gap-1.5 mb-2">
-              <span className="w-1 h-3.5 bg-[#facc15] inline-block" />
-              <Sparkles className="w-3.5 h-3.5 text-[#facc15]" />
+            <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2 mb-2.5">
+              <span className="w-1.5 h-4 bg-[#facc15] inline-block" />
+              <Sparkles className="w-4 h-4 text-[#facc15]" />
               <span>أسلحة نادرة</span>
             </h3>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {rareWeapons.map((w) => {
                 const unlockedInLobby = ownedLobbyWeapons.includes(w.catalogId);
                 return (
@@ -557,22 +557,22 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                       playUiTone('buy', sfxEnabled);
                       onBuyWeapon(w);
                     }}
-                    className={`relative aspect-[2.05/1] rounded-[3px] border px-2 py-1 text-right flex flex-col justify-between ${
+                    className={`relative min-h-[104px] sm:min-h-[118px] rounded-md border px-3 py-2 text-right flex flex-col justify-between ${
                       !unlockedInLobby
                         ? 'border-white/15 bg-[#121622]/85 opacity-60 cursor-not-allowed'
-                        : 'border-[#facc15]/50 bg-[#2a2210]/70 hover:border-[#facc15]'
+                        : 'border-[#facc15]/55 bg-[#2a2210]/70 hover:border-[#facc15] cursor-pointer'
                     }`}
                   >
-                    <div className="text-[9.5px] font-black text-amber-100 truncate z-10">{w.nameEn}</div>
-                    <div className="absolute inset-x-2 top-3 bottom-3 flex items-center justify-center">
+                    <div className="text-xs font-black text-amber-100 truncate z-10">{w.nameEn}</div>
+                    <div className="absolute inset-x-3 top-6 bottom-6 flex items-center justify-center">
                       <WeaponThumb catalogId={w.catalogId} alt={w.nameEn} />
                       {!unlockedInLobby && (
-                        <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
-                          <Lock className="w-4 h-4 text-white/80" />
+                        <div className="absolute inset-0 bg-black/55 flex items-center justify-center rounded">
+                          <Lock className="w-5 h-5 text-white/80" />
                         </div>
                       )}
                     </div>
-                    <div className="text-[8.5px] font-bold text-amber-200 z-10">
+                    <div className="text-xs font-bold text-amber-200 z-10">
                       {unlockedInLobby ? `${w.price} $` : 'مقفل'}
                     </div>
                   </button>
@@ -581,14 +581,14 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
             </div>
           </section>
 
-          {/* Compact Attachments, Vending & Loadout */}
-          <section className="pb-2 space-y-2.5">
+          {/* Attachments, Vending & Loadout */}
+          <section className="pb-2 space-y-3">
             <div>
-              <h4 className="text-[11px] font-black text-white flex items-center gap-1.5 mb-1.5">
-                <span className="w-1 h-3 bg-[#facc15] inline-block" />
+              <h4 className="text-sm font-black text-white flex items-center gap-2 mb-2">
+                <span className="w-1.5 h-3.5 bg-[#facc15] inline-block" />
                 <span>إضافات وماكينة البيع</span>
               </h4>
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[...SHOP_ATTACHMENTS.slice(0, 4), ...SHOP_SPECIAL_MODS.slice(0, 2), ...VENDING_MACHINE_ITEMS.slice(0, 2)].map((it) => (
                   <button
                     key={it.id}
@@ -598,25 +598,25 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                       playUiTone('buy', sfxEnabled);
                       onBuyTool(it.id, it.price);
                     }}
-                    className="rounded-[3px] border border-white/15 bg-[#1a202c]/85 px-2 py-1 text-right hover:border-[#facc15]/60 disabled:opacity-45"
+                    className="rounded-md border border-white/15 bg-[#1a202c]/85 px-3 py-2 text-right hover:border-[#facc15]/60 disabled:opacity-45 cursor-pointer"
                   >
-                    <div className="text-[9px] font-bold text-white truncate">{it.nameAr}</div>
-                    <div className="text-[8.5px] font-mono text-[#facc15]">{it.price}</div>
+                    <div className="text-xs font-bold text-white truncate">{it.nameAr}</div>
+                    <div className="text-xs font-mono text-[#facc15]">{it.price}</div>
                   </button>
                 ))}
               </div>
             </div>
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <h4 className="text-[11px] font-black text-white flex items-center gap-1.5">
-                  <span className="w-1 h-3 bg-[#facc15] inline-block" />
+              <div className="flex items-center justify-between mb-1.5">
+                <h4 className="text-sm font-black text-white flex items-center gap-2">
+                  <span className="w-1.5 h-3.5 bg-[#facc15] inline-block" />
                   <span>العتاد (Loadout)</span>
                 </h4>
-                <span className="text-[9.5px] text-[#facc15] font-bold">
+                <span className="text-xs text-[#facc15] font-bold">
                   {selectedLoadoutIds.length} / 2
                 </span>
               </div>
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {LOADOUT_8_ITEMS.map((l) => {
                   const active = selectedLoadoutIds.includes(l.id);
                   return (
@@ -624,13 +624,13 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                       key={l.id}
                       type="button"
                       onClick={() => toggleLoadoutId(l.id)}
-                      className={`rounded-[3px] border px-2 py-1 text-right ${
+                      className={`rounded-md border px-3 py-2 text-right cursor-pointer ${
                         active
                           ? 'bg-[#facc15]/20 border-[#facc15] text-[#fef08a]'
                           : 'bg-[#1a202c]/80 border-white/15 text-white/75'
                       }`}
                     >
-                      <div className="text-[9px] font-bold truncate">{l.nameAr}</div>
+                      <div className="text-xs font-bold truncate">{l.nameAr}</div>
                     </button>
                   );
                 })}
@@ -640,10 +640,10 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
         </div>
 
         {/* Bottom Clash Squad Shop Footer (Gold coins + Undo + Buy button) */}
-        <div className="px-3 py-2 border-t border-white/20 bg-[#0d111a]/95 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded bg-[#181f2c] border border-[#facc15]/40 text-[#facc15] text-sm font-black font-mono">
-              <span className="w-4 h-4 rounded-full bg-[#facc15] text-[#101520] text-[10px] font-black inline-flex items-center justify-center">
+        <div className="px-4 py-3 border-t border-white/25 bg-[#0d111a]/95 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 px-4 py-2 rounded-md bg-[#181f2c] border border-[#facc15]/45 text-[#facc15] text-base sm:text-lg font-black font-mono">
+              <span className="w-5 h-5 rounded-full bg-[#facc15] text-[#101520] text-xs font-black inline-flex items-center justify-center">
                 $
               </span>
               <span>{coins}</span>
@@ -655,9 +655,9 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                 setSelected(null);
               }}
               aria-label="تراجع"
-              className="w-12 h-8 rounded bg-[#272f3f] hover:bg-[#333e54] border border-white/20 flex items-center justify-center text-white/85 active:scale-95"
+              className="w-14 h-11 rounded-md bg-[#272f3f] hover:bg-[#333e54] border border-white/25 flex items-center justify-center text-white/90 active:scale-95 cursor-pointer"
             >
-              <Undo2 className="w-4 h-4" />
+              <Undo2 className="w-5 h-5" />
             </button>
           </div>
 
@@ -665,9 +665,9 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
             type="button"
             disabled={!canBuySelected}
             onClick={handleConfirmPurchase}
-            className={`min-w-[150px] h-8 px-6 rounded text-xs font-black tracking-wide transition-all active:scale-95 border ${
+            className={`min-w-[180px] h-11 px-8 rounded-md text-sm sm:text-base font-black tracking-wide transition-all active:scale-95 border cursor-pointer ${
               canBuySelected
-                ? 'bg-gradient-to-b from-[#fde047] to-[#eab308] text-[#090d16] border-[#fef9c3] shadow-[0_0_12px_rgba(250,204,21,0.45)]'
+                ? 'bg-gradient-to-b from-[#fde047] to-[#eab308] text-[#090d16] border-[#fef9c3] shadow-[0_0_16px_rgba(250,204,21,0.45)]'
                 : 'bg-[#2a3140] text-white/45 border-white/15 cursor-not-allowed'
             }`}
           >
@@ -676,10 +676,10 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
         </div>
       </div>
 
-      {/* Right-Side Mini Perk Buff Toast matching Free Fire CS Screenshot */}
+      {/* Right-Side Mini Perk Buff Toast (wide screens only so it never overlaps enlarged shop) */}
       <div
         dir="rtl"
-        className="fixed top-[5.8rem] right-3 z-35 w-44 rounded bg-[#0c1220]/86 border border-[#38bdf8]/45 px-2.5 py-2 pointer-events-none shadow-lg"
+        className="hidden xl:block fixed top-[5.8rem] right-3 z-35 w-44 rounded bg-[#0c1220]/86 border border-[#38bdf8]/45 px-2.5 py-2 pointer-events-none shadow-lg"
       >
         <div className="flex items-center justify-between text-[11px] font-black text-white">
           <span>{perkObj.nameAr}</span>

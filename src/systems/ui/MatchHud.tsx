@@ -1038,6 +1038,34 @@ export const MatchHud = memo(function MatchHud({
               </div>
             );
           })()}
+
+          {/* Compact Reload Progress Bar right beneath center reticle */}
+          {hud.isReloading && (
+            <div className="fixed left-1/2 top-[calc(50%+30px)] -translate-x-1/2 flex flex-col items-center gap-0.5 pointer-events-none">
+              <div className="w-20 h-1.5 rounded-full bg-[#070916]/85 border border-white/30 overflow-hidden shadow">
+                <div
+                  className="h-full bg-gradient-to-r from-[#fbbf24] to-white transition-[width] duration-75"
+                  style={{ width: `${Math.round((hud.reloadProgress01 ?? 0) * 100)}%` }}
+                />
+              </div>
+              <span className="text-[8px] font-mono font-black text-[#fbbf24] tracking-wider drop-shadow">
+                {isAr ? 'جاري التلقيم' : 'RELOADING'} {Math.round((hud.reloadProgress01 ?? 0) * 100)}%
+              </span>
+            </div>
+          )}
+
+          {/* Pulsing Frag Grenade Proximity Warning */}
+          {hud.grenadeDangerDistM !== null && (
+            <div
+              data-testid="hud-grenade-warning"
+              className="fixed left-1/2 top-[calc(50%+54px)] -translate-x-1/2 px-2.5 py-0.5 rounded bg-[#991b1b]/95 border border-[#fca5a5] text-white flex items-center gap-1 shadow-lg animate-pulse pointer-events-none"
+            >
+              <Bomb className="w-3.5 h-3.5 text-[#fef08a]" />
+              <span className="text-[10px] font-mono font-black tracking-tight">
+                {hud.grenadeDangerDistM.toFixed(1)}m
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -1181,14 +1209,96 @@ export const MatchHud = memo(function MatchHud({
         </div>
       )}
 
-      {/* Kill / Round Banners */}
-      {hud.killBanner && (
-        <div className="fixed top-[4.65rem] left-1/2 -translate-x-1/2 rg-panel px-4 py-1 text-xs font-extrabold text-[#f2cf66] pointer-events-none z-[22]">
-          {isAr ? `تم الإقصاء: ${hud.killBanner}` : `ELIMINATED: ${hud.killBanner}`}
+      {/* Live Kill Feed (top-right inside combat zone, max 3 entries) */}
+      {hud.killFeed && hud.killFeed.length > 0 && (
+        <div
+          data-testid="hud-kill-feed"
+          className="fixed right-[156px] sm:right-[188px] top-[94px] flex flex-col items-end gap-1 pointer-events-none z-[22]"
+        >
+          {hud.killFeed.slice(0, 3).map((kf) => (
+            <div
+              key={kf.id}
+              style={{ opacity: kf.age > 3.6 ? Math.max(0, 1 - (kf.age - 3.6) / 0.9) : 1 }}
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070916]/85 border border-white/20 text-[9.5px] font-bold shadow-md whitespace-nowrap"
+            >
+              <span className={kf.attackerTeam === 'alpha' ? 'text-[#60a5fa]' : 'text-[#fb923c]'}>
+                {kf.attackerName}
+              </span>
+              <span className="flex items-center gap-0.5 text-white/85">
+                {kf.isKnockdown ? (
+                  <span className="text-[8px] font-black text-[#fbbf24]">KD</span>
+                ) : (
+                  <Skull className="w-2.5 h-2.5 text-white/90" />
+                )}
+                {kf.isHeadshot && (
+                  <span className="text-[8px] font-black text-[#ff3b3b]">HS</span>
+                )}
+              </span>
+              <span className={kf.victimTeam === 'alpha' ? 'text-[#93c5fd]' : 'text-[#fdba74]'}>
+                {kf.victimName}
+              </span>
+            </div>
+          ))}
         </div>
       )}
+
+      {/* Streak / Knockdown / Elimination Banners */}
+      {hud.streakLabel ? (
+        <div
+          data-testid="hud-streak-banner"
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="fixed top-[4.55rem] left-1/2 -translate-x-1/2 px-5 py-1 bg-gradient-to-r from-[#7f1d1d]/0 via-[#b91c1c]/95 to-[#7f1d1d]/0 border-y border-[#fbbf24]/80 flex items-center gap-2 pointer-events-none z-[23] drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]"
+        >
+          {hud.streakCount >= 2 && (
+            <span className="px-1.5 py-0.5 rounded bg-[#fbbf24] text-[#070916] font-mono text-[10px] font-black leading-none">
+              x{hud.streakCount}
+            </span>
+          )}
+          <span className="text-xs sm:text-sm font-black tracking-wider text-[#fef08a] whitespace-nowrap">
+            {hud.streakLabel}
+          </span>
+        </div>
+      ) : (
+        hud.killBanner && (
+          <div className="fixed top-[4.65rem] left-1/2 -translate-x-1/2 rg-panel px-4 py-1 text-xs font-extrabold text-[#f2cf66] pointer-events-none z-[22]">
+            {isAr ? `تم الإقصاء: ${hud.killBanner}` : `ELIMINATED: ${hud.killBanner}`}
+          </div>
+        )
+      )}
+
       {hud.roundTransitionText && (() => {
-        const isVictory = /نصر|فوز|victory|win/i.test(hud.roundTransitionText);
+        if (hud.isBooyah) {
+          return (
+            <div
+              data-testid="hud-booyah-banner"
+              className="fixed top-[24%] inset-x-0 flex flex-col items-center pointer-events-none z-[28]"
+            >
+              <div
+                className="w-[min(94vw,640px)] px-8 py-4 flex flex-col items-center justify-center border-y-2 border-[#fef08a] shadow-[0_12px_40px_rgba(245,158,11,0.5)]"
+                style={{
+                  background:
+                    'linear-gradient(90deg, rgba(180,83,9,0) 0%, rgba(217,119,6,0.92) 18%, rgba(251,191,36,0.98) 50%, rgba(217,119,6,0.92) 82%, rgba(180,83,9,0) 100%)',
+                }}
+              >
+                <div className="text-3xl sm:text-5xl font-black italic tracking-widest text-[#070916] drop-shadow-[0_2px_0_rgba(255,255,255,0.75)]">
+                  BOOYAH!
+                </div>
+                <div
+                  dir={isAr ? 'rtl' : 'ltr'}
+                  className="mt-1 text-sm sm:text-base font-black text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]"
+                >
+                  {hud.roundTransitionText}
+                </div>
+                <div className="mt-1 flex items-center gap-6 font-mono text-2xl sm:text-3xl font-black text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                  <span>{hud.alphaScore}</span>
+                  <span className="text-white/75 text-lg">-</span>
+                  <span>{hud.bravoScore}</span>
+                </div>
+              </div>
+            </div>
+          );
+        }
+        const isVictory = /نصر|فوز|victory|win|booyah/i.test(hud.roundTransitionText);
         return (
           <div className="fixed top-[28%] inset-x-0 flex flex-col items-center pointer-events-none z-[24]">
             {isVictory && (
@@ -1436,6 +1546,19 @@ export const MatchHud = memo(function MatchHud({
                   <div
                     className="h-full bg-[#fbbf24] transition-[width] duration-150"
                     style={{ width: `${Math.min(100, (hud.armor / hud.maxArmor) * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+            {hud.ep > 0 && (
+              <div className="flex items-center gap-2" data-testid="hud-ep-bar">
+                <span className="text-[9px] font-mono font-black text-[#fbbf24] leading-none whitespace-nowrap drop-shadow" dir="ltr">
+                  EP {hud.ep}/{hud.maxEp}
+                </span>
+                <div className="w-36 sm:w-48 h-[4px] bg-black/65 border border-[#fbbf24]/30 rounded-[2px] overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#f59e0b] to-[#fde047] transition-[width] duration-150"
+                    style={{ width: `${Math.min(100, (hud.ep / Math.max(1, hud.maxEp)) * 100)}%` }}
                   />
                 </div>
               </div>
@@ -2066,6 +2189,34 @@ export const MatchHud = memo(function MatchHud({
             >
               {hud.activeGlooCount}/4
             </span>
+          </button>
+
+          {/* Smart Fast-Gloo 1-Tap Toggle Chip beside Gloo Button */}
+          <button
+            type="button"
+            data-testid="hud-fast-gloo-btn"
+            style={{
+              position: 'fixed',
+              left: `calc(${layout.gloo.xPct}% + ${Math.round(30 * layout.gloo.scale)}px)`,
+              top: `calc(${layout.gloo.yPct}% - ${Math.round(22 * layout.gloo.scale)}px)`,
+              transform: `translate(-50%, -50%) scale(${layout.gloo.scale})`,
+              opacity: layout.gloo.opacity,
+            }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              playUiTone('select', true);
+              onInput({ toggleFastGlooQueued: true });
+            }}
+            className={`w-7 h-7 rounded-full flex items-center justify-center border cursor-pointer touch-none z-[31] shadow-md ${
+              hud.fastGlooEnabled
+                ? 'bg-[#fbbf24] text-[#070916] border-white'
+                : 'bg-[#0b1024]/90 text-[#c084fc] border-[#8b5cf6]/65'
+            }`}
+            aria-label={isAr ? 'جلو سريع' : 'Fast Gloo'}
+            title={isAr ? 'تفعيل الجلو السريع بنقرة واحدة' : '1-Tap Fast Gloo'}
+          >
+            <Zap className="w-3.5 h-3.5" />
           </button>
 
           {/* Compact Gloo Preview Confirm / Cancel Strip */}

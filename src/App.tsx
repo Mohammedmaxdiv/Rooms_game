@@ -873,6 +873,52 @@ export default function App() {
                 <h2 className="text-lg font-extrabold text-white">
                   {isAr ? 'إيقاف مؤقت' : 'Paused'}
                 </h2>
+                <div className="bg-[#121217] border border-white/15 rounded-xl p-3 space-y-2.5 text-start">
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] font-bold text-white mb-1">
+                      <span>{isAr ? 'حساسية الكاميرا' : 'Camera Speed'}</span>
+                      <span className="font-mono text-[#f2cf66]">
+                        {settings.sensCamera ?? 80}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={200}
+                      step={1}
+                      dir="ltr"
+                      value={settings.sensCamera ?? 80}
+                      onChange={(e) =>
+                        store.updateSettings({ sensCamera: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#f2cf66] cursor-pointer"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] font-bold text-white mb-1">
+                      <span>{isAr ? 'حساسية عام' : 'General Sensitivity'}</span>
+                      <span className="font-mono text-[#f2cf66]">
+                        {settings.sensGeneral}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={200}
+                      step={1}
+                      dir="ltr"
+                      value={settings.sensGeneral}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        store.updateSettings({
+                          sensGeneral: val,
+                          sensitivity: Number((val / 100).toFixed(2)),
+                        });
+                      }}
+                      className="w-full accent-[#f2cf66] cursor-pointer"
+                    />
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => {

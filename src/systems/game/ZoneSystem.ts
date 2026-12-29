@@ -50,7 +50,7 @@ export class ZoneSystem {
     this.scene = scene;
     // Exact spec: 250m diameter (125m radius) on battle_island; proportional on smaller rooms
     this.initialRadius =
-      mapId === 'battle_island' ? 125 : Math.max(24, arenaHalfSize * 1.45);
+      mapId === 'battle_island' ? 148 : Math.max(30, arenaHalfSize * 1.35);
     this.currentRadius = this.initialRadius;
     this.targetRadius = Math.max(MIN_FINAL_RADIUS, this.initialRadius * SHRINK_RATIO);
     this.startRadiusAtShrink = this.initialRadius;

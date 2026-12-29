@@ -49,6 +49,7 @@ interface SettingsModalProps {
 type SideCategory = 'in_match' | 'display' | 'sound' | 'network' | 'language';
 type InMatchSubTab = 'hud' | 'controls' | 'sensitivity' | 'autopickup' | 'vibration';
 type SensKey =
+  | 'sensCamera'
   | 'sensGeneral'
   | 'sensRedDot'
   | 'sens2x'
@@ -60,6 +61,7 @@ type SensPresetId = 'default' | 'high' | 'low' | 'pro';
 
 const SENS_PRESETS: Record<SensPresetId, Record<SensKey, number>> = {
   default: {
+    sensCamera: 80,
     sensGeneral: 100,
     sensRedDot: 100,
     sens2x: 90,
@@ -68,6 +70,7 @@ const SENS_PRESETS: Record<SensPresetId, Record<SensKey, number>> = {
     sensFreeCam: 70,
   },
   high: {
+    sensCamera: 145,
     sensGeneral: 172,
     sensRedDot: 175,
     sens2x: 156,
@@ -76,6 +79,7 @@ const SENS_PRESETS: Record<SensPresetId, Record<SensKey, number>> = {
     sensFreeCam: 78,
   },
   low: {
+    sensCamera: 45,
     sensGeneral: 65,
     sensRedDot: 70,
     sens2x: 60,
@@ -84,6 +88,7 @@ const SENS_PRESETS: Record<SensPresetId, Record<SensKey, number>> = {
     sensFreeCam: 45,
   },
   pro: {
+    sensCamera: 115,
     sensGeneral: 145,
     sensRedDot: 130,
     sens2x: 112,
@@ -481,6 +486,13 @@ export function SettingsModal({
 
   const sensRows: { key: SensKey; label: string; caption: string }[] = [
     {
+      key: 'sensCamera',
+      label: isAr ? 'حساسية الكاميرا' : 'Camera Speed',
+      caption: isAr
+        ? 'يتحكم بسرعة تحريك الكاميرا بالكامل (عام ومع المنظار)'
+        : 'Master speed control for camera rotation (hipfire & scoped)',
+    },
+    {
       key: 'sensGeneral',
       label: isAr ? 'عام' : 'General',
       caption: isAr
@@ -859,7 +871,7 @@ export function SettingsModal({
                 {/* 6 Tactile Rows (0 - 200) — guaranteed single-screen fit on 844x390 */}
                 <div className="flex flex-col gap-1 lg:gap-2">
                   {sensRows.map((row) => {
-                    const value = settings[row.key] ?? 100;
+                    const value = settings[row.key] ?? (row.key === 'sensCamera' ? 80 : 100);
                     const active = activeSensKey === row.key;
                     const pct = (value / 200) * 100;
                     return (

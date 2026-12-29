@@ -52,10 +52,10 @@ function ridgeHill(
 }
 
 /**
- * Analytical deterministic 300×300m Battle Royale HeightMap (`battle_island`).
- * Coordinates span x,z in [-150, +150] (with coastal water border beyond ±148).
+ * Analytical deterministic 350×350m Battle Royale HeightMap (`battle_island`).
+ * Coordinates span x,z in [-175, +175] (with coastal water border beyond ±172).
  * Engineered zones:
- * - Center Flat City Plateau (y = 2.0m, 0°–4° slope)
+ * - Center Flat City Plateau (y = 2.0m, 0°–4° slope) + East Port Container Pad
  * - East & West Gentle Rolling Hills (5°–15° slope)
  * - North-West Medium Mountain Ridge (15°–30° slope) & North-East Steep Ridge (30°–45° slope)
  * - South Coastal Beach & Shoreline sloping down to sea level (-0.45m)
@@ -64,28 +64,30 @@ export function getBattleIslandHeight(x: number, z: number): number {
   let h = 2.0;
 
   const wave =
-    Math.sin(x * 0.032) * Math.cos(z * 0.028) * 0.65 +
-    Math.sin((x + z) * 0.055) * 0.22;
+    Math.sin(x * 0.028) * Math.cos(z * 0.026) * 0.62 +
+    Math.sin((x + z) * 0.048) * 0.2;
 
-  // 1. Flat City Basin Mask (x in [-48, 48], z in [-34, 48]) -> flat at 2.0m for clean streets & buildings
-  const cityMaskX = 1 - smoothstep(42, 60, Math.abs(x));
+  // 1. Flat City Basin Mask (x in [-56, 56], z in [-40, 56]) + East Industrial Port Pad (x in [68, 134], z in [-34, 34])
+  const cityMaskX = 1 - smoothstep(48, 66, Math.abs(x));
   const cityMaskZ =
-    z >= 0 ? 1 - smoothstep(40, 58, z) : 1 - smoothstep(28, 46, -z);
-  const flatCityFactor = cityMaskX * cityMaskZ;
+    z >= 0 ? 1 - smoothstep(46, 66, z) : 1 - smoothstep(34, 54, -z);
+  const portMaskX = (1 - smoothstep(24, 38, Math.abs(x - 100))) * smoothstep(62, 74, x);
+  const portMaskZ = 1 - smoothstep(24, 38, Math.abs(z));
+  const flatCityFactor = Math.max(cityMaskX * cityMaskZ, portMaskX * portMaskZ);
 
-  // 2. Gentle Hills Zone (5°–15°): West Hill, East Hill, South-East Bluff
-  const hWestHill = gaussHill(x, z, -96, 4, 7.6, 24, 28);
-  const hWestKnoll = gaussHill(x, z, -88, -42, 6.2, 22, 22);
-  const hEastHill = gaussHill(x, z, 108, 52, 8.2, 25, 27);
-  const hEastKnoll = gaussHill(x, z, 72, 68, 5.4, 24, 22);
+  // 2. Gentle Hills Zone (5°–15°): West Hill, South-East Bluff, North-East Shoulder
+  const hWestHill = gaussHill(x, z, -112, 6, 8.2, 26, 30);
+  const hWestKnoll = gaussHill(x, z, -100, -48, 6.6, 24, 24);
+  const hEastHill = gaussHill(x, z, 122, 64, 8.6, 26, 28);
+  const hEastKnoll = gaussHill(x, z, 82, 78, 5.6, 24, 22);
 
   // 3. Medium Mountain Ridge (15°–30°): North-West & Central-North foothills
-  const hMedMountain = ridgeHill(x, z, -68, -98, 16.5, 23, 21, 13.8);
-  const hMidMountain = ridgeHill(x, z, 4, -104, 15.2, 24, 20, 12.6);
+  const hMedMountain = ridgeHill(x, z, -78, -114, 17.2, 25, 23, 14.2);
+  const hMidMountain = ridgeHill(x, z, 6, -120, 15.8, 26, 22, 13.0);
 
   // 4. Steep Mountain Peak (30°–45°): North-East rocky mountain
-  const hSteepMountain = ridgeHill(x, z, 84, -96, 23.0, 18.4, 18.2, 18.2);
-  const hNorthShoulder = ridgeHill(x, z, 114, -64, 13.4, 19, 20, 10.5);
+  const hSteepMountain = ridgeHill(x, z, 96, -112, 23.5, 20.0, 20.0, 18.6);
+  const hNorthShoulder = ridgeHill(x, z, 132, -74, 13.8, 21, 22, 10.8);
 
   const hillsAndMountains =
     wave + hWestHill + hWestKnoll + hEastHill + hEastKnoll + hMedMountain + hMidMountain + hSteepMountain + hNorthShoulder;
@@ -93,15 +95,15 @@ export function getBattleIslandHeight(x: number, z: number): number {
   h += hillsAndMountains * (1 - flatCityFactor);
 
   // 5. Coastal Lowlands & Ocean Drop-off
-  const southBeachT = smoothstep(74, 136, z);
+  const southBeachT = smoothstep(92, 160, z);
   h = h * (1 - southBeachT) + -0.45 * southBeachT;
 
   const rimDist = Math.max(Math.abs(x), Math.abs(z));
-  const outerDropT = smoothstep(134, 156, rimDist);
+  const outerDropT = smoothstep(156, 180, rimDist);
   h = h * (1 - outerDropT) + -0.55 * outerDropT;
 
-  if (z > 82 && z < 134 && outerDropT < 0.7) {
-    h += Math.sin(x * 0.06) * 0.25 * (1 - southBeachT * 0.7);
+  if (z > 98 && z < 156 && outerDropT < 0.7) {
+    h += Math.sin(x * 0.055) * 0.25 * (1 - southBeachT * 0.7);
   }
 
   return h;
@@ -135,12 +137,12 @@ export function classifyBattleIslandTerrain(
   if (height <= -0.08) {
     return { zone: 'water', surface: 'sand' };
   }
-  const nearBeach = height < 1.35 || z > 82 || Math.max(Math.abs(x), Math.abs(z)) > 130;
+  const nearBeach = height < 1.35 || z > 98 || Math.max(Math.abs(x), Math.abs(z)) > 152;
   if (nearBeach && height < 2.2) {
     return { zone: 'coast', surface: 'sand' };
   }
-  if (Math.abs(x) <= 50 && z >= -34 && z <= 50) {
-    const onRoad = Math.abs(x) < 5.2 || Math.abs(z - 6) < 5.2;
+  if ((Math.abs(x) <= 58 && z >= -42 && z <= 58) || (x >= 68 && x <= 132 && Math.abs(z) <= 32)) {
+    const onRoad = Math.abs(x) < 5.6 || Math.abs(z - 6) < 5.6 || (x >= 68 && x <= 132 && Math.abs(z) <= 28);
     return { zone: 'city', surface: onRoad ? 'asphalt' : 'dirt' };
   }
   if (z < -56 || height > 10.2 || slopeDeg >= 16) {

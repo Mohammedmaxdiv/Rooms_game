@@ -31,6 +31,9 @@ export type ExtendedGameModeId =
 
 export type ExtendedMapId =
   | 'white_room'
+  | 'abandoned_mansion'
+  | 'clock_tower'
+  | 'cs_mill'
   | 'bermuda'
   | 'bermuda_remastered'
   | 'purgatory'
@@ -81,16 +84,19 @@ export const EXTENDED_MODES: ExtendedModeDef[] = [
 ];
 
 export const EXTENDED_MAPS: ExtendedMapDef[] = [
-  { id: 'white_room', nameAr: 'الروم الأبيض', nameEn: 'White Room', badgeAr: 'بدون مكعب', legacyMapId: 'white_room', roomTheme: 'white' },
-  { id: 'bermuda', nameAr: 'Bermuda', nameEn: 'Bermuda', badgeAr: 'روم أحمر', legacyMapId: 'battle_island', roomTheme: 'red' },
-  { id: 'bermuda_remastered', nameAr: 'Bermuda Remastered', nameEn: 'Bermuda Remastered', badgeAr: 'روم أحمر', legacyMapId: 'battle_island', roomTheme: 'red' },
-  { id: 'purgatory', nameAr: 'Purgatory', nameEn: 'Purgatory', badgeAr: 'روم أحمر', legacyMapId: 'small_island', roomTheme: 'red' },
-  { id: 'kalahari', nameAr: 'Kalahari', nameEn: 'Kalahari', badgeAr: 'روم أحمر', legacyMapId: 'battle_island', roomTheme: 'red' },
-  { id: 'alpine', nameAr: 'Alpine', nameEn: 'Alpine', badgeAr: 'روم أحمر', legacyMapId: 'tower_room', roomTheme: 'red' },
-  { id: 'nexterra', nameAr: 'NeXTerra', nameEn: 'NeXTerra', badgeAr: 'روم أحمر', legacyMapId: 'tower_room', roomTheme: 'red' },
-  { id: 'solara', nameAr: 'Solara', nameEn: 'Solara', badgeAr: 'روم أحمر', legacyMapId: 'small_island', roomTheme: 'red' },
-  { id: 'iron_dome', nameAr: 'Iron Dome (Lone Wolf)', nameEn: 'Iron Dome (Lone Wolf)', badgeAr: 'روم أحمر', legacyMapId: 'tower_room', roomTheme: 'red' },
-  { id: 'frost_castle', nameAr: 'Frost Castle (CS)', nameEn: 'Frost Castle (CS)', badgeAr: 'روم أحمر', legacyMapId: 'jungle_ruins', roomTheme: 'red' },
+  { id: 'white_room', nameAr: 'أرض الهروب', nameEn: 'Escape Grounds', badgeAr: 'بدون مكعب', legacyMapId: 'white_room', roomTheme: 'white' },
+  { id: 'abandoned_mansion', nameAr: 'المنزل المهجور', nameEn: 'Abandoned Mansion', badgeAr: 'كلاش سكواد', legacyMapId: 'abandoned_mansion', roomTheme: 'red' },
+  { id: 'clock_tower', nameAr: 'برج الساعة (CS)', nameEn: 'Clock Tower (CS)', badgeAr: 'كلاش سكواد', legacyMapId: 'clock_tower', roomTheme: 'red' },
+  { id: 'cs_mill', nameAr: 'طاحونة الحاويات (CS)', nameEn: 'Industrial Mill (CS)', badgeAr: 'كلاش سكواد', legacyMapId: 'cs_mill', roomTheme: 'red' },
+  { id: 'bermuda', nameAr: 'جزيرة الموت', nameEn: 'Death Island', badgeAr: 'روم أحمر', legacyMapId: 'battle_island', roomTheme: 'red' },
+  { id: 'bermuda_remastered', nameAr: 'جزيرة الموت (مطور)', nameEn: 'Death Island Remastered', badgeAr: 'روم أحمر', legacyMapId: 'battle_island', roomTheme: 'red' },
+  { id: 'purgatory', nameAr: 'ميناء العاصفة', nameEn: 'Storm Harbor', badgeAr: 'روم أحمر', legacyMapId: 'small_island', roomTheme: 'red' },
+  { id: 'kalahari', nameAr: 'جزيرة الموت - الصحراء', nameEn: 'Death Island Desert', badgeAr: 'روم أحمر', legacyMapId: 'battle_island', roomTheme: 'red' },
+  { id: 'alpine', nameAr: 'قلعة القناصة', nameEn: 'Sniper Citadel', badgeAr: 'روم أحمر', legacyMapId: 'tower_room', roomTheme: 'red' },
+  { id: 'nexterra', nameAr: 'طاحونة الحاويات', nameEn: 'Industrial Mill', badgeAr: 'روم أحمر', legacyMapId: 'cs_mill', roomTheme: 'red' },
+  { id: 'solara', nameAr: 'ميناء العاصفة (ساحلي)', nameEn: 'Storm Harbor Coast', badgeAr: 'روم أحمر', legacyMapId: 'small_island', roomTheme: 'red' },
+  { id: 'iron_dome', nameAr: 'قلعة القناصة (1v1)', nameEn: 'Sniper Citadel (1v1)', badgeAr: 'روم أحمر', legacyMapId: 'tower_room', roomTheme: 'red' },
+  { id: 'frost_castle', nameAr: 'معبد الأدغال (CS)', nameEn: 'Temple Ruins (CS)', badgeAr: 'روم أحمر', legacyMapId: 'jungle_ruins', roomTheme: 'red' },
 ];
 
 export interface RoomCustomSettings {

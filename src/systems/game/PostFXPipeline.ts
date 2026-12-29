@@ -30,9 +30,9 @@ export class PostFXPipeline {
       });
       const renderPass = new RenderPass(scene, camera);
       const bloom = new BloomEffect({
-        intensity: 0.28,
-        luminanceThreshold: 0.94,
-        luminanceSmoothing: 0.22,
+        intensity: 0.12,
+        luminanceThreshold: 0.98,
+        luminanceSmoothing: 0.15,
         mipmapBlur: true,
       });
       const toneMapping = new ToneMappingEffect({

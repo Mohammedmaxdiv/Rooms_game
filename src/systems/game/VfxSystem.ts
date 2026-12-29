@@ -28,6 +28,7 @@ interface BlastWave {
 const SMOKE_POOL = 24;
 const DUST_POOL = 28;
 const IMPACT_POOL = 18;
+const HIT_SPARK_POOL = 24;
 const BLAST_POOL = 4;
 
 /**
@@ -47,11 +48,15 @@ export class VfxSystem {
   private readonly smokePool: VfxParticle[] = [];
   private readonly dustPool: VfxParticle[] = [];
   private readonly impactPool: VfxParticle[] = [];
+  private readonly headSparkPool: VfxParticle[] = [];
+  private readonly armorSparkPool: VfxParticle[] = [];
   private readonly blastPool: BlastWave[] = [];
 
   private smokeCursor = 0;
   private dustCursor = 0;
   private impactCursor = 0;
+  private headSparkCursor = 0;
+  private armorSparkCursor = 0;
   private blastCursor = 0;
 
   constructor(scene: THREE.Scene) {
@@ -70,6 +75,10 @@ export class VfxSystem {
     }
     for (let i = 0; i < IMPACT_POOL; i++) {
       this.impactPool.push(this.createParticle(this.impactGeo, '#e5e7eb'));
+    }
+    for (let i = 0; i < HIT_SPARK_POOL; i++) {
+      this.headSparkPool.push(this.createParticle(this.impactGeo, '#ff2d2d'));
+      this.armorSparkPool.push(this.createParticle(this.impactGeo, '#fbbf24'));
     }
     for (let i = 0; i < BLAST_POOL; i++) {
       const ringMat = new THREE.MeshBasicMaterial({
@@ -208,6 +217,34 @@ export class VfxSystem {
     }
   }
 
+  public spawnHitSparks(
+    x: number,
+    y: number,
+    z: number,
+    isHeadshot: boolean,
+    hasArmor: boolean,
+  ): void {
+    const count = isHeadshot ? 4 : 2;
+    const pool = isHeadshot || !hasArmor ? this.headSparkPool : this.armorSparkPool;
+    for (let i = 0; i < count; i++) {
+      const idx = isHeadshot || !hasArmor ? this.headSparkCursor++ : this.armorSparkCursor++;
+      this.spawnFrom(
+        pool,
+        idx,
+        x + (Math.random() - 0.5) * 0.18,
+        y + (Math.random() - 0.5) * 0.18,
+        z + (Math.random() - 0.5) * 0.18,
+        (Math.random() - 0.5) * (isHeadshot ? 3.4 : 2.2),
+        0.9 + Math.random() * (isHeadshot ? 2.2 : 1.4),
+        (Math.random() - 0.5) * (isHeadshot ? 3.4 : 2.2),
+        isHeadshot ? 0.34 : 0.24,
+        isHeadshot ? 1.15 : 0.85,
+        isHeadshot ? 2.35 : 1.65,
+        isHeadshot ? 0.95 : 0.78,
+      );
+    }
+  }
+
   public spawnExplosion(x: number, y: number, z: number, radius = 4.0): void {
     const b = this.blastPool[this.blastCursor++ % this.blastPool.length];
     b.active = true;
@@ -265,6 +302,8 @@ export class VfxSystem {
     this.stepPool(this.smokePool, dt);
     this.stepPool(this.dustPool, dt);
     this.stepPool(this.impactPool, dt);
+    this.stepPool(this.headSparkPool, dt);
+    this.stepPool(this.armorSparkPool, dt);
 
     for (let i = 0; i < this.blastPool.length; i++) {
       const b = this.blastPool[i];
@@ -286,7 +325,13 @@ export class VfxSystem {
   }
 
   public dispose(): void {
-    for (const p of [...this.smokePool, ...this.dustPool, ...this.impactPool]) {
+    for (const p of [
+      ...this.smokePool,
+      ...this.dustPool,
+      ...this.impactPool,
+      ...this.headSparkPool,
+      ...this.armorSparkPool,
+    ]) {
       this.scene.remove(p.mesh);
       p.mat.dispose();
     }

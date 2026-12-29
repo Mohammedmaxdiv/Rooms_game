@@ -322,3 +322,67 @@ export function playRoundEndSfx(won: boolean, enabled: boolean): void {
     playTone(ctx, 'sawtooth', 246.94, 196, 0.34, 0.14, 0.2);
   }
 }
+
+export function playReloadDoneSfx(enabled: boolean): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  playTone(ctx, 'triangle', 920, 1480, 0.045, 0.09, 0);
+  playNoiseBurst(ctx, 0.03, 'highpass', 2400, 1200, 0.06, 0.01);
+}
+
+export function playKnockdownSfx(enabled: boolean): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  playNoiseBurst(ctx, 0.08, 'bandpass', 1800, 420, 0.2, 0);
+  playTone(ctx, 'triangle', 440, 220, 0.12, 0.16, 0);
+  playTone(ctx, 'sine', 880, 1175, 0.11, 0.13, 0.03);
+}
+
+export function playKillStreakSfx(
+  streak: number,
+  isHeadshot: boolean,
+  enabled: boolean,
+): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  const clamped = Math.max(1, Math.min(5, streak));
+  const basePitch = 523.25 * Math.pow(1.12246, clamped - 1);
+  playNoiseBurst(ctx, 0.07, 'highpass', 2600, 900, 0.16, 0);
+  playTone(ctx, 'triangle', basePitch, basePitch * 1.5, 0.14, 0.18, 0);
+  playTone(ctx, 'sine', basePitch * 1.5, basePitch * 2.0, 0.2, 0.15, 0.05);
+  if (isHeadshot || clamped >= 3) {
+    playTone(ctx, 'sine', basePitch * 2.5, basePitch * 3.0, 0.24, 0.11, 0.09);
+  }
+}
+
+export function playGrenadePinSfx(enabled: boolean): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  playTone(ctx, 'sine', 1650, 2200, 0.055, 0.09, 0);
+  playNoiseBurst(ctx, 0.05, 'bandpass', 2800, 900, 0.07, 0.02);
+}
+
+export function playGrenadeBounceSfx(enabled: boolean, volumeScale = 0.7): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  const v = Math.max(0.05, Math.min(1, volumeScale));
+  playNoiseBurst(ctx, 0.045, 'bandpass', 1100, 320, 0.12 * v, 0);
+  playTone(ctx, 'triangle', 310, 140, 0.055, 0.1 * v, 0);
+}
+
+export function playBooyahSfx(enabled: boolean): void {
+  if (!enabled) return;
+  const ctx = ensureContext();
+  if (!ctx) return;
+  playTone(ctx, 'triangle', 523.25, 523.25, 0.14, 0.16, 0);
+  playTone(ctx, 'triangle', 659.25, 659.25, 0.14, 0.16, 0.11);
+  playTone(ctx, 'triangle', 783.99, 783.99, 0.16, 0.18, 0.22);
+  playTone(ctx, 'sine', 1046.5, 1046.5, 0.45, 0.22, 0.34);
+  playTone(ctx, 'triangle', 523.25, 1046.5, 0.42, 0.12, 0.34);
+}
+

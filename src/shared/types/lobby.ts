@@ -39,7 +39,15 @@ export type GameMode = '1v1' | '2v2' | '3v3' | '4v4';
 
 export type BotDifficulty = 'easy' | 'medium' | 'hard' | 'pro';
 
-export type MapId = 'battle_island' | 'white_room' | 'small_island' | 'tower_room' | 'jungle_ruins';
+export type MapId =
+  | 'battle_island'
+  | 'white_room'
+  | 'small_island'
+  | 'tower_room'
+  | 'jungle_ruins'
+  | 'abandoned_mansion'
+  | 'clock_tower'
+  | 'cs_mill';
 
 export type VoiceMode = 'off' | 'listen' | 'talk' | 'both';
 
@@ -256,6 +264,7 @@ export interface AppSettings {
   sensitivity: number;
   aimSensitivity: number;
   aimPrecision: AimPrecisionMode;
+  sensCamera?: number;
   sensGeneral: number;
   sensRedDot: number;
   sens2x: number;

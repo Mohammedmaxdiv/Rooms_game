@@ -459,7 +459,7 @@ export function MainLobbyOverlay({
             </header>
 
             <div className="flex-1 overflow-y-auto p-2 sm:p-3">
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {MAP_LIST.map((mp) => {
                   const active = mp.id === selectedMapId;
                   return (

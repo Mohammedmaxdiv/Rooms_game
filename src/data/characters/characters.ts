@@ -953,9 +953,12 @@ export const CHARACTER_MAP: Record<CharacterId, CharacterDef> = CHARACTERS.reduc
 );
 
 export const MAPS_CATALOG = [
-  { id: 'battle_island' as const, nameAr: 'جزيرة المعركة 300×300', nameEn: 'Battle Island 300×300' },
-  { id: 'white_room' as const, nameAr: 'الغرفة البيضاء', nameEn: 'White Room' },
-  { id: 'small_island' as const, nameAr: 'الجزيرة الصغيرة', nameEn: 'Small Island' },
-  { id: 'tower_room' as const, nameAr: 'غرفة الأبراج', nameEn: 'Tower Room' },
-  { id: 'jungle_ruins' as const, nameAr: 'أطلال الغابة', nameEn: 'Jungle Ruins' },
+  { id: 'white_room' as const, nameAr: 'أرض الهروب', nameEn: 'Escape Grounds' },
+  { id: 'abandoned_mansion' as const, nameAr: 'المنزل المهجور', nameEn: 'Abandoned Mansion' },
+  { id: 'clock_tower' as const, nameAr: 'برج الساعة (كلاش سكواد)', nameEn: 'Clock Tower CS' },
+  { id: 'cs_mill' as const, nameAr: 'طاحونة الحاويات (كلاش سكواد)', nameEn: 'Industrial Mill CS' },
+  { id: 'battle_island' as const, nameAr: 'جزيرة الموت', nameEn: 'Death Island' },
+  { id: 'small_island' as const, nameAr: 'ميناء العاصفة', nameEn: 'Storm Harbor' },
+  { id: 'tower_room' as const, nameAr: 'قلعة القناصة', nameEn: 'Sniper Citadel' },
+  { id: 'jungle_ruins' as const, nameAr: 'معبد الأدغال', nameEn: 'Temple Ruins' },
 ];

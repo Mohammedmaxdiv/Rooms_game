@@ -42,7 +42,7 @@ export function MatchResultsModal({
               <Trophy className="w-8 h-8 text-[#93c5fd]" />
             )}
             <h2 className="text-xl font-black text-white tracking-wide">
-              {won ? (isAr ? 'انتصار' : 'VICTORY') : isAr ? 'هزيمة' : 'DEFEAT'}
+              {won ? (isAr ? 'BOOYAH! انتصار' : 'BOOYAH!') : isAr ? 'هزيمة' : 'DEFEAT'}
             </h2>
           </div>
 
@@ -58,10 +58,14 @@ export function MatchResultsModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
             <div className="rounded-lg bg-[#121938] border border-white/10 p-2">
               <div className="text-[10px] text-[#94a3b8]">{isAr ? 'الإقصاءات' : 'Elims'}</div>
               <div className="text-lg font-extrabold font-mono text-white leading-tight">{result.eliminations}</div>
+            </div>
+            <div className="rounded-lg bg-[#121938] border border-white/10 p-2">
+              <div className="text-[10px] text-[#94a3b8]">{isAr ? 'هيدشوت' : 'Headshots'}</div>
+              <div className="text-lg font-extrabold font-mono text-[#ff6b6b] leading-tight">{result.headshots ?? 0}</div>
             </div>
             <div className="rounded-lg bg-[#121938] border border-white/10 p-2">
               <div className="text-[10px] text-[#94a3b8]">{isAr ? 'الضرر' : 'Damage'}</div>

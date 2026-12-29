@@ -248,10 +248,26 @@ export function CreateRoomModal({
                     disabled={isSubmitting}
                     onClick={() => {
                       setMapId(mp.id);
+                      const mappedExt =
+                        mp.id === 'white_room'
+                          ? 'white_room'
+                          : mp.id === 'abandoned_mansion'
+                            ? 'abandoned_mansion'
+                            : mp.id === 'clock_tower'
+                              ? 'clock_tower'
+                              : mp.id === 'cs_mill'
+                                ? 'cs_mill'
+                                : mp.id === 'small_island'
+                                  ? 'purgatory'
+                                  : mp.id === 'tower_room'
+                                    ? 'alpine'
+                                    : mp.id === 'jungle_ruins'
+                                      ? 'frost_castle'
+                                      : 'bermuda';
                       setRoomSettings((prev) => ({
                         ...prev,
                         roomTheme: mp.id === 'white_room' ? 'white' : 'red',
-                        extendedMap: mp.id === 'white_room' ? 'white_room' : 'bermuda',
+                        extendedMap: mappedExt,
                       }));
                     }}
                     className={`h-9 rounded-lg border text-[11px] font-bold transition cursor-pointer px-2 truncate ${

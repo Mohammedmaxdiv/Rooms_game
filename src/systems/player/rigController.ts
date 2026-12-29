@@ -1047,6 +1047,9 @@ export async function createCharacterRigInstance(
         /eye|eyelash|brow|teeth|tongue|glasses|visor|cornea|pupil|mouth/.test(meshLower);
       obj.castShadow = !isTinySecondary;
       obj.receiveShadow = !/eye|eyelash|brow|teeth|tongue|cornea|pupil|mouth/.test(meshLower);
+      if (!isHero) {
+        obj.frustumCulled = false;
+      }
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       const mapKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'] as const;
       const clonedMats = mats.map((m) => {
@@ -1057,7 +1060,11 @@ export async function createCharacterRigInstance(
           const rec = clone as unknown as Record<string, THREE.Texture | null | undefined>;
           for (const k of mapKeys) {
             const t = rec[k];
-            if (t) rec[k] = cloneAndDownscaleTextureIfNeeded(t, botMaxTexDim);
+            if (t) {
+              const dt = cloneAndDownscaleTextureIfNeeded(t, botMaxTexDim);
+              if (k === 'map' && dt) dt.anisotropy = 4;
+              rec[k] = dt;
+            }
           }
         }
         if (
@@ -1127,6 +1134,18 @@ export async function createCharacterRigInstance(
                 clone.roughness = 0.66;
                 clone.metalness = 0.14;
               }
+            }
+            // Subtle shadow-readability lift on distant/bot rigs so dark outfits stay crisp out to 400m
+            if (!isHero && kind !== 'eye' && kind !== 'visor' && kind !== 'hair') {
+              clone.emissive.copy(clone.color);
+              const lum =
+                clone.emissive.r * 0.299 +
+                clone.emissive.g * 0.587 +
+                clone.emissive.b * 0.114;
+              if (lum < 0.22) {
+                clone.emissive.setRGB(0.24, 0.26, 0.30);
+              }
+              clone.emissiveIntensity = 0.24;
             }
           }
           matMeta.push({
@@ -1700,11 +1719,11 @@ export async function createCharacterRigInstance(
   const setMoveSpeed = (speed: number) => {
     currentMoveSpeed = speed;
     if (currentState === 'run' && actions.run) {
-      actions.run.timeScale = Math.max(1.08, Math.min(2.15, speed / 7.2));
+      actions.run.timeScale = Math.max(0.68, Math.min(1.22, speed / 5.4));
     } else if (currentState === 'walk' && actions.walk) {
-      actions.walk.timeScale = Math.max(0.95, Math.min(1.85, speed / (runningHoldFlag ? 5.6 : 5.2)));
+      actions.walk.timeScale = Math.max(0.55, Math.min(1.18, speed / 3.0));
     } else if (currentState === 'crouch' && actions.walk) {
-      actions.walk.timeScale = Math.max(0.78, Math.min(1.4, speed / 4.2));
+      actions.walk.timeScale = Math.max(0.45, Math.min(1.05, speed / 2.6));
     }
   };
 
@@ -1786,14 +1805,16 @@ export async function createCharacterRigInstance(
       } else if (next === 'jump') {
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
-        // Start Mixamo jump.fbx right at takeoff extension for an athletic, smooth leap to Gloo-wall height
+        // Start Mixamo jump.fbx right at takeoff extension for an athletic, crisp jump arc
         const dur = nextAction.getClip()?.duration ?? 0;
-        if (dur > 1.2) nextAction.time = 0.28;
-        nextAction.timeScale = 1.28;
+        if (dur > 1.2) nextAction.time = 0.22;
+        nextAction.timeScale = 1.0;
       } else if (next === 'run') {
-        nextAction.timeScale = Math.max(1.08, Math.min(2.15, (currentMoveSpeed || 12.6) / 7.2));
-      } else if (next === 'walk' || next === 'crouch') {
-        nextAction.timeScale = Math.max(0.95, Math.min(1.65, (currentMoveSpeed || 6.4) / 4.6));
+        nextAction.timeScale = Math.max(0.68, Math.min(1.22, (currentMoveSpeed || 5.2) / 5.4));
+      } else if (next === 'walk') {
+        nextAction.timeScale = Math.max(0.55, Math.min(1.18, (currentMoveSpeed || 3.0) / 3.0));
+      } else if (next === 'crouch') {
+        nextAction.timeScale = Math.max(0.45, Math.min(1.05, (currentMoveSpeed || 2.1) / 2.6));
       } else {
         nextAction.timeScale = 1.0;
       }
@@ -1937,45 +1958,26 @@ export async function createCharacterRigInstance(
 
     const targetCrouch = !isProneFlag && (currentState === 'crouch' || jumpPhase === 'prejump') ? 1 : 0;
     const targetProne = isProneFlag || currentState === 'prone' ? 1 : 0;
-    crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, jumpPhase === 'prejump' ? 30 : 16, delta);
+    crouchBlend = THREE.MathUtils.damp(crouchBlend, targetCrouch, jumpPhase === 'airborne' ? 28 : jumpPhase === 'prejump' ? 26 : 14, delta);
     proneBlend = THREE.MathUtils.damp(proneBlend, targetProne, 22, delta);
     modelWrap.scale.y = 1;
 
-    // Grounded stride anchor: keep lowest foot planted on the floor during run/walk so legs never float in mid-air
-    let desiredFootOffset = 0;
-    if ((currentState === 'run' || currentState === 'walk') && (leftFootBone || rightFootBone)) {
-      let minLocalFootY = Infinity;
-      if (leftFootBone) {
-        leftFootBone.getWorldPosition(_tmpV1);
-        minLocalFootY = Math.min(minLocalFootY, _tmpV1.y - root.position.y);
-      }
-      if (rightFootBone) {
-        rightFootBone.getWorldPosition(_tmpV1);
-        minLocalFootY = Math.min(minLocalFootY, _tmpV1.y - root.position.y);
-      }
-      if (Number.isFinite(minLocalFootY)) {
-        const rawMinLocalFootY = minLocalFootY - footGroundOffsetSmoothed + crouchBlend * 0.28;
-        const liftAboveGround = rawMinLocalFootY - footSoleOffsetY;
-        desiredFootOffset = THREE.MathUtils.clamp(-liftAboveGround, -0.09, 0.03);
-      }
-    } else if (currentState === 'death') {
-      desiredFootOffset = -0.02;
-    }
-    footGroundOffsetSmoothed = THREE.MathUtils.damp(
-      footGroundOffsetSmoothed,
-      desiredFootOffset,
-      currentState === 'run' ? 20 : 14,
-      delta,
-    );
-    smoothedLandingDip = THREE.MathUtils.damp(smoothedLandingDip, landingImpact01, 22, delta);
+    smoothedLandingDip = THREE.MathUtils.damp(smoothedLandingDip, landingImpact01, 20, delta);
     const vaultTuckY = jumpPhase === 'vault' ? Math.sin(jumpVaultT * Math.PI) * 0.14 : 0;
-    clonedScene.position.y =
-      baseGroundedY +
-      proneBlend * 0.16 -
-      crouchBlend * 0.24 -
-      smoothedLandingDip * 0.16 +
-      footGroundOffsetSmoothed * (1 - proneBlend) +
-      vaultTuckY;
+    // Note: actual crouch/stride vertical ground anchoring is computed AFTER leg/knee bone rotations below
+    // so both stationary crouch and crouch-walk keep the lowest boot sole strictly flush at y=0 (never sinking!).
+    if (jumpPhase === 'airborne') {
+      footGroundOffsetSmoothed = THREE.MathUtils.damp(footGroundOffsetSmoothed, 0, 18, delta);
+      clonedScene.position.y = baseGroundedY + footGroundOffsetSmoothed;
+    } else if (proneBlend > 0.15) {
+      footGroundOffsetSmoothed = THREE.MathUtils.damp(footGroundOffsetSmoothed, 0, 18, delta);
+      clonedScene.position.y = baseGroundedY + proneBlend * 0.14;
+    } else if (currentState === 'death') {
+      footGroundOffsetSmoothed = THREE.MathUtils.damp(footGroundOffsetSmoothed, -0.02, 12, delta);
+      clonedScene.position.y = baseGroundedY + footGroundOffsetSmoothed;
+    } else if (jumpPhase === 'vault') {
+      clonedScene.position.y = baseGroundedY + vaultTuckY;
+    }
 
     const slopeIntensity = THREE.MathUtils.clamp((terrainSlopeDeg - 8) / 30, 0, 1);
     const isMoving = currentState === 'walk' || currentState === 'run' || currentState === 'crouch';
@@ -2022,7 +2024,7 @@ export async function createCharacterRigInstance(
     const clipPhaseRad =
       hasActiveMocapStride && activeLocomotionAction
         ? (activeLocomotionAction.time / activeLocomotionAction.getClip().duration) * Math.PI * 2
-        : elapsed * (runningHoldFlag || currentState === 'run' ? 12.5 : 8.2);
+        : elapsed * (runningHoldFlag || currentState === 'run' ? 6.2 : currentState === 'crouch' ? 3.8 : 4.2);
 
     // 0.5 Exact Rig-Space Leg & Knee Articulation (preserves Mixamo mocap's 74°–105° knee flexion!)
     // Negative rig-X rotates thigh FORWARD (+Z); POSITIVE rig-X bends knee BACKWARD (-Z).
@@ -2074,13 +2076,13 @@ export async function createCharacterRigInstance(
           rotateBoneAroundRigX(rightLegBone, kneeR);
         }
 
-        // Smooth crouch hip/knee flexion works cleanly for BOTH stationary crouch AND crouch-walking
-        if (crouchBlend > 0.08 && jumpPhase === 'none') {
-          const scaleC = isMoving && hasActiveMocapStride ? 0.55 : 1.0;
-          rotateBoneAroundRigX(leftUpLegBone, -0.58 * crouchBlend * scaleC);
-          rotateBoneAroundRigX(leftLegBone, 1.02 * crouchBlend * scaleC);
-          rotateBoneAroundRigX(rightUpLegBone, -0.48 * crouchBlend * scaleC);
-          rotateBoneAroundRigX(rightLegBone, 0.88 * crouchBlend * scaleC);
+        // Smooth natural crouch hip/knee flexion works cleanly for BOTH stationary crouch AND crouch-walking
+        if (crouchBlend > 0.04 && jumpPhase === 'none') {
+          const scaleC = isMoving && hasActiveMocapStride ? 0.52 : 1.0;
+          rotateBoneAroundRigX(leftUpLegBone, -0.52 * crouchBlend * scaleC);
+          rotateBoneAroundRigX(leftLegBone, 0.94 * crouchBlend * scaleC);
+          rotateBoneAroundRigX(rightUpLegBone, -0.44 * crouchBlend * scaleC);
+          rotateBoneAroundRigX(rightLegBone, 0.84 * crouchBlend * scaleC);
         }
 
         const uphillFactor =
@@ -2118,6 +2120,44 @@ export async function createCharacterRigInstance(
           rotateBoneAroundRigX(rightUpLegBone, -flex * 0.52);
           rotateBoneAroundRigX(rightLegBone, flex);
         }
+      }
+    }
+
+    // Post-leg-rotation exact foot-bone ground anchoring: prevents legs from sinking into floor during crouch, crouch-walk, prejump & landing dip
+    if (
+      jumpPhase !== 'airborne' &&
+      jumpPhase !== 'vault' &&
+      currentState !== 'death' &&
+      currentState !== 'downed' &&
+      proneBlend <= 0.15 &&
+      (leftFootBone || rightFootBone)
+    ) {
+      clonedScene.updateMatrixWorld(true);
+      let minFootWorldY = Infinity;
+      if (leftFootBone) {
+        leftFootBone.getWorldPosition(_tmpV1);
+        minFootWorldY = Math.min(minFootWorldY, _tmpV1.y);
+      }
+      if (rightFootBone) {
+        rightFootBone.getWorldPosition(_tmpV1);
+        minFootWorldY = Math.min(minFootWorldY, _tmpV1.y);
+      }
+      if (Number.isFinite(minFootWorldY)) {
+        const currentFootAboveRoot = minFootWorldY - root.position.y;
+        const deltaLift = footSoleOffsetY - currentFootAboveRoot;
+        const targetSceneY = THREE.MathUtils.clamp(
+          clonedScene.position.y + deltaLift,
+          baseGroundedY - 0.5,
+          baseGroundedY + 0.55,
+        );
+        // Snap firmly upward so soles never penetrate the ground; damp gently downward for natural weight
+        const nextY =
+          targetSceneY > clonedScene.position.y
+            ? Math.max(targetSceneY - 0.008, THREE.MathUtils.damp(clonedScene.position.y, targetSceneY, 46, delta))
+            : THREE.MathUtils.damp(clonedScene.position.y, targetSceneY, 20, delta);
+        clonedScene.position.y = nextY;
+        clonedScene.updateMatrixWorld(true);
+        footGroundOffsetSmoothed = nextY - baseGroundedY;
       }
     }
 
