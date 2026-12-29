@@ -43,6 +43,7 @@ import {
   WeaponThumb3D,
 } from './VaultArtwork';
 import { GLOO_WALL_SKINS, WEAPON_CATALOG, WeaponDef } from '../weapons/weaponCatalog';
+import { playUiTone } from '../audio/uiAudio';
 
 interface InventoryModalProps {
   profile: PlayerProfile;
@@ -58,6 +59,7 @@ interface InventoryModalProps {
   onEquipGlooSkin: (skinId: GlooWallSkinId) => void;
   onEquipVaultItem?: (category: VaultCategory, itemId: string) => void;
   onPurchaseVaultItem?: (itemId: string) => { ok: boolean; error?: string };
+  sfxEnabled?: boolean;
   onClose: () => void;
 }
 
@@ -119,6 +121,12 @@ const SLOT_TO_WEAPON_ID: Record<Exclude<WeaponSlotId, 'none'>, WeaponDef['id']> 
   m24: 'm24',
   pistol: 'pistol',
   m1911: 'm1911',
+  ak_dragon_gold: 'ak_dragon_gold',
+  scar_titanium_royal: 'scar_titanium_royal',
+  mp5_cyber_ruby: 'mp5_cyber_ruby',
+  awm_obsidian_crown: 'awm_obsidian_crown',
+  shotgun_inferno_damascus: 'shotgun_inferno_damascus',
+  deagle_imperial_gold: 'deagle_imperial_gold',
 };
 
 export function InventoryModal({
@@ -135,6 +143,7 @@ export function InventoryModal({
   onEquipGlooSkin,
   onEquipVaultItem,
   onPurchaseVaultItem,
+  sfxEnabled = true,
   onClose,
 }: InventoryModalProps) {
   const isAr = lang === 'ar';
@@ -172,6 +181,7 @@ export function InventoryModal({
             : [];
 
   const handleTabSelect = (nextTab: InvTab) => {
+    playUiTone('select', sfxEnabled);
     setTab(nextTab);
     if (nextTab === 'backpacks' || nextTab === 'melee') {
       setCamPreset('back');
@@ -195,7 +205,10 @@ export function InventoryModal({
             ? `${activeChar.nameAr} · التجهيزات والحقائب والحركات الحية`
             : `${activeChar.nameEn} · Live 3D Loadout, Gear & Emotes`
         }
-        onBack={onClose}
+        onBack={() => {
+          playUiTone('close', sfxEnabled);
+          onClose();
+        }}
         rightSlot={
           <div className="flex items-center gap-2.5 px-2.5 py-1 rounded-lg bg-[#121938] border border-[#3b82f6]/35 text-[11px] font-mono font-bold tabular-nums">
             <span className="flex items-center gap-1 text-[#fbbf24]">
@@ -259,7 +272,10 @@ export function InventoryModal({
                 <button
                   key={p}
                   type="button"
-                  onClick={() => setCamPreset(p)}
+                  onClick={() => {
+                    playUiTone('select', sfxEnabled);
+                    setCamPreset(p);
+                  }}
                   className={`h-7 px-2.5 rounded text-[10px] font-extrabold cursor-pointer ${
                     camPreset === p
                       ? 'bg-[#fbbf24] text-[#070916]'
@@ -357,6 +373,17 @@ export function InventoryModal({
                   const weaponId = SLOT_TO_WEAPON_ID[w.id as Exclude<WeaponSlotId, 'none'>];
                   const stats = WEAPON_CATALOG.find((item) => item.id === weaponId);
                   const catText = isAr ? (CATEGORY_LABEL_AR[w.category] ?? w.category) : w.category.toUpperCase();
+                  const rarity = w.rarity ?? 'common';
+                  const rarityHex = RARITY_COLOR[rarity];
+                  const isLuxury = rarity !== 'common';
+                  const coinsCost = w.priceCoins ?? 0;
+                  const gemsCost = w.priceGems ?? 0;
+                  const unlockPrice =
+                    coinsCost > 0 && gemsCost > 0
+                      ? `${coinsCost}G + ${gemsCost}💎`
+                      : gemsCost > 0
+                        ? `${gemsCost}💎`
+                        : `${coinsCost}G`;
                   return (
                     <button
                       key={w.id}
@@ -372,14 +399,19 @@ export function InventoryModal({
                         isEquipped
                           ? 'bg-[#1b2450] border-[#fbbf24]'
                           : !isOwned
-                            ? 'bg-[#090c1b] border-white/10 opacity-90 hover:border-[#fbbf24]/60'
-                            : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
+                            ? 'bg-[#090c1b] border-white/15 opacity-95 hover:border-[#fbbf24]/70'
+                            : isLuxury
+                              ? 'bg-[#141129] border-white/25 hover:border-[#fbbf24]'
+                              : 'bg-[#0b1024] border-white/15 hover:border-[#3b82f6]'
                       }`}
                     >
                       <div className="relative h-12 rounded-lg bg-[#090d1e] border border-[#3b82f6]/30 overflow-hidden">
                         <WeaponThumb3D weaponId={weaponId} className="w-full h-full" />
-                        <span className="absolute top-1 start-1 px-1 py-0.2 rounded bg-black/75 text-[8px] font-bold text-[#93c5fd]">
-                          {catText}
+                        <span
+                          className="absolute top-1 start-1 px-1 py-0.2 rounded bg-black/80 text-[8px] font-black"
+                          style={{ color: isLuxury ? rarityHex : '#93c5fd' }}
+                        >
+                          {isLuxury ? (isAr ? RARITY_LABEL_AR[rarity] : RARITY_LABEL_EN[rarity]) : catText}
                         </span>
                         {!isOwned ? (
                           <span className="absolute top-1 end-1 w-4 h-4 rounded bg-black/80 flex items-center justify-center">
@@ -413,13 +445,16 @@ export function InventoryModal({
                         </div>
                       )}
 
-                      <div className="text-[9px] font-black text-[#fbbf24]">
+                      <div className="text-[9px] font-black text-[#fbbf24] truncate">
                         {!isOwned
-                          ? isAr ? `فتح · ${w.priceCoins}G` : `Unlock · ${w.priceCoins}G`
+                          ? isAr ? `فتح · ${unlockPrice}` : `Unlock · ${unlockPrice}`
                           : isEquipped
                             ? isAr ? 'مُجهّز' : 'Equipped'
                             : isAr ? 'تجهيز' : 'Equip'}
                       </div>
+                      {isLuxury && (
+                        <div className="absolute inset-x-0 bottom-0 h-[2px]" style={{ backgroundColor: rarityHex }} />
+                      )}
                     </button>
                   );
                 })}

@@ -189,6 +189,60 @@ export function getWeaponTheme(weaponId: WeaponSlotId | string): WeaponTheme {
         metalness: 0.86,
         roughness: 0.24,
       };
+    case 'ak_dragon_gold':
+      return {
+        chassisColor: '#1b1d24',
+        secondaryColor: '#f5d26b',
+        accentColor: '#ff4d2e',
+        woodStyle: null,
+        metalness: 0.92,
+        roughness: 0.16,
+      };
+    case 'scar_titanium_royal':
+      return {
+        chassisColor: '#cad6e8',
+        secondaryColor: '#25344f',
+        accentColor: '#38bdf8',
+        woodStyle: null,
+        metalness: 0.9,
+        roughness: 0.18,
+      };
+    case 'mp5_cyber_ruby':
+      return {
+        chassisColor: '#1c1824',
+        secondaryColor: '#52142b',
+        accentColor: '#f43f5e',
+        woodStyle: null,
+        metalness: 0.88,
+        roughness: 0.2,
+      };
+    case 'awm_obsidian_crown':
+      return {
+        chassisColor: '#161722',
+        secondaryColor: '#f5cf63',
+        accentColor: '#a855f7',
+        woodStyle: null,
+        metalness: 0.94,
+        roughness: 0.16,
+      };
+    case 'shotgun_inferno_damascus':
+      return {
+        chassisColor: '#535f73',
+        secondaryColor: '#291a16',
+        accentColor: '#fb923c',
+        woodStyle: null,
+        metalness: 0.9,
+        roughness: 0.2,
+      };
+    case 'deagle_imperial_gold':
+      return {
+        chassisColor: '#ffdf78',
+        secondaryColor: '#1c2029',
+        accentColor: '#fef08a',
+        woodStyle: null,
+        metalness: 0.95,
+        roughness: 0.14,
+      };
     case 'pistol':
     default:
       return {
@@ -208,18 +262,22 @@ export function getWeaponHoldStyle(weaponId: WeaponSlotId | string): WeaponHoldS
   switch (weaponId) {
     case 'pistol':
     case 'm1911':
+    case 'deagle_imperial_gold':
       return 'pistol';
     case 'smg':
     case 'mp5a5':
     case 'ak':
+    case 'mp5_cyber_ruby':
       return 'compact';
     case 'shotgun':
+    case 'shotgun_inferno_damascus':
       return 'shotgun';
     case 'm249':
       return 'lmg';
     case 'awm':
     case 'm24':
     case 'sniper':
+    case 'awm_obsidian_crown':
       return 'sniper';
     default:
       return 'rifle';

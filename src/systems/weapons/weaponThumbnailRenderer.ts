@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { tryBuildSafeRoomEnv } from '../../shared/utils/webglUtils';
 import { WEAPON_CATALOG, WeaponDef } from './weaponCatalog';
 import { prepareWeaponHierarchy } from './weaponMaterials';
+import { buildLuxuryWeaponPrepared, isProceduralWeaponUrl } from './luxuryWeaponBuilder';
 
-const CACHE_PREFIX = 'rg_wpn_thumb_v5_';
+const CACHE_PREFIX = 'rg_wpn_thumb_v6_';
 const WIDTH = 280;
 const HEIGHT = 136;
 
@@ -131,11 +133,16 @@ export function requestWeaponThumbnail(weaponId: WeaponDef['id']): Promise<strin
       }
 
       let bgTex: THREE.CanvasTexture | null = null;
+      let envTarget: THREE.WebGLRenderTarget | null = null;
       const disposeMats: THREE.Material[] = [];
       const disposeGeos: THREE.BufferGeometry[] = [];
       try {
         const renderer = getRenderer();
         const scene = new THREE.Scene();
+        envTarget = tryBuildSafeRoomEnv(renderer);
+        if (envTarget) {
+          scene.environment = envTarget.texture;
+        }
         bgTex = buildWeaponBackdrop(def.category);
         scene.background = bgTex;
 
@@ -152,12 +159,10 @@ export function requestWeaponThumbnail(weaponId: WeaponDef['id']): Promise<strin
         rim.position.set(-2.2, 2.1, -3.0);
         scene.add(key, fill, rim);
 
-        const gltf = await loader.loadAsync(def.modelUrl);
-        const prepared = prepareWeaponHierarchy(
-          gltf.scene,
-          weaponId,
-          def.category === 'pistol' ? 0.92 : 1.56,
-        );
+        const targetLen = def.category === 'pistol' ? 0.96 : 1.56;
+        const prepared = isProceduralWeaponUrl(def.modelUrl)
+          ? buildLuxuryWeaponPrepared(weaponId, targetLen)
+          : prepareWeaponHierarchy((await loader.loadAsync(def.modelUrl)).scene, weaponId, targetLen);
         disposeMats.push(...prepared.materials);
         disposeGeos.push(...prepared.extraGeometries);
 
@@ -192,6 +197,7 @@ export function requestWeaponThumbnail(weaponId: WeaponDef['id']): Promise<strin
         reject(err);
       } finally {
         bgTex?.dispose();
+        envTarget?.dispose();
         disposeGeos.forEach((g) => g.dispose());
         disposeMats.forEach((m) => m.dispose());
         inflight.delete(weaponId);

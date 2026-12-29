@@ -84,6 +84,15 @@ function playTone(
   osc.stop(now + durationSec + 0.02);
 }
 
+const LUXURY_WEAPON_IDS = new Set<string>([
+  'ak_dragon_gold',
+  'scar_titanium_royal',
+  'mp5_cyber_ruby',
+  'awm_obsidian_crown',
+  'shotgun_inferno_damascus',
+  'deagle_imperial_gold',
+]);
+
 export function playGunshotSfx(
   weaponId: WeaponDef['id'],
   enabled: boolean,
@@ -93,23 +102,66 @@ export function playGunshotSfx(
   const ctx = ensureContext();
   if (!ctx) return;
   const v = Math.max(0.08, Math.min(1, volumeScale));
+  const isLuxury = LUXURY_WEAPON_IDS.has(weaponId);
 
-  if (weaponId === 'sniper' || weaponId === 'awm' || weaponId === 'm24') {
-    playNoiseBurst(ctx, 0.28, 'bandpass', 2400, 260, 0.34 * v);
-    playTone(ctx, 'sawtooth', weaponId === 'awm' ? 148 : 165, 40, 0.24, 0.3 * v);
-  } else if (weaponId === 'shotgun') {
-    playNoiseBurst(ctx, 0.22, 'lowpass', 2600, 180, 0.36 * v);
-    playTone(ctx, 'triangle', 140, 38, 0.16, 0.24 * v);
-  } else if (weaponId === 'tactical_smg' || weaponId === 'mp5a5') {
-    playNoiseBurst(ctx, 0.065, 'bandpass', 2800, 900, 0.18 * v);
-    playTone(ctx, 'square', 240, 95, 0.04, 0.09 * v);
-  } else if (weaponId === 'pistol' || weaponId === 'm1911') {
-    playNoiseBurst(ctx, 0.09, 'bandpass', 2200, 620, 0.2 * v);
-    playTone(ctx, 'triangle', 210, 75, 0.06, 0.12 * v);
+  if (
+    weaponId === 'sniper' ||
+    weaponId === 'awm' ||
+    weaponId === 'm24' ||
+    weaponId === 'awm_obsidian_crown'
+  ) {
+    // Thunderous Free Fire AWM shockwave + supersonic whip + bolt ring
+    playNoiseBurst(ctx, 0.025, 'highpass', 3600, 1200, 0.34 * v);
+    playNoiseBurst(ctx, 0.34, 'bandpass', 1800, 180, 0.36 * v, 0.004);
+    playTone(ctx, 'sawtooth', weaponId === 'awm' || weaponId === 'awm_obsidian_crown' ? 132 : 155, 34, 0.28, 0.34 * v);
+    playTone(ctx, 'triangle', 420, 72, 0.14, 0.18 * v, 0.006);
+    playTone(ctx, 'square', 1340, 880, 0.04, 0.07 * v, 0.09);
+  } else if (weaponId === 'shotgun' || weaponId === 'shotgun_inferno_damascus') {
+    // Deep M1014 / M1887 chest punch + crisp buckshot blast + pump rack snap
+    playNoiseBurst(ctx, 0.024, 'highpass', 2800, 950, 0.34 * v);
+    playNoiseBurst(ctx, 0.24, 'lowpass', 2400, 145, 0.38 * v, 0.003);
+    playTone(ctx, 'triangle', 148, 34, 0.19, 0.3 * v);
+    playTone(ctx, 'sawtooth', 260, 52, 0.12, 0.16 * v, 0.005);
+    playTone(ctx, 'square', 720, 540, 0.032, 0.06 * v, 0.11);
+  } else if (
+    weaponId === 'tactical_smg' ||
+    weaponId === 'mp5a5' ||
+    weaponId === 'mp5_cyber_ruby'
+  ) {
+    // Rapid staccato MP5/MP40 pop with bright mechanical bolt clatter
+    playNoiseBurst(ctx, 0.014, 'highpass', 3400, 1400, 0.2 * v);
+    playNoiseBurst(ctx, 0.062, 'bandpass', 2650, 780, 0.2 * v, 0.002);
+    playTone(ctx, 'triangle', 275, 92, 0.045, 0.14 * v);
+    playTone(ctx, 'square', 1220, 740, 0.018, 0.045 * v, 0.012);
+  } else if (
+    weaponId === 'pistol' ||
+    weaponId === 'm1911' ||
+    weaponId === 'deagle_imperial_gold'
+  ) {
+    // Desert Eagle / M1911 sharp crack & metallic slide slap
+    const isDeagle = weaponId === 'deagle_imperial_gold';
+    playNoiseBurst(ctx, 0.018, 'highpass', 3200, 1100, (isDeagle ? 0.32 : 0.22) * v);
+    playNoiseBurst(ctx, isDeagle ? 0.14 : 0.095, 'bandpass', 2100, 480, (isDeagle ? 0.28 : 0.21) * v);
+    playTone(ctx, 'sawtooth', isDeagle ? 185 : 220, isDeagle ? 48 : 68, isDeagle ? 0.11 : 0.075, (isDeagle ? 0.22 : 0.14) * v);
+    playTone(ctx, 'triangle', 1460, 920, 0.025, 0.055 * v, 0.015);
+  } else if (weaponId === 'scarl' || weaponId === 'm4a1' || weaponId === 'scar_titanium_royal') {
+    // Surgical Free Fire SCAR / M4A1 snappy crack + tight low punch
+    playNoiseBurst(ctx, 0.016, 'highpass', 3500, 1300, 0.26 * v);
+    playNoiseBurst(ctx, 0.095, 'bandpass', 2350, 520, 0.24 * v, 0.002);
+    playTone(ctx, 'triangle', 225, 64, 0.072, 0.19 * v);
+    playTone(ctx, 'square', 1120, 680, 0.022, 0.052 * v, 0.014);
   } else {
-    // Assault rifles (AK-47 / M4A1 / SCAR-L / AKS-74U)
-    playNoiseBurst(ctx, 0.11, 'bandpass', 2100, 420, 0.25 * v);
-    playTone(ctx, 'sawtooth', 190, 58, 0.08, 0.16 * v);
+    // AK-47 / M249 heavy punchy chest kick + sharp metallic bolt ring
+    playNoiseBurst(ctx, 0.018, 'highpass', 3100, 1050, 0.28 * v);
+    playNoiseBurst(ctx, 0.125, 'bandpass', 1950, 380, 0.27 * v, 0.002);
+    playTone(ctx, 'sawtooth', 182, 48, 0.095, 0.22 * v);
+    playTone(ctx, 'square', 960, 590, 0.026, 0.06 * v, 0.016);
+  }
+
+  // Luxury Rare/Epic/Legendary crystal-gold chamber harmonic tail
+  if (isLuxury) {
+    playTone(ctx, 'sine', 2480, 1860, 0.085, 0.048 * v, 0.008);
+    playTone(ctx, 'sine', 3720, 2940, 0.065, 0.028 * v, 0.016);
   }
 }
 
@@ -241,12 +293,13 @@ export function playFootstepSfx(
   }
 }
 
-export function playRecoilClickSfx(enabled: boolean, volumeScale = 0.6): void {
+export function playRecoilClickSfx(enabled: boolean, volumeScale = 0.65): void {
   if (!enabled) return;
   const ctx = ensureContext();
   if (!ctx) return;
   const v = Math.max(0.05, Math.min(1, volumeScale));
-  playTone(ctx, 'square', 980, 420, 0.022, 0.045 * v, 0.025);
+  playTone(ctx, 'square', 1120, 480, 0.018, 0.05 * v, 0.018);
+  playNoiseBurst(ctx, 0.014, 'highpass', 3200, 1400, 0.045 * v, 0.022);
 }
 
 export function playExplosionSfx(enabled: boolean, volumeScale = 1): void {

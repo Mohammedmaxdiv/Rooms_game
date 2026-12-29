@@ -2,12 +2,14 @@ import { Crown, Trophy } from 'lucide-react';
 import { PageHeader } from '../lobby/PageHeader';
 import { MAP_DEFS } from '../maps/mapDefs';
 import { Language, MatchResultSummary } from '../../shared/types/lobby';
+import { playUiTone } from '../audio/uiAudio';
 
 interface MatchResultsModalProps {
   result: MatchResultSummary;
   lang: Language;
   onReturnLobby: () => void;
   onReturnMain: () => void;
+  sfxEnabled?: boolean;
 }
 
 export function MatchResultsModal({
@@ -15,6 +17,7 @@ export function MatchResultsModal({
   lang,
   onReturnLobby,
   onReturnMain,
+  sfxEnabled = true,
 }: MatchResultsModalProps) {
   const isAr = lang === 'ar';
   const won = result.winningTeam === result.playerTeam;
@@ -30,7 +33,10 @@ export function MatchResultsModal({
         title={isAr ? 'نتيجة المباراة' : 'Match Results'}
         subtitle={`${mapDef ? (isAr ? mapDef.nameAr : mapDef.nameEn) : result.mapId} · ${result.mode}`}
         backLabel={isAr ? 'الرئيسية' : 'Main Menu'}
-        onBack={onReturnMain}
+        onBack={() => {
+          playUiTone('close', sfxEnabled);
+          onReturnMain();
+        }}
       />
 
       <main className="flex-1 overflow-y-auto px-4 py-2.5 flex justify-center">
@@ -80,14 +86,20 @@ export function MatchResultsModal({
           <div className="flex flex-row gap-2.5 pt-0.5">
             <button
               type="button"
-              onClick={onReturnLobby}
+              onClick={() => {
+                playUiTone('confirm', sfxEnabled);
+                onReturnLobby();
+              }}
               className="flex-1 h-9 rounded-xl rg-btn-gold text-xs font-extrabold cursor-pointer"
             >
               {isAr ? 'العودة إلى الغرفة' : 'Return to Room'}
             </button>
             <button
               type="button"
-              onClick={onReturnMain}
+              onClick={() => {
+                playUiTone('close', sfxEnabled);
+                onReturnMain();
+              }}
               className="flex-1 h-9 rounded-xl rg-btn-dark text-xs font-bold cursor-pointer"
             >
               {isAr ? 'القائمة الرئيسية' : 'Main Menu'}

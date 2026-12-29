@@ -16,6 +16,7 @@ interface LobbyViewportProps {
   paused?: boolean;
   resetSignal: number;
   emoteSignal?: { id: EmoteId; seq: number } | null;
+  levelUpSignal?: number;
   loadingLabel: string;
   modelErrorTitle: string;
   retryLabel: string;
@@ -36,6 +37,7 @@ export function LobbyViewport({
   paused = false,
   resetSignal,
   emoteSignal,
+  levelUpSignal = 0,
   loadingLabel,
   modelErrorTitle,
   retryLabel,
@@ -141,6 +143,12 @@ export function LobbyViewport({
       controllerRef.current?.playEmote(emoteSignal.id, false);
     }
   }, [emoteSignal]);
+
+  useEffect(() => {
+    if (levelUpSignal > 0) {
+      controllerRef.current?.triggerLevelUpFx();
+    }
+  }, [levelUpSignal]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;

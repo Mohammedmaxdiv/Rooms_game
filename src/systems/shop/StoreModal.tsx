@@ -59,6 +59,7 @@ import { CameraPreset } from '../lobby/LobbyScene';
 import { CharacterStage3D } from '../player/CharacterStage3D';
 import { OperatorGlyph } from '../player/OperatorGlyph';
 import { WeaponPreview3D } from '../weapons/WeaponPreview3D';
+import { playUiTone } from '../audio/uiAudio';
 
 interface StoreModalProps {
   profile: PlayerProfile;
@@ -75,6 +76,7 @@ interface StoreModalProps {
   onPurchaseVaultItem?: (itemId: string) => { ok: boolean; error?: string };
   onEquipVaultItem?: (category: VaultCategory, itemId: string) => void;
   onPurchaseDailyDeal?: (deal: DailyDealDef) => { ok: boolean; error?: string };
+  sfxEnabled?: boolean;
   onClose: () => void;
 }
 
@@ -106,6 +108,12 @@ const WEAPON_ID_TO_SLOT: Record<WeaponDef['id'], WeaponSlotId> = {
   m24: 'm24',
   pistol: 'pistol',
   m1911: 'm1911',
+  ak_dragon_gold: 'ak_dragon_gold',
+  scar_titanium_royal: 'scar_titanium_royal',
+  mp5_cyber_ruby: 'mp5_cyber_ruby',
+  awm_obsidian_crown: 'awm_obsidian_crown',
+  shotgun_inferno_damascus: 'shotgun_inferno_damascus',
+  deagle_imperial_gold: 'deagle_imperial_gold',
 };
 
 const RARITY_COLOR: Record<ItemRarity, string> = {
@@ -149,6 +157,7 @@ export function StoreModal({
   onPurchaseVaultItem,
   onEquipVaultItem,
   onPurchaseDailyDeal,
+  sfxEnabled = true,
   onClose,
 }: StoreModalProps) {
   const isAr = lang === 'ar';
@@ -438,7 +447,10 @@ export function StoreModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              playUiTone('close', sfxEnabled);
+              onClose();
+            }}
             className="w-10 h-10 flex items-center justify-center rounded text-white/85 hover:text-[#fbbf24] hover:bg-white/10 cursor-pointer"
             aria-label="Close"
           >
@@ -470,6 +482,7 @@ export function StoreModal({
                       key={wf.id}
                       type="button"
                       onClick={() => {
+                        playUiTone('select', sfxEnabled);
                         setWeaponFilter(wf.id);
                         const first =
                           wf.id === 'all'
@@ -499,6 +512,7 @@ export function StoreModal({
                     type="button"
                     data-testid={`store-cat-${item.id}`}
                     onClick={() => {
+                      playUiTone('select', sfxEnabled);
                       setCategory(item.id);
                       if (item.id === 'backpacks') {
                         setSelectedVaultId(BACKPACK_CATALOG[0].id);
@@ -578,20 +592,28 @@ export function StoreModal({
                 const isEq = equippedWeaponSlot === slot;
                 const isOwned =
                   !meta?.priceCoins && !meta?.priceGems ? true : ownedWeapons.includes(slot);
+                const rarity = meta?.rarity ?? 'common';
+                const rarityHex = RARITY_COLOR[rarity];
+                const isLuxury = rarity !== 'common';
                 return (
                   <button
                     key={w.id}
                     type="button"
                     data-testid={`store-weapon-${w.id}`}
-                    onClick={() => setSelectedWeaponId(w.id)}
-                    className={`relative h-[68px] sm:h-[76px] p-1 flex flex-col justify-between cursor-pointer transition-colors overflow-hidden shrink-0 ${
+                    onClick={() => {
+                      playUiTone('select', sfxEnabled);
+                      setSelectedWeaponId(w.id);
+                    }}
+                    className={`relative h-[76px] sm:h-[84px] p-1 flex flex-col justify-between cursor-pointer transition-colors overflow-hidden shrink-0 ${
                       isSelected
                         ? 'bg-gradient-to-b from-[#2f2718] to-[#171310] border-2 border-[#fbbf24]'
-                        : 'bg-[#17151f] border border-white/15 hover:border-white/45'
+                        : isLuxury
+                          ? 'bg-gradient-to-b from-[#1e1730] to-[#110e1b] border border-white/25 hover:border-[#fbbf24]/75'
+                          : 'bg-[#17151f] border border-white/15 hover:border-white/45'
                     }`}
                   >
-                    <div className="w-full flex items-center justify-between text-[9px] font-black text-white leading-none z-10">
-                      <span className="truncate">{w.nameEn.split(' ')[0]}</span>
+                    <div className="w-full flex items-center justify-between gap-1 text-[9px] font-black text-white leading-none z-10">
+                      <span className="truncate">{isAr ? w.nameAr : w.nameEn.split(' ')[0]}</span>
                       {!isOwned ? (
                         <Lock className="w-2.5 h-2.5 text-[#fbbf24] shrink-0" />
                       ) : isEq ? (
@@ -601,6 +623,22 @@ export function StoreModal({
                     <div className="w-full flex-1 min-h-0 flex items-center justify-center">
                       <WeaponThumb3D weaponId={w.id} className="w-full h-full object-contain" />
                     </div>
+                    <div className="w-full flex items-center justify-between gap-1 text-[7.5px] font-mono font-black leading-none z-10">
+                      <span style={{ color: rarityHex }}>
+                        {isLuxury ? (isAr ? RARITY_LABEL_AR[rarity] : rarity.toUpperCase()) : w.category.toUpperCase()}
+                      </span>
+                      {!isOwned && ((meta?.priceCoins ?? 0) > 0 || (meta?.priceGems ?? 0) > 0) ? (
+                        <span className="text-[#fbbf24] truncate">
+                          {(meta?.priceCoins ?? 0) > 0 ? `${meta?.priceCoins ?? 0}G` : ''}
+                          {(meta?.priceGems ?? 0) > 0
+                            ? `${(meta?.priceCoins ?? 0) > 0 ? '+' : ''}${meta?.priceGems ?? 0}💎`
+                            : ''}
+                        </span>
+                      ) : null}
+                    </div>
+                    {isLuxury && (
+                      <div className="absolute inset-x-0 bottom-0 h-[2px]" style={{ backgroundColor: rarityHex }} />
+                    )}
                   </button>
                 );
               })}
@@ -855,12 +893,26 @@ export function StoreModal({
                 <WeaponPreview3D
                   modelUrl={selectedWeapon.modelUrl}
                   weaponId={selectedWeapon.id}
-                  accentHex="#fbbf24"
+                  accentHex={RARITY_COLOR[selectedWeaponMeta?.rarity ?? 'common']}
                 />
                 <div className="absolute top-2.5 start-3 pointer-events-none">
                   <div className="text-base sm:text-xl font-black text-white tracking-wide flex items-center gap-1.5 drop-shadow">
-                    <span className="w-1.5 h-1.5 rounded-full bg-white inline-block" />
-                    <span>{selectedWeapon.nameEn}</span>
+                    <span
+                      className="w-2 h-2 rounded-full inline-block"
+                      style={{ backgroundColor: RARITY_COLOR[selectedWeaponMeta?.rarity ?? 'common'] }}
+                    />
+                    <span>{isAr ? selectedWeapon.nameAr : selectedWeapon.nameEn}</span>
+                    {selectedWeaponMeta?.rarity && selectedWeaponMeta.rarity !== 'common' && (
+                      <span
+                        className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-black/75 border"
+                        style={{
+                          color: RARITY_COLOR[selectedWeaponMeta.rarity],
+                          borderColor: RARITY_COLOR[selectedWeaponMeta.rarity],
+                        }}
+                      >
+                        {isAr ? RARITY_LABEL_AR[selectedWeaponMeta.rarity] : selectedWeaponMeta.rarity}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 h-[1.5px] w-28 bg-white/55" />
                 </div>
@@ -1041,13 +1093,18 @@ export function StoreModal({
                   </div>
                   {/* Bottom Horizontal Weapon Variant Carousel matching Screenshot 164540 */}
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 pt-1">
-                    {filteredWeapons.slice(0, 6).map((sw) => {
+                    {filteredWeapons.map((sw) => {
                       const active = sw.id === selectedWeapon.id;
+                      const swMeta = SELECTABLE_WEAPON_MAP[WEAPON_ID_TO_SLOT[sw.id]];
+                      const swRarity = swMeta?.rarity ?? 'common';
                       return (
                         <button
                           key={`car-${sw.id}`}
                           type="button"
-                          onClick={() => setSelectedWeaponId(sw.id)}
+                          onClick={() => {
+                            playUiTone('select', sfxEnabled);
+                            setSelectedWeaponId(sw.id);
+                          }}
                           className={`relative w-[92px] h-[44px] shrink-0 overflow-hidden cursor-pointer ${
                             active
                               ? 'border-2 border-[#fbbf24] bg-[#2f2718]'
@@ -1055,6 +1112,12 @@ export function StoreModal({
                           }`}
                         >
                           <WeaponThumb3D weaponId={sw.id} className="w-full h-full object-contain" />
+                          {swRarity !== 'common' && (
+                            <span
+                              className="absolute inset-x-0 bottom-0 h-[2px]"
+                              style={{ backgroundColor: RARITY_COLOR[swRarity] }}
+                            />
+                          )}
                         </button>
                       );
                     })}

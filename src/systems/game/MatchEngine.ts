@@ -6,6 +6,7 @@ import { AabbCollider, InteractiveDoorDef, MAP_DEFS, WindowOpening } from '../ma
 import { getTerrainHeight, getTerrainSlopeInfo, TerrainSlopeInfo } from '../maps/terrainHeightMap';
 import { getGpuProfile, getTargetPixelRatio, isMobileDevice } from '../../shared/utils/webglUtils';
 import { prepareWeaponHierarchy } from '../weapons/weaponMaterials';
+import { buildLuxuryWeaponPrepared, isProceduralWeaponUrl } from '../weapons/luxuryWeaponBuilder';
 import { CombatCollisionSystem } from './CombatCollisionSystem';
 import { PhysicsWorld } from './PhysicsWorld';
 import { buildSceneEnvironment, SceneEnvironmentHandle } from './SceneEnvironment';
@@ -404,6 +405,12 @@ const WEAPON_TO_SLOT_ID: Record<WeaponDef['id'], WeaponSlotId> = {
   m24: 'm24',
   pistol: 'pistol',
   m1911: 'm1911',
+  ak_dragon_gold: 'ak_dragon_gold',
+  scar_titanium_royal: 'scar_titanium_royal',
+  mp5_cyber_ruby: 'mp5_cyber_ruby',
+  awm_obsidian_crown: 'awm_obsidian_crown',
+  shotgun_inferno_damascus: 'shotgun_inferno_damascus',
+  deagle_imperial_gold: 'deagle_imperial_gold',
 };
 
 interface ActorEntity {
@@ -1992,13 +1999,19 @@ export class MatchEngine {
         ringMat,
       };
 
-      void loadGltfCached(wDef.modelUrl)
-        .then((gltf) => {
+      const slotKey = WEAPON_TO_SLOT_ID[wDef.id];
+      const prepPromise = isProceduralWeaponUrl(wDef.modelUrl)
+        ? Promise.resolve(buildLuxuryWeaponPrepared(slotKey, 0.94))
+        : loadGltfCached(wDef.modelUrl).then((gltf) =>
+            prepareWeaponHierarchy(gltf.scene, slotKey, 0.94),
+          );
+
+      void prepPromise
+        .then((prep) => {
           if (this.disposed) return;
           while (weaponGroup.children.length > 0) {
             weaponGroup.remove(weaponGroup.children[0]);
           }
-          const prep = prepareWeaponHierarchy(gltf.scene, WEAPON_TO_SLOT_ID[wDef.id], 0.94);
           for (const m of prep.materials) this.disposables.push(m);
           for (const g of prep.extraGeometries) this.disposables.push(g);
           prep.root.rotation.set(Math.PI * 0.44, 0.14, 0);

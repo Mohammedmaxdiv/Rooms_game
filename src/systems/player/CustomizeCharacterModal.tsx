@@ -42,6 +42,7 @@ import { HeadgearArtwork } from '../shop/VaultArtwork';
 import { GLOO_WALL_SKINS } from '../weapons/weaponCatalog';
 import { OperatorGlyph } from './OperatorGlyph';
 import { runCharacterSaveOptimization } from './characterOptimizer';
+import { playUiTone } from '../audio/uiAudio';
 
 interface CustomizeCharacterModalProps {
   profile: PlayerProfile;
@@ -57,8 +58,10 @@ interface CustomizeCharacterModalProps {
   onUpdateCustomization: (id: CharacterId, patch: Partial<CharacterCustomization>) => void;
   onEquipVaultItem?: (category: VaultCategory, itemId: string) => void;
   onPurchaseVaultItem?: (itemId: string) => { ok: boolean; error?: string };
+  onPurchaseWeapon?: (weaponId: WeaponSlotId) => { ok: boolean; error?: string };
   onPlayEmote?: (id: EmoteId) => void;
   onResetCustomization: (id: CharacterId) => void;
+  sfxEnabled?: boolean;
 }
 
 type CustTab = 'characters' | 'outfits' | 'weapons' | 'hair' | 'vault' | 'gloo' | 'identity';
@@ -79,8 +82,10 @@ export function CustomizeCharacterModal({
   onUpdateCustomization,
   onEquipVaultItem,
   onPurchaseVaultItem,
+  onPurchaseWeapon,
   onPlayEmote,
   onResetCustomization,
+  sfxEnabled = true,
 }: CustomizeCharacterModalProps) {
   const isAr = lang === 'ar';
   const [tab, setTab] = useState<CustTab>('outfits');
@@ -97,6 +102,7 @@ export function CustomizeCharacterModal({
 
   const handleSaveName = () => {
     if (!draftName.trim()) return;
+    playUiTone('confirm', sfxEnabled);
     onChangeName(draftName);
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 1600);
@@ -104,6 +110,7 @@ export function CustomizeCharacterModal({
 
   const handleSaveAndClose = async () => {
     if (isSaving) return;
+    playUiTone('confirm', sfxEnabled);
     setIsSaving(true);
     try {
       await runCharacterSaveOptimization(charId, custom);
@@ -232,7 +239,10 @@ export function CustomizeCharacterModal({
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => onChangeCameraPreset(p.id)}
+                  onClick={() => {
+                    playUiTone('select', sfxEnabled);
+                    onChangeCameraPreset(p.id);
+                  }}
                   className={`flex-1 h-6 rounded text-[9px] font-extrabold cursor-pointer transition whitespace-nowrap px-1 ${
                     cameraPreset === p.id
                       ? 'bg-[#fbbf24] text-[#070916]'
@@ -263,7 +273,10 @@ export function CustomizeCharacterModal({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => {
+                  playUiTone('select', sfxEnabled);
+                  setTab(item.id);
+                }}
                 className={`h-7 px-2 rounded-md flex items-center justify-center gap-1 text-[10px] font-extrabold transition cursor-pointer whitespace-nowrap shrink-0 ${
                   tab === item.id
                     ? 'bg-[#fbbf24] text-[#070916]'
@@ -406,29 +419,60 @@ export function CustomizeCharacterModal({
                     w.id === 'none' || (!w.priceCoins && !w.priceGems)
                       ? true
                       : (profile.ownedWeapons ?? []).includes(w.id);
+                  const rarity = w.rarity ?? 'common';
+                  const rarityHex =
+                    rarity === 'legendary'
+                      ? '#f59e0b'
+                      : rarity === 'epic'
+                        ? '#a855f7'
+                        : rarity === 'rare'
+                          ? '#3b82f6'
+                          : '#94a3b8';
+                  const isLuxury = rarity !== 'common';
+                  const coinsCost = w.priceCoins ?? 0;
+                  const gemsCost = w.priceGems ?? 0;
+                  const priceLabel =
+                    coinsCost > 0 && gemsCost > 0
+                      ? `${coinsCost}G+${gemsCost}💎`
+                      : gemsCost > 0
+                        ? `${gemsCost}💎`
+                        : `${coinsCost}G`;
                   return (
                     <button
                       key={w.id}
                       type="button"
-                      disabled={!owned}
-                      onClick={() =>
-                        onUpdateCustomization(charId, {
-                          weaponId: w.id,
-                          equipRifle: w.id !== 'none',
-                        })
-                      }
-                      className={`rounded-lg border p-2 text-start flex items-center justify-between gap-1.5 cursor-pointer transition disabled:opacity-50 ${
+                      onClick={() => {
+                        if (!owned) {
+                          onPurchaseWeapon?.(w.id);
+                        } else {
+                          playUiTone('equip', sfxEnabled);
+                          onUpdateCustomization(charId, {
+                            weaponId: w.id,
+                            equipRifle: w.id !== 'none',
+                          });
+                        }
+                      }}
+                      className={`relative overflow-hidden rounded-lg border p-2 text-start flex items-center justify-between gap-1.5 cursor-pointer transition ${
                         active
                           ? 'bg-[#1b2450] border-[#fbbf24]'
-                          : 'bg-[#070916] border-white/15 hover:border-[#3b82f6]'
+                          : !owned
+                            ? 'bg-[#090c1b] border-white/15 opacity-95 hover:border-[#fbbf24]/70'
+                            : isLuxury
+                              ? 'bg-[#141129] border-white/25 hover:border-[#fbbf24]'
+                              : 'bg-[#070916] border-white/15 hover:border-[#3b82f6]'
                       }`}
                     >
                       <div className="min-w-0">
                         <div className="text-[10px] font-extrabold text-white truncate">
                           {isAr ? w.nameAr : w.nameEn}
                         </div>
-                        <div className="text-[8px] text-[#60a5fa] uppercase font-mono">
-                          {w.category}
+                        <div
+                          className="text-[8px] uppercase font-mono truncate"
+                          style={{ color: isLuxury ? rarityHex : '#60a5fa' }}
+                        >
+                          {!owned
+                            ? `${priceLabel}`
+                            : `${w.category}${isLuxury ? ` · ${rarity}` : ''}`}
                         </div>
                       </div>
                       {!owned ? (
@@ -436,6 +480,12 @@ export function CustomizeCharacterModal({
                       ) : active ? (
                         <Check className="w-3.5 h-3.5 text-[#fbbf24] shrink-0" />
                       ) : null}
+                      {isLuxury && (
+                        <span
+                          className="absolute inset-x-0 bottom-0 h-[2px]"
+                          style={{ backgroundColor: rarityHex }}
+                        />
+                      )}
                     </button>
                   );
                 })}

@@ -20,13 +20,16 @@ export type UiToneKind =
   | 'confirm'
   | 'open'
   | 'buy'
+  | 'equip'
+  | 'error'
+  | 'level_up'
   | 'close'
   | 'perk'
   | 'round_start'
   | 'sprint_lock';
 
 /**
- * Crisp Free Fire Clash Squad inspired synthesized UI button & shop SFX.
+ * Crisp Free Fire inspired synthesized UI button, shop, equip & level-up SFX.
  * Zero latency, no external audio asset downloads.
  */
 export function playUiTone(kind: UiToneKind, enabled = true): void {
@@ -50,39 +53,62 @@ export function playUiTone(kind: UiToneKind, enabled = true): void {
       osc.frequency.setValueAtTime(freqStart, now + delay);
       osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + delay + dur);
       gain.gain.setValueAtTime(0.0001, now + delay);
-      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.005);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + delay + dur);
+      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0006, now + delay + dur);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now + delay);
-      osc.stop(now + delay + dur + 0.01);
+      osc.stop(now + delay + dur + 0.015);
     };
 
     switch (kind) {
       case 'select':
-        // Crisp tactile metallic tap
-        playBeep(1180, 760, 0.042, 0.065, 'triangle', 0);
-        playBeep(2350, 1480, 0.024, 0.025, 'sine', 0);
+        // Glassy-metallic Free Fire tactical UI tap
+        playBeep(1480, 920, 0.032, 0.068, 'triangle', 0);
+        playBeep(2960, 1840, 0.018, 0.032, 'sine', 0);
+        playBeep(640, 480, 0.028, 0.03, 'sine', 0.006);
         break;
       case 'confirm':
-        playBeep(680, 980, 0.055, 0.075, 'triangle', 0);
-        playBeep(1040, 1380, 0.075, 0.065, 'sine', 0.04);
+        // Ready / Start Match resonant metallic double-chime
+        playBeep(740, 1120, 0.055, 0.08, 'triangle', 0);
+        playBeep(1120, 1680, 0.085, 0.075, 'sine', 0.038);
+        playBeep(2240, 2240, 0.045, 0.028, 'sine', 0.048);
         break;
       case 'buy':
-        // Cash/equip metallic chime
-        playBeep(880, 1175, 0.06, 0.08, 'triangle', 0);
-        playBeep(1320, 1760, 0.11, 0.085, 'sine', 0.045);
-        playBeep(2640, 2640, 0.06, 0.028, 'sine', 0.05);
+        // Gold-coin & vault unlock crystal cascade
+        playBeep(987.77, 1318.5, 0.055, 0.085, 'triangle', 0);
+        playBeep(1318.5, 1760, 0.08, 0.09, 'sine', 0.045);
+        playBeep(1975.5, 2637, 0.14, 0.075, 'sine', 0.095);
+        break;
+      case 'equip':
+        // Mechanical chamber rack & lock click
+        playBeep(520, 860, 0.032, 0.075, 'square', 0);
+        playBeep(1420, 980, 0.042, 0.065, 'triangle', 0.034);
+        break;
+      case 'error':
+        // Crisp low double denial buzz
+        playBeep(280, 190, 0.075, 0.07, 'sawtooth', 0);
+        playBeep(210, 150, 0.09, 0.065, 'sawtooth', 0.075);
+        break;
+      case 'level_up':
+        // Grand golden Lobby rank-up ascending chord arpeggio + crystal tail
+        playBeep(523.25, 523.25, 0.14, 0.09, 'triangle', 0);
+        playBeep(659.25, 659.25, 0.15, 0.095, 'triangle', 0.085);
+        playBeep(783.99, 783.99, 0.16, 0.1, 'triangle', 0.17);
+        playBeep(1046.5, 1046.5, 0.36, 0.115, 'sine', 0.255);
+        playBeep(1318.5, 1318.5, 0.34, 0.08, 'sine', 0.27);
+        playBeep(1567.98, 2093, 0.42, 0.06, 'sine', 0.31);
         break;
       case 'perk':
-        playBeep(523, 784, 0.09, 0.07, 'sine', 0);
-        playBeep(784, 1046, 0.12, 0.075, 'triangle', 0.05);
+        playBeep(587.33, 880, 0.085, 0.075, 'sine', 0);
+        playBeep(880, 1174.66, 0.12, 0.078, 'triangle', 0.048);
         break;
       case 'close':
-        playBeep(720, 390, 0.055, 0.055, 'triangle', 0);
+        playBeep(780, 410, 0.048, 0.058, 'triangle', 0);
+        playBeep(1320, 620, 0.03, 0.025, 'sine', 0);
         break;
       case 'sprint_lock':
-        playBeep(640, 920, 0.04, 0.055, 'sine', 0);
+        playBeep(680, 960, 0.038, 0.058, 'sine', 0);
         break;
       case 'round_start':
         playBeep(330, 440, 0.14, 0.075, 'sawtooth', 0);
@@ -91,7 +117,8 @@ export function playUiTone(kind: UiToneKind, enabled = true): void {
         break;
       case 'open':
       default:
-        playBeep(420, 740, 0.07, 0.06, 'triangle', 0);
+        playBeep(480, 820, 0.062, 0.065, 'triangle', 0);
+        playBeep(960, 1440, 0.04, 0.03, 'sine', 0.015);
         break;
     }
   } catch {

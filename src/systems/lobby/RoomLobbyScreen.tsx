@@ -24,6 +24,7 @@ import { Language, NetworkInfoResponse, RoomFullState } from '../../shared/types
 import { RoomCustomSettings } from '../../shared/types/roomSettings';
 import { InlineQrSvg, RoomSettingsPanel } from './RoomSettingsPanel';
 import { OperatorGlyph } from '../player/OperatorGlyph';
+import { playUiTone } from '../audio/uiAudio';
 
 interface RoomLobbyScreenProps {
   room: RoomFullState;
@@ -41,6 +42,7 @@ interface RoomLobbyScreenProps {
   onCloseRoom: () => void;
   roomSettings?: RoomCustomSettings;
   onUpdateRoomSettings?: (next: RoomCustomSettings) => void;
+  sfxEnabled?: boolean;
 }
 
 /** Crisp stylized architectural mini-banner for each real ROOM GAMES map (no fake external images) */
@@ -78,6 +80,7 @@ export function RoomLobbyScreen({
   onCloseRoom,
   roomSettings,
   onUpdateRoomSettings,
+  sfxEnabled = true,
 }: RoomLobbyScreenProps) {
   const isAr = lang === 'ar';
   const [copied, setCopied] = useState(false);
@@ -250,7 +253,10 @@ export function RoomLobbyScreen({
           </span>
           <button
             type="button"
-            onClick={onLeaveRoom}
+            onClick={() => {
+              playUiTone('close', sfxEnabled);
+              onLeaveRoom();
+            }}
             className="w-7 h-7 border border-[#3b82f6]/35 bg-[#121938] hover:border-[#fbbf24] flex items-center justify-center cursor-pointer shrink-0 rounded"
             title={isAr ? 'الرئيسية' : 'Home'}
           >
@@ -258,7 +264,11 @@ export function RoomLobbyScreen({
           </button>
           <button
             type="button"
-            onClick={isHost ? onCloseRoom : onLeaveRoom}
+            onClick={() => {
+              playUiTone('close', sfxEnabled);
+              if (isHost) onCloseRoom();
+              else onLeaveRoom();
+            }}
             className="w-7 h-7 border border-[#3b82f6]/35 bg-[#121938] hover:border-[#fbbf24] flex items-center justify-center cursor-pointer shrink-0 rounded"
             title={isHost ? (isAr ? 'إغلاق الغرفة' : 'Close Room') : isAr ? 'مغادرة' : 'Leave'}
           >
@@ -415,7 +425,10 @@ export function RoomLobbyScreen({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onSwitchTeam(me?.team === 'alpha' ? 'bravo' : 'alpha')}
+            onClick={() => {
+              playUiTone('select', sfxEnabled);
+              onSwitchTeam(me?.team === 'alpha' ? 'bravo' : 'alpha');
+            }}
             className="h-8 px-2.5 bg-[#121938] border border-[#3b82f6]/40 hover:border-[#fbbf24] text-[11px] font-extrabold text-white flex items-center gap-1 cursor-pointer rounded"
           >
             <Swords className="w-3.5 h-3.5 text-[#fbbf24]" />
@@ -425,7 +438,10 @@ export function RoomLobbyScreen({
           {room.allowSpectators && (
             <button
               type="button"
-              onClick={() => onSwitchTeam('spectator')}
+              onClick={() => {
+                playUiTone('select', sfxEnabled);
+                onSwitchTeam('spectator');
+              }}
               className="h-8 px-2.5 bg-[#121938] border border-white/20 hover:border-[#60a5fa] text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer rounded"
             >
               <Eye className="w-3.5 h-3.5 text-[#60a5fa]" />
@@ -434,7 +450,10 @@ export function RoomLobbyScreen({
           )}
           <button
             type="button"
-            onClick={() => setVoiceScope((v) => (v === 'team_only' ? 'all' : 'team_only'))}
+            onClick={() => {
+              playUiTone('select', sfxEnabled);
+              setVoiceScope((v) => (v === 'team_only' ? 'all' : 'team_only'));
+            }}
             className="h-8 px-2.5 bg-[#121938] border border-white/20 hover:border-[#d4af37] text-[10px] font-bold text-white flex items-center gap-1 cursor-pointer rounded"
           >
             <Volume2 className="w-3.5 h-3.5 text-[#34d399]" />
@@ -443,7 +462,10 @@ export function RoomLobbyScreen({
 
           <button
             type="button"
-            onClick={() => setShowQrModal((v) => !v)}
+            onClick={() => {
+              playUiTone('open', sfxEnabled);
+              setShowQrModal((v) => !v);
+            }}
             className="h-8 px-2.5 bg-[#121938] border border-white/20 hover:border-[#d4af37] text-[10px] font-bold text-white flex items-center gap-1 cursor-pointer rounded"
           >
             <QrCode className="w-3.5 h-3.5 text-[#d4af37]" />
@@ -453,7 +475,10 @@ export function RoomLobbyScreen({
           {isHost && roomSettings && onUpdateRoomSettings && (
             <button
               type="button"
-              onClick={() => setShowSettingsModal(true)}
+              onClick={() => {
+                playUiTone('open', sfxEnabled);
+                setShowSettingsModal(true);
+              }}
               className="h-8 px-2.5 bg-[#121938] border border-[#d4af37]/45 hover:border-[#d4af37] text-[10px] font-bold text-[#f5d77c] flex items-center gap-1 cursor-pointer rounded"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -465,7 +490,10 @@ export function RoomLobbyScreen({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => void handleCopyInvite()}
+            onClick={() => {
+              playUiTone('select', sfxEnabled);
+              void handleCopyInvite();
+            }}
             className="h-8 px-3 bg-white text-[#070916] hover:bg-[#dbeafe] text-[11px] font-black flex items-center gap-1 cursor-pointer rounded"
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
@@ -476,7 +504,10 @@ export function RoomLobbyScreen({
             <button
               type="button"
               data-testid="btn-room-start-match"
-              onClick={onStartMatch}
+              onClick={() => {
+                playUiTone('confirm', sfxEnabled);
+                onStartMatch();
+              }}
               disabled={!canStart}
               className="h-8 px-5 sm:px-7 bg-gradient-to-b from-[#fcd34d] to-[#f59e0b] hover:brightness-110 text-[#070916] text-xs font-black tracking-wide flex items-center gap-1.5 cursor-pointer disabled:opacity-40 rounded"
             >
@@ -488,7 +519,10 @@ export function RoomLobbyScreen({
             me.team !== 'spectator' && (
               <button
                 type="button"
-                onClick={onToggleReady}
+                onClick={() => {
+                  playUiTone('confirm', sfxEnabled);
+                  onToggleReady();
+                }}
                 className={`h-8 px-5 text-xs font-black tracking-wide cursor-pointer border rounded ${
                   me.isReady
                     ? 'bg-[#1b2450] border-[#fbbf24] text-[#fbbf24]'

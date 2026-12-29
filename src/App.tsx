@@ -5,6 +5,7 @@ import { CharactersPage } from './systems/player/CharactersPage';
 import { CreateRoomModal } from './systems/lobby/CreateRoomModal';
 import { JoinRoomsScreen } from './systems/lobby/JoinRoomsScreen';
 import { LobbyViewport } from './systems/lobby/LobbyViewport';
+import { LevelUpCelebrationModal } from './systems/lobby/LevelUpCelebrationModal';
 import { MainLobbyOverlay } from './systems/lobby/MainLobbyOverlay';
 import { RoomLobbyScreen } from './systems/lobby/RoomLobbyScreen';
 const CustomizeCharacterModal = lazy(() =>
@@ -135,6 +136,8 @@ export default function App() {
   const [screen, setScreen] = useState<LobbyScreen>('main');
   const [previousScreen, setPreviousScreen] = useState<LobbyScreen>('main');
   const [resetSignal, setResetSignal] = useState(0);
+  const [levelUpSignal, setLevelUpSignal] = useState(0);
+  const celebratedAchievedAtRef = useRef<number | null>(null);
   const [lobbyMapId, setLobbyMapId] = useState<MapId>(() => {
     try {
       const saved = localStorage.getItem('rg_lobby_map_id') as MapId | null;
@@ -265,6 +268,15 @@ export default function App() {
     startBackgroundAssetPreload(effectiveCustomization.weaponId, profile.selectedCharacterId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Trigger the Lobby 3D level-up burst ONLY when the player is in the Main Lobby with a pending level-up
+  useEffect(() => {
+    const pending = profile.pendingLevelUp;
+    if (screen === 'main' && pending && celebratedAchievedAtRef.current !== pending.achievedAt) {
+      celebratedAchievedAtRef.current = pending.achievedAt;
+      setLevelUpSignal((s) => s + 1);
+    }
+  }, [screen, profile.pendingLevelUp]);
 
   // Enforce Landscape-Only mode across Web, Mobile Browsers & Android WebView
   const [isPortraitMobile, setIsPortraitMobile] = useState(false);
@@ -733,6 +745,7 @@ export default function App() {
           paused={false}
           zoom={screen === 'customize' ? cameraZoom : 1}
           resetSignal={resetSignal}
+          levelUpSignal={levelUpSignal}
           emoteSignal={emoteSignal}
           loadingLabel={isAr ? 'جاري تحميل الشخصية...' : 'Loading character...'}
           modelErrorTitle={t.modelErrorTitle}
@@ -813,6 +826,20 @@ export default function App() {
           onResetView={() => {
             playUiTone('select', settings.sfxEnabled);
             setResetSignal((n) => n + 1);
+          }}
+          sfxEnabled={settings.sfxEnabled}
+        />
+      )}
+
+      {/* Lobby-Only Level-Up Celebration Overlay */}
+      {screen === 'main' && profile.pendingLevelUp && (
+        <LevelUpCelebrationModal
+          pending={profile.pendingLevelUp}
+          lang={lang}
+          sfxEnabled={settings.sfxEnabled}
+          onAcknowledge={() => {
+            playUiTone('confirm', settings.sfxEnabled);
+            store.acknowledgePendingLevelUp();
           }}
         />
       )}
@@ -1028,16 +1055,31 @@ export default function App() {
           onChangeAvatar={(id) => store.setAvatarCharacter(id)}
           onUpdateCustomization={(id, patch) => store.updateCharacterCustomization(id, patch)}
           onEquipVaultItem={(category, itemId) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.equipVaultItem(category, itemId);
             showToast('info', isAr ? 'تم تجهيز العنصر' : 'Item equipped');
           }}
           onPurchaseVaultItem={(itemId) => {
             const res = store.purchaseVaultItem(itemId);
+            playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
             showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم الشراء والتجهيز' : 'Purchased & equipped') : (isAr ? 'الرصيد غير كافٍ' : res.error || 'Insufficient balance'));
+            return res;
+          }}
+          onPurchaseWeapon={(weaponId) => {
+            const res = store.purchaseWeapon(weaponId);
+            playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
+            if (res.ok) {
+              store.updateCharacterCustomization(profile.selectedCharacterId, {
+                weaponId,
+                equipRifle: weaponId !== 'none',
+              });
+            }
+            showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم شراء السلاح وتجهيزه' : 'Weapon purchased & equipped') : (isAr ? 'الرصيد غير كافٍ لشراء هذا السلاح' : res.error || 'Insufficient balance'));
             return res;
           }}
           onPlayEmote={(id) => setEmoteSignal((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))}
           onResetCustomization={(id) => store.resetCharacterCustomization(id)}
+          sfxEnabled={settings.sfxEnabled}
         />
         </Suspense>
       )}
@@ -1086,6 +1128,7 @@ export default function App() {
           onCloseRoom={() => void handleCloseRoom()}
           roomSettings={roomCustomSettings}
           onUpdateRoomSettings={setRoomCustomSettings}
+          sfxEnabled={settings.sfxEnabled}
         />
       )}
 
@@ -1093,6 +1136,7 @@ export default function App() {
         <MatchResultsModal
           result={matchResult}
           lang={lang}
+          sfxEnabled={settings.sfxEnabled}
           onReturnLobby={() => {
             setMatchResult(null);
             if (activeRoom) {
@@ -1128,42 +1172,56 @@ export default function App() {
           graphicsTier={settings.graphicsTier}
           shadowsEnabled={settings.shadowsEnabled}
           onSelectCharacter={(id) => store.selectCharacter(id)}
-          onEquipOutfit={(outfitId, tintHex) =>
+          onEquipOutfit={(outfitId, tintHex) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.updateCharacterCustomization(profile.selectedCharacterId, {
               outfitId,
               outfitTintHex: tintHex,
-            })
-          }
-          onEquipHairstyle={(hairStyleId, hairColorHex, visorHex) =>
+            });
+          }}
+          onEquipHairstyle={(hairStyleId, hairColorHex, visorHex) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.updateCharacterCustomization(profile.selectedCharacterId, {
               hairStyleId,
               hairColorHex,
               visorHex,
-            })
-          }
-          onEquipWeapon={(weaponId) =>
+            });
+          }}
+          onEquipWeapon={(weaponId) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.updateCharacterCustomization(profile.selectedCharacterId, {
               weaponId,
               equipRifle: weaponId !== 'none',
-            })
-          }
+            });
+          }}
           onPurchaseWeapon={(weaponId) => {
             const res = store.purchaseWeapon(weaponId);
-            showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم فتح السلاح وتوفيره بالمخزن' : 'Weapon unlocked') : (isAr ? 'الرصيد غير كافٍ' : res.error || 'Insufficient balance'));
+            playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
+            if (res.ok) {
+              store.updateCharacterCustomization(profile.selectedCharacterId, {
+                weaponId,
+                equipRifle: weaponId !== 'none',
+              });
+            }
+            showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم فتح السلاح وتجهيزه' : 'Weapon unlocked & equipped') : (isAr ? 'الرصيد غير كافٍ' : res.error || 'Insufficient balance'));
             return res;
           }}
-          onEquipGlooSkin={(glooSkinId: GlooWallSkinId) =>
-            store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId })
-          }
+          onEquipGlooSkin={(glooSkinId: GlooWallSkinId) => {
+            playUiTone('equip', settings.sfxEnabled);
+            store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId });
+          }}
           onEquipVaultItem={(category, itemId) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.equipVaultItem(category, itemId);
             showToast('info', isAr ? 'تم التجهيز' : 'Equipped');
           }}
           onPurchaseVaultItem={(itemId) => {
             const res = store.purchaseVaultItem(itemId);
+            playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
             showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم الشراء والتجهيز' : 'Purchased & equipped') : (isAr ? 'الرصيد غير كافٍ' : res.error || 'Insufficient balance'));
             return res;
           }}
+          sfxEnabled={settings.sfxEnabled}
           onClose={() => setScreen('main')}
         />
         </Suspense>
@@ -1244,6 +1302,7 @@ export default function App() {
           shadowsEnabled={settings.shadowsEnabled}
           onSelectCharacter={(id) => store.selectCharacter(id)}
           onEquipWeapon={(weaponId) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.updateCharacterCustomization(profile.selectedCharacterId, {
               weaponId,
               equipRifle: weaponId !== 'none',
@@ -1252,6 +1311,7 @@ export default function App() {
           }}
           onPurchaseWeapon={(weaponId) => {
             const res = store.purchaseWeapon(weaponId);
+            playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
             if (res.ok) {
               store.updateCharacterCustomization(profile.selectedCharacterId, {
                 weaponId,
@@ -1262,6 +1322,7 @@ export default function App() {
             return res;
           }}
           onEquipOutfit={(outfitId, tintHex) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.updateCharacterCustomization(profile.selectedCharacterId, {
               outfitId,
               outfitTintHex: tintHex,
@@ -1269,6 +1330,7 @@ export default function App() {
             showToast('info', isAr ? 'تم ارتداء الطقم' : 'Outfit equipped');
           }}
           onEquipHairstyle={(hairStyleId, hairColorHex, visorHex) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.updateCharacterCustomization(profile.selectedCharacterId, {
               hairStyleId,
               hairColorHex,
@@ -1277,20 +1339,24 @@ export default function App() {
             showToast('info', isAr ? 'تم تحديث القبعة والنظارات' : 'Headgear updated');
           }}
           onEquipGlooSkin={(glooSkinId: GlooWallSkinId) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId });
             showToast('info', isAr ? 'تم تجهيز جدار الحماية' : 'Gloo Wall equipped');
           }}
           onPurchaseVaultItem={(itemId) => {
             const res = store.purchaseVaultItem(itemId);
+            playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
             showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم الشراء والتجهيز' : 'Purchased & equipped') : (isAr ? 'الرصيد غير كافٍ لشراء هذا العنصر' : res.error || 'Insufficient balance'));
             return res;
           }}
           onEquipVaultItem={(category, itemId) => {
+            playUiTone('equip', settings.sfxEnabled);
             store.equipVaultItem(category, itemId);
             showToast('info', isAr ? 'تم تجهيز العنصر بنجاح' : 'Item equipped');
           }}
           onPurchaseDailyDeal={(deal) => {
             const res = store.purchaseDailyDeal(deal);
+            playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
             showToast(
               res.ok ? 'info' : 'error',
               res.ok
@@ -1303,6 +1369,7 @@ export default function App() {
             );
             return res;
           }}
+          sfxEnabled={settings.sfxEnabled}
           onClose={() => setScreen('main')}
         />
         </Suspense>
@@ -1313,8 +1380,10 @@ export default function App() {
           <MissionsModal
             profile={profile}
             lang={lang}
+            sfxEnabled={settings.sfxEnabled}
             onClaimMission={(missionId) => {
               const res = store.claimMission(missionId);
+              playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
               showToast(
                 res.ok ? 'info' : 'error',
                 res.ok
@@ -1337,8 +1406,10 @@ export default function App() {
           <RewardsModal
             profile={profile}
             lang={lang}
+            sfxEnabled={settings.sfxEnabled}
             onClaimDaily={() => {
               const res = store.claimDailyReward();
+              playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
               showToast(
                 res.ok ? 'info' : 'error',
                 res.ok && res.reward
@@ -1352,6 +1423,7 @@ export default function App() {
             }}
             onClaimWeekly={() => {
               const res = store.claimWeeklyReward();
+              playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
               showToast(
                 res.ok ? 'info' : 'error',
                 res.ok

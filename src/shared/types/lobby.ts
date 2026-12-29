@@ -31,6 +31,12 @@ export type WeaponSlotId =
   | 'm24'
   | 'pistol'
   | 'm1911'
+  | 'ak_dragon_gold'
+  | 'scar_titanium_royal'
+  | 'mp5_cyber_ruby'
+  | 'awm_obsidian_crown'
+  | 'shotgun_inferno_damascus'
+  | 'deagle_imperial_gold'
   | 'none';
 
 export type ModelFormat = 'GLB' | 'VRM';
@@ -199,12 +205,22 @@ export interface PlayerStats {
   headshots?: number;
 }
 
+export interface PendingLevelUp {
+  fromLevel: number;
+  toLevel: number;
+  rewardCoins: number;
+  rewardGems: number;
+  achievedAt: number;
+}
+
 export interface PlayerProfile {
   playerId: string;
   playerName: string;
   avatarCharacterId: CharacterId;
   selectedCharacterId: CharacterId;
   totalXp: number;
+  celebratedLevel?: number;
+  pendingLevelUp?: PendingLevelUp | null;
   coins: number;
   gems: number;
   stats: PlayerStats;

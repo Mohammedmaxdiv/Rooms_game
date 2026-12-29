@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { getGpuProfile, getTargetPixelRatio } from '../../shared/utils/webglUtils';
+import { getGpuProfile, getTargetPixelRatio, tryBuildSafeRoomEnv } from '../../shared/utils/webglUtils';
 import { GlooSkinDef } from './weaponCatalog';
 import { prepareWeaponHierarchy } from './weaponMaterials';
+import { buildLuxuryWeaponPrepared, isProceduralWeaponUrl } from './luxuryWeaponBuilder';
 
 interface WeaponPreview3DProps {
   /** URL to verified weapon .glb model */
@@ -64,6 +65,10 @@ export function WeaponPreview3D({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
 
     const scene = new THREE.Scene();
+    const envTarget = tryBuildSafeRoomEnv(renderer);
+    if (envTarget) {
+      scene.environment = envTarget.texture;
+    }
 
     const camera = new THREE.PerspectiveCamera(34, width / height, 0.05, 50);
     camera.position.set(0, 0.28, 2.85);
@@ -160,6 +165,23 @@ export function WeaponPreview3D({
       const botTrim = topTrim.clone();
       botTrim.position.y = -0.44;
       holder.add(botTrim);
+    } else if (modelUrl && isProceduralWeaponUrl(modelUrl)) {
+      const isPistol =
+        weaponId === 'pistol' ||
+        weaponId === 'm1911' ||
+        weaponId === 'deagle_imperial_gold';
+      const prepared = buildLuxuryWeaponPrepared(
+        weaponId ?? 'ak_dragon_gold',
+        isPistol ? 1.05 : 1.56,
+      );
+      extraMats.push(...prepared.materials);
+      extraGeos.push(...prepared.extraGeometries);
+      prepared.root.updateMatrixWorld(true);
+      const center = new THREE.Box3().setFromObject(prepared.root).getCenter(new THREE.Vector3());
+      prepared.root.position.sub(center);
+      holder.add(prepared.root);
+      setLoading(false);
+      setLoadError(false);
     } else if (modelUrl) {
       setLoading(true);
       setLoadError(false);
@@ -167,7 +189,10 @@ export function WeaponPreview3D({
         .loadAsync(modelUrl)
         .then((gltf) => {
           if (disposed) return;
-          const isPistol = weaponId === 'pistol' || weaponId === 'm1911';
+          const isPistol =
+            weaponId === 'pistol' ||
+            weaponId === 'm1911' ||
+            weaponId === 'deagle_imperial_gold';
           const prepared = prepareWeaponHierarchy(
             gltf.scene,
             weaponId ?? 'ar_heavy',
@@ -224,6 +249,7 @@ export function WeaponPreview3D({
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.dispose();
+      envTarget?.dispose();
       baseGeo.dispose();
       baseMat.dispose();
       ringGeo.dispose();

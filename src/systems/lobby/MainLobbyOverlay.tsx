@@ -34,6 +34,7 @@ import {
 } from '../../shared/types/lobby';
 import { MAP_DEFS, MAP_LIST } from '../maps/mapDefs';
 import { OperatorGlyph } from '../player/OperatorGlyph';
+import { playUiTone } from '../audio/uiAudio';
 
 interface MainLobbyOverlayProps {
   profile: PlayerProfile;
@@ -52,6 +53,7 @@ interface MainLobbyOverlayProps {
   onNavigate: (target: LobbyScreen) => void;
   onOpenCustomize: () => void;
   onResetView: () => void;
+  sfxEnabled?: boolean;
 }
 
 const MODE_OPTIONS: GameMode[] = ['1v1', '2v2', '3v3', '4v4'];
@@ -80,6 +82,7 @@ export function MainLobbyOverlay({
   onNavigate,
   onOpenCustomize,
   onResetView,
+  sfxEnabled = true,
 }: MainLobbyOverlayProps) {
   const isAr = lang === 'ar';
   const levelInfo = calculateLevelFromXp(profile.totalXp);
@@ -318,7 +321,10 @@ export function MainLobbyOverlay({
           <button
             type="button"
             data-testid="btn-lobby-room-picker"
-            onClick={() => setRoomPickerOpen(true)}
+            onClick={() => {
+              playUiTone('open', sfxEnabled);
+              setRoomPickerOpen(true);
+            }}
             className="w-full rounded-lg overflow-hidden border border-[#fbbf24]/75 bg-[#0b1024]/88 hover:border-[#fde68a] transition-colors cursor-pointer text-start shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
           >
             <div className="relative h-14 sm:h-16 w-full bg-[#070916] overflow-hidden">
@@ -449,7 +455,10 @@ export function MainLobbyOverlay({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setRoomPickerOpen(false)}
+                  onClick={() => {
+                    playUiTone('close', sfxEnabled);
+                    setRoomPickerOpen(false);
+                  }}
                   className="w-8 h-8 rounded bg-[#141a33] border border-white/20 flex items-center justify-center text-white hover:border-[#fbbf24] cursor-pointer"
                   aria-label="Close"
                 >

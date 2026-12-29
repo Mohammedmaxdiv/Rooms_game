@@ -17,6 +17,7 @@ import {
   WeaponSlotId,
 } from '../../shared/types/lobby';
 import { prepareWeaponHierarchy, WeaponHoldStyle } from '../weapons/weaponMaterials';
+import { buildLuxuryWeaponPrepared, isProceduralWeaponUrl } from '../weapons/luxuryWeaponBuilder';
 
 export type AnimState =
   | 'idle'
@@ -324,29 +325,35 @@ function classifyMaterial(name: string, meshName: string): MatRole {
 function getWeaponWorldLength(weaponId: WeaponSlotId): number {
   switch (weaponId) {
     case 'awm':
+    case 'awm_obsidian_crown':
       return 1.12;
     case 'm24':
       return 1.06;
     case 'sniper':
       return 1.02;
     case 'shotgun':
+    case 'shotgun_inferno_damascus':
       return 0.88;
     case 'm4a1':
       return 0.88;
     case 'm249':
       return 0.94;
     case 'ar_heavy':
+    case 'ak_dragon_gold':
       return 0.86;
     case 'scarl':
+    case 'scar_titanium_royal':
       return 0.82;
     case 'ak':
       return 0.72;
     case 'mp5a5':
+    case 'mp5_cyber_ruby':
       return 0.62;
     case 'smg':
       return 0.56;
     case 'pistol':
     case 'm1911':
+    case 'deagle_imperial_gold':
       return 0.31;
     default:
       return 0.72;
@@ -1247,7 +1254,8 @@ export async function createCharacterRigInstance(
 
     const req = ++weaponReqId;
     try {
-      const wGltf = await loadGltfCached(wDef.modelUrl);
+      const isProc = isProceduralWeaponUrl(wDef.modelUrl);
+      const wGltf = isProc ? null : await loadGltfCached(wDef.modelUrl);
       if (req !== weaponReqId || disposed) return;
 
       clearWeapon();
@@ -1257,7 +1265,14 @@ export async function createCharacterRigInstance(
       const invScale = 1 / Math.max((ws.x + ws.y + ws.z) / 3, 0.001);
 
       const targetWorldLen = getWeaponWorldLength(weaponId);
-      const prepared = prepareWeaponHierarchy(wGltf.scene, weaponId, targetWorldLen * invScale);
+      const prepared = isProc
+        ? buildLuxuryWeaponPrepared(weaponId, targetWorldLen * invScale)
+        : prepareWeaponHierarchy(wGltf!.scene, weaponId, targetWorldLen * invScale);
+      if (isProc) {
+        prepared.root.traverse((o) => {
+          if (o instanceof THREE.Mesh) o.userData.isExtraWeaponGeo = true;
+        });
+      }
 
       const muzzleNode = new THREE.Object3D();
       muzzleNode.position.copy(prepared.muzzleLocal);

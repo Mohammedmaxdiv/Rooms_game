@@ -7,11 +7,13 @@ import {
 } from '../../data/missions';
 import { calculateLevelFromXp, computeAchievements } from '../../data/progression';
 import { ItemRarity, Language, PlayerProfile } from '../../shared/types/lobby';
+import { playUiTone } from '../audio/uiAudio';
 
 interface MissionsModalProps {
   profile: PlayerProfile;
   lang: Language;
   onClaimMission: (missionId: string) => { ok: boolean; error?: string };
+  sfxEnabled?: boolean;
   onClose: () => void;
 }
 
@@ -26,6 +28,7 @@ export function MissionsModal({
   profile,
   lang,
   onClaimMission,
+  sfxEnabled = true,
   onClose,
 }: MissionsModalProps) {
   const isAr = lang === 'ar';
@@ -70,7 +73,10 @@ export function MissionsModal({
             </span>
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                playUiTone('close', sfxEnabled);
+                onClose();
+              }}
               className="w-8 h-8 rounded bg-[#141a33] border border-white/20 flex items-center justify-center text-white hover:border-[#fbbf24] cursor-pointer"
               aria-label="Close"
             >
@@ -86,7 +92,10 @@ export function MissionsModal({
               key={t.id}
               type="button"
               data-testid={`missions-tab-${t.id}`}
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                playUiTone('select', sfxEnabled);
+                setTab(t.id);
+              }}
               className={`px-3 h-7 rounded text-[11px] font-black whitespace-nowrap cursor-pointer ${
                 tab === t.id
                   ? 'bg-[#fbbf24] text-[#070916]'

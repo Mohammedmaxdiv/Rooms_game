@@ -57,8 +57,10 @@ export function createInitialPlayerProfile(): PlayerProfile {
     avatarCharacterId: 'swat_guy',
     selectedCharacterId: 'swat_guy',
     totalXp: 0, // Dynamic: starts at 0 -> calculated level is Lv.1
-    coins: 0,
-    gems: 0,
+    celebratedLevel: 1,
+    pendingLevelUp: null,
+    coins: 450,
+    gems: 5,
     stats: {
       matchesPlayed: 0,
       wins: 0,
@@ -83,16 +85,8 @@ export function createInitialPlayerProfile(): PlayerProfile {
       'head_goggles',
     ],
     ownedWeapons: [
-      'ar_heavy',
-      'm4a1',
-      'scarl',
       'ak',
-      'mp5a5',
       'smg',
-      'shotgun',
-      'awm',
-      'm24',
-      'sniper',
       'pistol',
       'm1911',
     ],
@@ -198,6 +192,30 @@ function safeParseProfile(raw: string | null): PlayerProfile {
     const num = (v: unknown) =>
       typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
 
+    const totalXpVal = num(parsed.totalXp);
+    const computedLevel = calculateLevelFromXp(totalXpVal).level;
+    const celebratedLevel =
+      typeof parsed.celebratedLevel === 'number' &&
+      Number.isFinite(parsed.celebratedLevel) &&
+      parsed.celebratedLevel >= 1
+        ? Math.min(computedLevel, Math.floor(parsed.celebratedLevel))
+        : computedLevel;
+    const rawPending = parsed.pendingLevelUp;
+    const pendingLevelUp =
+      rawPending &&
+      typeof rawPending === 'object' &&
+      typeof rawPending.fromLevel === 'number' &&
+      typeof rawPending.toLevel === 'number' &&
+      rawPending.toLevel > rawPending.fromLevel
+        ? {
+            fromLevel: Math.floor(rawPending.fromLevel),
+            toLevel: Math.floor(rawPending.toLevel),
+            rewardCoins: num(rawPending.rewardCoins),
+            rewardGems: num(rawPending.rewardGems),
+            achievedAt: num(rawPending.achievedAt) || Date.now(),
+          }
+        : null;
+
     return {
       playerId:
         typeof parsed.playerId === 'string' && parsed.playerId.trim()
@@ -209,7 +227,9 @@ function safeParseProfile(raw: string | null): PlayerProfile {
           : defaults.playerName,
       avatarCharacterId: avatarId,
       selectedCharacterId: selectedId,
-      totalXp: num(parsed.totalXp),
+      totalXp: totalXpVal,
+      celebratedLevel,
+      pendingLevelUp,
       coins: num(parsed.coins),
       gems: num(parsed.gems),
       stats: {
@@ -537,6 +557,87 @@ class PlayerDataStore {
     }));
   }
 
+  private buildLevelUpPatch(
+    prev: PlayerProfile,
+    nextTotalXp: number,
+    now: number,
+  ): {
+    pendingLevelUp: PlayerProfile['pendingLevelUp'];
+    bonusCoins: number;
+    bonusGems: number;
+    maxCoinsCap: number;
+    extraLedger: BalanceTransaction[];
+  } {
+    const beforeLevel = calculateLevelFromXp(prev.totalXp).level;
+    const afterInfo = calculateLevelFromXp(nextTotalXp);
+    const afterLevel = afterInfo.level;
+    if (afterLevel <= beforeLevel) {
+      return {
+        pendingLevelUp: prev.pendingLevelUp ?? null,
+        bonusCoins: 0,
+        bonusGems: 0,
+        maxCoinsCap: afterInfo.maxCoinsCap,
+        extraLedger: [],
+      };
+    }
+
+    const levelsGained = afterLevel - beforeLevel;
+    const bonusCoins = levelsGained * 250;
+    const bonusGems = levelsGained * 3;
+    const prevPending = prev.pendingLevelUp;
+    const pendingLevelUp = prevPending
+      ? {
+          fromLevel: Math.min(prevPending.fromLevel, beforeLevel),
+          toLevel: Math.max(prevPending.toLevel, afterLevel),
+          rewardCoins: prevPending.rewardCoins + bonusCoins,
+          rewardGems: prevPending.rewardGems + bonusGems,
+          achievedAt: now,
+        }
+      : {
+          fromLevel: beforeLevel,
+          toLevel: afterLevel,
+          rewardCoins: bonusCoins,
+          rewardGems: bonusGems,
+          achievedAt: now,
+        };
+
+    const extraLedger: BalanceTransaction[] = [
+      {
+        id: generateLocalId(),
+        currency: 'coins',
+        amount: bonusCoins,
+        reason: `Level Up Bonus (Lv.${afterLevel})`,
+        timestamp: now,
+      },
+      {
+        id: generateLocalId(),
+        currency: 'gems',
+        amount: bonusGems,
+        reason: `Level Up Milestone Gems (Lv.${afterLevel})`,
+        timestamp: now,
+      },
+    ];
+
+    return {
+      pendingLevelUp,
+      bonusCoins,
+      bonusGems,
+      maxCoinsCap: afterInfo.maxCoinsCap,
+      extraLedger,
+    };
+  }
+
+  public acknowledgePendingLevelUp(): void {
+    this.commitProfile((prev) => {
+      const currentLevel = calculateLevelFromXp(prev.totalXp).level;
+      return {
+        ...prev,
+        celebratedLevel: currentLevel,
+        pendingLevelUp: null,
+      };
+    });
+  }
+
   /** Record a completed real 3D match result into stats, XP, Coins (G), ledger, and match history */
   public recordMatchResult(summary: MatchResultSummary): void {
     const won = summary.winningTeam === summary.playerTeam;
@@ -549,7 +650,6 @@ class PlayerDataStore {
     const coinsEarned = (won ? 200 : 80) + elims * 40;
     const gemsEarned = (won ? 5 : 2) + (elims >= 3 ? 2 : 0);
     const pointsEarned = (won ? 10 : 3) + elims * 2;
-    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
 
     const record: MatchHistoryRecord = {
       id: generateLocalId(),
@@ -599,29 +699,34 @@ class PlayerDataStore {
       });
     }
 
-    this.commitProfile((prev) => ({
-      ...prev,
-      totalXp: prev.totalXp + finalXp,
-      coins: Math.min(levelInfo.maxCoinsCap, prev.coins + coinsEarned),
-      gems: prev.gems + gemsEarned,
-      rewardPoints: (prev.rewardPoints ?? 0) + pointsEarned,
-      stats: {
-        ...prev.stats,
-        matchesPlayed: prev.stats.matchesPlayed + 1,
-        wins: won ? prev.stats.wins + 1 : prev.stats.wins,
-        losses: won ? prev.stats.losses : prev.stats.losses + 1,
-        eliminations: prev.stats.eliminations + elims,
-        lootOpened: (prev.stats.lootOpened ?? 0) + Math.max(0, Math.floor(summary.lootOpened ?? 0)),
-        sniperBotsDefeated:
-          (prev.stats.sniperBotsDefeated ?? 0) + Math.max(0, Math.floor(summary.sniperBotsDefeated ?? 0)),
-        survivalMinutes:
-          (prev.stats.survivalMinutes ?? 0) + Math.max(0, Math.floor(summary.survivalMinutes ?? 2)),
-        top10Finishes: (prev.stats.top10Finishes ?? 0) + (top10Bonus > 0 ? 1 : 0),
-        headshots: (prev.stats.headshots ?? 0) + Math.max(0, Math.floor(summary.headshots ?? 0)),
-      },
-      ledger: [...ledgerEntries, ...prev.ledger].slice(0, 100),
-      matchHistory: [record, ...prev.matchHistory].slice(0, 30),
-    }));
+    this.commitProfile((prev) => {
+      const nextTotalXp = prev.totalXp + finalXp;
+      const lvlPatch = this.buildLevelUpPatch(prev, nextTotalXp, now);
+      return {
+        ...prev,
+        totalXp: nextTotalXp,
+        pendingLevelUp: lvlPatch.pendingLevelUp,
+        coins: Math.min(lvlPatch.maxCoinsCap, prev.coins + coinsEarned + lvlPatch.bonusCoins),
+        gems: prev.gems + gemsEarned + lvlPatch.bonusGems,
+        rewardPoints: (prev.rewardPoints ?? 0) + pointsEarned,
+        stats: {
+          ...prev.stats,
+          matchesPlayed: prev.stats.matchesPlayed + 1,
+          wins: won ? prev.stats.wins + 1 : prev.stats.wins,
+          losses: won ? prev.stats.losses : prev.stats.losses + 1,
+          eliminations: prev.stats.eliminations + elims,
+          lootOpened: (prev.stats.lootOpened ?? 0) + Math.max(0, Math.floor(summary.lootOpened ?? 0)),
+          sniperBotsDefeated:
+            (prev.stats.sniperBotsDefeated ?? 0) + Math.max(0, Math.floor(summary.sniperBotsDefeated ?? 0)),
+          survivalMinutes:
+            (prev.stats.survivalMinutes ?? 0) + Math.max(0, Math.floor(summary.survivalMinutes ?? 2)),
+          top10Finishes: (prev.stats.top10Finishes ?? 0) + (top10Bonus > 0 ? 1 : 0),
+          headshots: (prev.stats.headshots ?? 0) + Math.max(0, Math.floor(summary.headshots ?? 0)),
+        },
+        ledger: [...lvlPatch.extraLedger, ...ledgerEntries, ...prev.ledger].slice(0, 100),
+        matchHistory: [record, ...prev.matchHistory].slice(0, 30),
+      };
+    });
   }
 
   public claimDailyReward(): { ok: boolean; error?: string; reward?: { coins: number; xp: number; points: number; day: number } } {
@@ -635,25 +740,31 @@ class PlayerDataStore {
     const tier = DAILY_REWARD_SCHEDULE[streak - 1] ?? DAILY_REWARD_SCHEDULE[0];
     const xpMult = (this.profile.xpBoostUntil ?? 0) > now ? 2 : 1;
     const gainedXp = tier.xp * xpMult;
-    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
-    this.commitProfile((prev) => ({
-      ...prev,
-      totalXp: prev.totalXp + gainedXp,
-      coins: Math.min(levelInfo.maxCoinsCap, prev.coins + tier.coins),
-      rewardPoints: (prev.rewardPoints ?? 0) + tier.points,
-      dailyRewardLastClaimMs: now,
-      dailyRewardStreak: streak,
-      ledger: [
-        {
-          id: generateLocalId(),
-          currency: 'coins' as const,
-          amount: tier.coins,
-          reason: `Daily Login Reward (Day ${streak})`,
-          timestamp: now,
-        },
-        ...prev.ledger,
-      ].slice(0, 100),
-    }));
+    this.commitProfile((prev) => {
+      const nextTotalXp = prev.totalXp + gainedXp;
+      const lvlPatch = this.buildLevelUpPatch(prev, nextTotalXp, now);
+      return {
+        ...prev,
+        totalXp: nextTotalXp,
+        pendingLevelUp: lvlPatch.pendingLevelUp,
+        coins: Math.min(lvlPatch.maxCoinsCap, prev.coins + tier.coins + lvlPatch.bonusCoins),
+        gems: prev.gems + lvlPatch.bonusGems,
+        rewardPoints: (prev.rewardPoints ?? 0) + tier.points,
+        dailyRewardLastClaimMs: now,
+        dailyRewardStreak: streak,
+        ledger: [
+          ...lvlPatch.extraLedger,
+          {
+            id: generateLocalId(),
+            currency: 'coins' as const,
+            amount: tier.coins,
+            reason: `Daily Login Reward (Day ${streak})`,
+            timestamp: now,
+          },
+          ...prev.ledger,
+        ].slice(0, 100),
+      };
+    });
     return { ok: true, reward: { coins: tier.coins, xp: gainedXp, points: tier.points, day: streak } };
   }
 
@@ -667,25 +778,30 @@ class PlayerDataStore {
     const xp = 350;
     const points = 40;
     const gems = 8;
-    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
-    this.commitProfile((prev) => ({
-      ...prev,
-      totalXp: prev.totalXp + xp,
-      coins: Math.min(levelInfo.maxCoinsCap, prev.coins + coins),
-      gems: prev.gems + gems,
-      rewardPoints: (prev.rewardPoints ?? 0) + points,
-      weeklyRewardLastClaimMs: now,
-      ledger: [
-        {
-          id: generateLocalId(),
-          currency: 'coins' as const,
-          amount: coins,
-          reason: 'Weekly Reward Bonus',
-          timestamp: now,
-        },
-        ...prev.ledger,
-      ].slice(0, 100),
-    }));
+    this.commitProfile((prev) => {
+      const nextTotalXp = prev.totalXp + xp;
+      const lvlPatch = this.buildLevelUpPatch(prev, nextTotalXp, now);
+      return {
+        ...prev,
+        totalXp: nextTotalXp,
+        pendingLevelUp: lvlPatch.pendingLevelUp,
+        coins: Math.min(lvlPatch.maxCoinsCap, prev.coins + coins + lvlPatch.bonusCoins),
+        gems: prev.gems + gems + lvlPatch.bonusGems,
+        rewardPoints: (prev.rewardPoints ?? 0) + points,
+        weeklyRewardLastClaimMs: now,
+        ledger: [
+          ...lvlPatch.extraLedger,
+          {
+            id: generateLocalId(),
+            currency: 'coins' as const,
+            amount: coins,
+            reason: 'Weekly Reward Bonus',
+            timestamp: now,
+          },
+          ...prev.ledger,
+        ].slice(0, 100),
+      };
+    });
     return { ok: true, reward: { coins, xp, points, gems } };
   }
 
@@ -700,28 +816,34 @@ class PlayerDataStore {
     const now = Date.now();
     const xpMult = (this.profile.xpBoostUntil ?? 0) > now ? 2 : 1;
     const xpGain = m.rewardXp * xpMult;
-    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
-    this.commitProfile((prev) => ({
-      ...prev,
-      totalXp: prev.totalXp + xpGain,
-      coins: Math.min(levelInfo.maxCoinsCap, prev.coins + m.rewardCoins),
-      rewardPoints: (prev.rewardPoints ?? 0) + m.rewardPoints,
-      claimedMissionIds: [...(prev.claimedMissionIds ?? []), missionId],
-      stats: {
-        ...prev.stats,
-        completedMissions: (prev.stats.completedMissions ?? 0) + 1,
-      },
-      ledger: [
-        {
-          id: generateLocalId(),
-          currency: 'xp' as const,
-          amount: xpGain,
-          reason: `Mission Completed: ${m.titleEn}`,
-          timestamp: now,
+    this.commitProfile((prev) => {
+      const nextTotalXp = prev.totalXp + xpGain;
+      const lvlPatch = this.buildLevelUpPatch(prev, nextTotalXp, now);
+      return {
+        ...prev,
+        totalXp: nextTotalXp,
+        pendingLevelUp: lvlPatch.pendingLevelUp,
+        coins: Math.min(lvlPatch.maxCoinsCap, prev.coins + m.rewardCoins + lvlPatch.bonusCoins),
+        gems: prev.gems + lvlPatch.bonusGems,
+        rewardPoints: (prev.rewardPoints ?? 0) + m.rewardPoints,
+        claimedMissionIds: [...(prev.claimedMissionIds ?? []), missionId],
+        stats: {
+          ...prev.stats,
+          completedMissions: (prev.stats.completedMissions ?? 0) + 1,
         },
-        ...prev.ledger,
-      ].slice(0, 100),
-    }));
+        ledger: [
+          ...lvlPatch.extraLedger,
+          {
+            id: generateLocalId(),
+            currency: 'xp' as const,
+            amount: xpGain,
+            reason: `Mission Completed: ${m.titleEn}`,
+            timestamp: now,
+          },
+          ...prev.ledger,
+        ].slice(0, 100),
+      };
+    });
     return { ok: true };
   }
 
@@ -779,21 +901,36 @@ class PlayerDataStore {
       return { ok: false, error: 'XP cannot decrease' };
     }
 
+    const now = Date.now();
     const tx: BalanceTransaction = {
       id: generateLocalId(),
       currency,
       amount: intAmount,
       reason,
-      timestamp: Date.now(),
+      timestamp: now,
     };
 
-    this.commitProfile((prev) => ({
-      ...prev,
-      coins: currency === 'coins' ? prev.coins + intAmount : prev.coins,
-      gems: currency === 'gems' ? prev.gems + intAmount : prev.gems,
-      totalXp: currency === 'xp' ? prev.totalXp + intAmount : prev.totalXp,
-      ledger: [tx, ...prev.ledger].slice(0, 100),
-    }));
+    this.commitProfile((prev) => {
+      const nextTotalXp = currency === 'xp' ? prev.totalXp + intAmount : prev.totalXp;
+      const lvlPatch =
+        currency === 'xp'
+          ? this.buildLevelUpPatch(prev, nextTotalXp, now)
+          : {
+              pendingLevelUp: prev.pendingLevelUp ?? null,
+              bonusCoins: 0,
+              bonusGems: 0,
+              maxCoinsCap: calculateLevelFromXp(prev.totalXp).maxCoinsCap,
+              extraLedger: [],
+            };
+      return {
+        ...prev,
+        coins: (currency === 'coins' ? prev.coins + intAmount : prev.coins) + lvlPatch.bonusCoins,
+        gems: (currency === 'gems' ? prev.gems + intAmount : prev.gems) + lvlPatch.bonusGems,
+        totalXp: nextTotalXp,
+        pendingLevelUp: lvlPatch.pendingLevelUp,
+        ledger: [...lvlPatch.extraLedger, tx, ...prev.ledger].slice(0, 100),
+      };
+    });
     return { ok: true };
   }
 
@@ -846,11 +983,32 @@ class PlayerDataStore {
     if (priceGems > 0 && this.profile.gems < priceGems) {
       return { ok: false, error: 'Insufficient gems' };
     }
+    const now = Date.now();
+    const txList: BalanceTransaction[] = [];
+    if (priceCoins > 0) {
+      txList.push({
+        id: generateLocalId(),
+        currency: 'coins',
+        amount: -priceCoins,
+        reason: `Purchased Weapon: ${w.nameEn}`,
+        timestamp: now,
+      });
+    }
+    if (priceGems > 0) {
+      txList.push({
+        id: generateLocalId(),
+        currency: 'gems',
+        amount: -priceGems,
+        reason: `Purchased Rare Weapon: ${w.nameEn}`,
+        timestamp: now,
+      });
+    }
     this.commitProfile((prev) => ({
       ...prev,
       coins: prev.coins - priceCoins,
       gems: prev.gems - priceGems,
       ownedWeapons: [...(prev.ownedWeapons ?? []), weaponId],
+      ledger: [...txList, ...prev.ledger].slice(0, 100),
     }));
     return { ok: true };
   }

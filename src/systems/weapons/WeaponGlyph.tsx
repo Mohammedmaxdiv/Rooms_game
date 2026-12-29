@@ -12,6 +12,7 @@ export function WeaponGlyph({
     case 'awm':
     case 'm24':
     case 'sniper':
+    case 'awm_obsidian_crown':
       return (
         <svg viewBox="0 0 88 28" fill="currentColor" className={className} aria-hidden="true">
           {/* Scope on top */}
@@ -20,11 +21,14 @@ export function WeaponGlyph({
           <rect x="44" y="8" width="2.5" height="3.5" />
           {/* Long barrel & bolt body */}
           <path d="M4 13.5h15l3-2h34l2.5 2H82v2.4H58v2.6h-9l-2 2.2h-4.5l2-4.2h-7l-3.5 8h-4.5l2.5-8h-5.5L19 20.5H5v-3h2v-4z" />
-          {weaponId === 'awm' && <path d="M59 15.5l2 9M63 15.5l1.5 9" stroke="currentColor" strokeWidth="1.6" />}
+          {(weaponId === 'awm' || weaponId === 'awm_obsidian_crown') && (
+            <path d="M59 15.5l2 9M63 15.5l1.5 9" stroke="currentColor" strokeWidth="1.6" />
+          )}
           <rect x="81" y="12.5" width="4" height="4.2" rx="0.5" />
         </svg>
       );
     case 'shotgun':
+    case 'shotgun_inferno_damascus':
       return (
         <svg viewBox="0 0 84 28" fill="currentColor" className={className} aria-hidden="true">
           <path d="M4 14l14-2.5h42v2.8H40v1.4h14v2.6H35l-2 2h-6l-2.5-2.6H19L8 23.5H4.5L7 17z" />
@@ -34,6 +38,7 @@ export function WeaponGlyph({
       );
     case 'pistol':
     case 'm1911':
+    case 'deagle_imperial_gold':
       return (
         <svg viewBox="0 0 48 34" fill="currentColor" className={className} aria-hidden="true">
           <path d="M6 7h32c1.2 0 2 .8 2 2v4.8c0 .8-.6 1.4-1.4 1.4H24l-.5 2.5H19l-2.5 11.5H9.5l3.2-13.5H7c-1 0-1.6-.7-1.6-1.6V8.6C5.4 7.7 5.6 7 6 7z" />
@@ -43,6 +48,7 @@ export function WeaponGlyph({
       );
     case 'tactical_smg':
     case 'mp5a5':
+    case 'mp5_cyber_ruby':
       return (
         <svg viewBox="0 0 74 30" fill="currentColor" className={className} aria-hidden="true">
           <path d="M5 10h9l2 2h38l3 1.5h12v2.8H56v2.2H42l-1 8.5h-4.5l1.2-8.5H27l-2.5 7.5h-4.2l2-7.5h-6L9 21H5v-2.2h2.5V12.5H5V10z" />
@@ -51,6 +57,7 @@ export function WeaponGlyph({
         </svg>
       );
     case 'scarl':
+    case 'scar_titanium_royal':
       return (
         <svg viewBox="0 0 84 30" fill="currentColor" className={className} aria-hidden="true">
           <path d="M5 10h15l2-1.8h38l2.5 2h16v2.5H62v3.5H49l1.8 9.2h-4.8l-1.8-9.2H31l-2.5 8h-4.8l2.2-8H19l-6 4.8H5v-11z" />
@@ -77,6 +84,7 @@ export function WeaponGlyph({
         </svg>
       );
     case 'ar_heavy':
+    case 'ak_dragon_gold':
       return (
         <svg viewBox="0 0 84 30" fill="currentColor" className={className} aria-hidden="true">
           <path d="M4 11h14l2.5-2h34l3 2.2h18v2.6H57v3.2h-8l-2 9.5h-5l1.6-9.5H31l-2.6 8.2H23.5l2.2-8.2H18l-8 5.2H4v-3.5h2.5v-4.5H4V11z" />

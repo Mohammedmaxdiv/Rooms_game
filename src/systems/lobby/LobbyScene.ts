@@ -155,6 +155,16 @@ export class LobbySceneController {
 
   private skyFallbackTex!: THREE.CanvasTexture;
   private dustPoints!: THREE.Points;
+  private levelUpGroup = new THREE.Group();
+  private levelUpRingInner: THREE.Mesh | null = null;
+  private levelUpRingOuter: THREE.Mesh | null = null;
+  private levelUpAuraMesh: THREE.Mesh | null = null;
+  private levelUpParticles: THREE.Points | null = null;
+  private levelUpParticlePositions: Float32Array | null = null;
+  private levelUpParticleSpeeds: Float32Array | null = null;
+  private levelUpLight: THREE.PointLight | null = null;
+  private levelUpFxRemaining = 0;
+  private readonly levelUpFxDuration = 3.4;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private disposableTextures: THREE.Texture[] = [];
   private disposableGeometries: THREE.BufferGeometry[] = [];
@@ -227,6 +237,9 @@ export class LobbySceneController {
 
     this.characterHolder.position.set(0, 0, 0);
     this.scene.add(this.characterHolder);
+
+    this.buildLevelUpFxGroup(tier);
+    this.scene.add(this.levelUpGroup);
 
     this.updateCameraFraming(width, height);
     this.camera.position.copy(this.targetCamPos);
@@ -388,6 +401,109 @@ export class LobbySceneController {
     this.disposableGeometries.push(pGeo);
     this.disposableMaterials.push(pMat);
     this.disposableTextures.push(pTex);
+  }
+
+  private buildLevelUpFxGroup(tier: GraphicsTier): void {
+    this.levelUpGroup.visible = false;
+
+    const ringInnerGeo = new THREE.TorusGeometry(0.78, 0.025, 10, 48);
+    const ringInnerMat = new THREE.MeshBasicMaterial({
+      color: '#fde047',
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringInner = new THREE.Mesh(ringInnerGeo, ringInnerMat);
+    ringInner.rotation.x = Math.PI / 2;
+    ringInner.position.y = 0.06;
+    this.levelUpRingInner = ringInner;
+
+    const ringOuterGeo = new THREE.TorusGeometry(1.06, 0.022, 10, 48);
+    const ringOuterMat = new THREE.MeshBasicMaterial({
+      color: '#f59e0b',
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringOuter = new THREE.Mesh(ringOuterGeo, ringOuterMat);
+    ringOuter.rotation.x = Math.PI / 2;
+    ringOuter.position.y = 0.1;
+    this.levelUpRingOuter = ringOuter;
+
+    const auraGeo = new THREE.CylinderGeometry(0.72, 1.05, 2.55, 28, 1, true);
+    const auraMat = new THREE.MeshBasicMaterial({
+      color: '#fbbf24',
+      transparent: true,
+      opacity: 0.24,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+    auraMesh.position.y = 1.28;
+    this.levelUpAuraMesh = auraMesh;
+
+    const count = 120;
+    const pos = new Float32Array(count * 3);
+    const speeds = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + (i % 5) * 0.4;
+      const rad = 0.42 + (i % 7) * 0.12;
+      pos[i * 3] = Math.cos(ang) * rad;
+      pos[i * 3 + 1] = 0.05 + (i % 10) * 0.12;
+      pos[i * 3 + 2] = Math.sin(ang) * rad;
+      speeds[i] = 0.85 + (i % 6) * 0.24;
+    }
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const sparkTex = createSoftRadialTexture('rgba(255, 248, 196, 1)', 'rgba(245, 158, 11, 0.35)');
+    const sparkMat = new THREE.PointsMaterial({
+      size: 0.14,
+      map: sparkTex,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sparks = new THREE.Points(sparkGeo, sparkMat);
+    this.levelUpParticles = sparks;
+    this.levelUpParticlePositions = pos;
+    this.levelUpParticleSpeeds = speeds;
+
+    this.levelUpGroup.add(ringInner, ringOuter, auraMesh, sparks);
+
+    if (!this.isSoftwareGl && tier !== 'low') {
+      const goldPulse = new THREE.PointLight('#fbbf24', 0, 7.5, 1.5);
+      goldPulse.position.set(0, 1.15, 0.9);
+      this.levelUpLight = goldPulse;
+      this.levelUpGroup.add(goldPulse);
+    }
+
+    this.disposableGeometries.push(ringInnerGeo, ringOuterGeo, auraGeo, sparkGeo);
+    this.disposableMaterials.push(ringInnerMat, ringOuterMat, auraMat, sparkMat);
+    this.disposableTextures.push(sparkTex);
+  }
+
+  public triggerLevelUpFx(): void {
+    if (this.disposed) return;
+    this.levelUpFxRemaining = this.levelUpFxDuration;
+    this.levelUpGroup.visible = true;
+    if (this.levelUpParticlePositions) {
+      const pos = this.levelUpParticlePositions;
+      const count = pos.length / 3;
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + (i % 5) * 0.4;
+        const rad = 0.42 + (i % 7) * 0.12;
+        pos[i * 3] = Math.cos(ang) * rad;
+        pos[i * 3 + 1] = 0.04 + (i % 8) * 0.11;
+        pos[i * 3 + 2] = Math.sin(ang) * rad;
+      }
+      const attr = this.levelUpParticles?.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+      if (attr) attr.needsUpdate = true;
+    }
+    this.playEmote('emote_victory', false);
   }
 
   /**
@@ -636,6 +752,55 @@ export class LobbySceneController {
         this.dustPoints.visible = !this.hasActiveRoomBackdrop;
         if (this.dustPoints.visible) {
           this.dustPoints.rotation.y = elapsed * 0.025;
+        }
+      }
+
+      if (this.levelUpFxRemaining > 0) {
+        this.levelUpFxRemaining = Math.max(0, this.levelUpFxRemaining - delta);
+        const progress = 1 - this.levelUpFxRemaining / this.levelUpFxDuration;
+        const envelope = Math.sin(Math.min(1, progress) * Math.PI);
+
+        if (this.levelUpRingInner) {
+          this.levelUpRingInner.rotation.z += delta * 2.8;
+          this.levelUpRingInner.scale.setScalar(0.85 + progress * 0.55);
+          (this.levelUpRingInner.material as THREE.MeshBasicMaterial).opacity = 0.92 * envelope;
+        }
+        if (this.levelUpRingOuter) {
+          this.levelUpRingOuter.rotation.z -= delta * 2.1;
+          this.levelUpRingOuter.scale.setScalar(0.9 + progress * 0.72);
+          (this.levelUpRingOuter.material as THREE.MeshBasicMaterial).opacity = 0.8 * envelope;
+        }
+        if (this.levelUpAuraMesh) {
+          this.levelUpAuraMesh.rotation.y += delta * 1.4;
+          (this.levelUpAuraMesh.material as THREE.MeshBasicMaterial).opacity = 0.28 * envelope;
+        }
+        if (this.levelUpLight) {
+          this.levelUpLight.intensity = 6.5 * envelope;
+        }
+        if (this.levelUpParticles && this.levelUpParticlePositions && this.levelUpParticleSpeeds) {
+          const pos = this.levelUpParticlePositions;
+          const spd = this.levelUpParticleSpeeds;
+          const count = spd.length;
+          for (let i = 0; i < count; i++) {
+            const idx = i * 3;
+            pos[idx + 1] += spd[i] * delta;
+            const x = pos[idx];
+            const z = pos[idx + 2];
+            const swirl = delta * 1.5;
+            const cs = Math.cos(swirl);
+            const sn = Math.sin(swirl);
+            pos[idx] = x * cs - z * sn;
+            pos[idx + 2] = x * sn + z * cs;
+            if (pos[idx + 1] > 2.8) {
+              pos[idx + 1] = 0.05;
+            }
+          }
+          const attr = this.levelUpParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+          attr.needsUpdate = true;
+          (this.levelUpParticles.material as THREE.PointsMaterial).opacity = 0.98 * envelope;
+        }
+        if (this.levelUpFxRemaining === 0) {
+          this.levelUpGroup.visible = false;
         }
       }
 

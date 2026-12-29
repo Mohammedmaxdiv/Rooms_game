@@ -18,7 +18,13 @@ export interface WeaponDef {
     | 'awm'
     | 'm24'
     | 'pistol'
-    | 'm1911';
+    | 'm1911'
+    | 'ak_dragon_gold'
+    | 'scar_titanium_royal'
+    | 'mp5_cyber_ruby'
+    | 'awm_obsidian_crown'
+    | 'shotgun_inferno_damascus'
+    | 'deagle_imperial_gold';
   category: WeaponCategory;
   nameAr: string;
   nameEn: string;

@@ -1,6 +1,7 @@
 import { SELECTABLE_WEAPON_MAP } from '../../data/characters/characters';
 import { CharacterId, MapId, WeaponSlotId } from '../../shared/types/lobby';
 import { preloadCharacterModel, preloadCoreAnimations, preloadWeaponGlb } from '../player/rigController';
+import { isProceduralWeaponUrl } from '../weapons/luxuryWeaponBuilder';
 
 let lobbyPreloadStarted = false;
 const preloadedCharacters = new Set<CharacterId>();
@@ -41,7 +42,7 @@ export function startBackgroundAssetPreload(
     equippedWeaponId && equippedWeaponId !== 'none'
       ? SELECTABLE_WEAPON_MAP[equippedWeaponId]?.modelUrl
       : undefined;
-  if (equippedUrl && !preloadedWeapons.has(equippedUrl)) {
+  if (equippedUrl && !isProceduralWeaponUrl(equippedUrl) && !preloadedWeapons.has(equippedUrl)) {
     window.setTimeout(() => {
       runWhenIdle(() => {
         preloadedWeapons.add(equippedUrl);
@@ -72,7 +73,7 @@ export async function preloadMatchAssets(opts: {
   }
 
   for (const url of new Set(opts.weaponUrls ?? [])) {
-    if (url && !preloadedWeapons.has(url)) {
+    if (url && !isProceduralWeaponUrl(url) && !preloadedWeapons.has(url)) {
       preloadedWeapons.add(url);
       tasks.push(preloadWeaponGlb(url));
     }

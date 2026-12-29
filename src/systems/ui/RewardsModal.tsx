@@ -2,12 +2,14 @@ import { Coins, Gift, Sparkles, Trophy, X, Zap } from 'lucide-react';
 import { DAILY_REWARD_SCHEDULE } from '../../data/missions';
 import { calculateLevelFromXp, RANK_TIERS } from '../../data/progression';
 import { Language, PlayerProfile } from '../../shared/types/lobby';
+import { playUiTone } from '../audio/uiAudio';
 
 interface RewardsModalProps {
   profile: PlayerProfile;
   lang: Language;
   onClaimDaily: () => void;
   onClaimWeekly: () => void;
+  sfxEnabled?: boolean;
   onClose: () => void;
 }
 
@@ -16,6 +18,7 @@ export function RewardsModal({
   lang,
   onClaimDaily,
   onClaimWeekly,
+  sfxEnabled = true,
   onClose,
 }: RewardsModalProps) {
   const isAr = lang === 'ar';
@@ -49,7 +52,10 @@ export function RewardsModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              playUiTone('close', sfxEnabled);
+              onClose();
+            }}
             className="w-8 h-8 rounded bg-[#141a33] border border-white/20 flex items-center justify-center text-white hover:border-[#fbbf24] cursor-pointer"
             aria-label="Close"
           >
@@ -138,7 +144,7 @@ export function RewardsModal({
             <div className="flex items-center justify-between text-xs font-black text-white">
               <span className="flex items-center gap-1.5">
                 <Trophy className="w-4 h-4 text-[#fbbf24]" />
-                {isAr ? 'نظام الرتب والمستويات (1000 XP لكل مستوى)' : 'Rank Ladder (1000 XP / Level)'}
+                {isAr ? 'نظام الرتب والمستويات (تقدم تدريجي)' : 'Rank Ladder (Progressive XP)'}
               </span>
               <span className="text-[10px] font-mono text-[#fbbf24]">
                 {isAr ? `حد العملات: ${levelInfo.maxCoinsCap}` : `Coin Cap: ${levelInfo.maxCoinsCap}`}
