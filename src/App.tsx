@@ -90,8 +90,8 @@ function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
 
   // Lightweight full-3D rigged characters for bots so 4v4 stays silky smooth on mobile GPUs
   // (keeps all luxury GLBs selectable by players while eliminating 700K+ tri spikes & cylinders)
-  const ALPHA_BOT_CHARS: CharacterId[] = ['swat_ops', 'david_striker', 'racer_apex', 'swat_guy'];
-  const BRAVO_BOT_CHARS: CharacterId[] = ['alex_hunter', 'ely_commando', 'ninja_shade', 'swat_ops'];
+  const ALPHA_BOT_CHARS: CharacterId[] = ['swat_ops', 'david_striker', 'racer_apex', 'fares_medic'];
+  const BRAVO_BOT_CHARS: CharacterId[] = ['alex_hunter', 'ely_commando', 'khalid_sniper', 'adam_breacher'];
   const pickBotChar = (seed: number, team: 'alpha' | 'bravo'): CharacterId => {
     const list = team === 'alpha' ? ALPHA_BOT_CHARS : BRAVO_BOT_CHARS;
     return list[seed % list.length];
@@ -342,7 +342,7 @@ export default function App() {
       roomName: activeMatchRoom.name,
       mapId: activeMatchRoom.mapId,
       mode: activeMatchRoom.mode,
-      roundsToWin: activeMatchRoom.roundsToWin || 3,
+      roundsToWin: activeMatchRoom.roundsToWin || 4,
       botDifficulty: activeMatchRoom.botDifficulty ?? 'medium',
       participants,
       localPlayerId: profile.playerId,
@@ -425,6 +425,7 @@ export default function App() {
         if (e.code === 'KeyQ') engine.setInputState({ switchWeaponQueued: true });
         if (e.code === 'KeyV') engine.setInputState({ grenadeQueued: true });
         if (e.code === 'KeyB') engine.setInputState({ isRevivingHold: true });
+        if (e.code === 'KeyT') engine.setInputState({ skillQueued: true });
       }
       syncKeys();
     };
@@ -599,7 +600,7 @@ export default function App() {
         hostName: profile.playerName,
         mapId: 'white_room',
         mode: '2v2',
-        roundsToWin: 3,
+        roundsToWin: 4,
         fillBots: true,
         allowSpectators: true,
       });
@@ -698,6 +699,10 @@ export default function App() {
 
   const handleSelectShopLoadout = useCallback((ids: string[]) => {
     matchEngineRef.current?.selectLoadout(ids);
+  }, []);
+
+  const handleSelectShopPerk = useCallback((perk: 'bleed' | 'field_rec' | 'fast_rev') => {
+    matchEngineRef.current?.setSelectedPerk(perk);
   }, []);
 
   const handleCloseRoundShop = useCallback(() => {
@@ -880,10 +885,17 @@ export default function App() {
               vestLevel={matchHud.vestLevel}
               backpackLevel={matchHud.backpackLevel}
               selectedLoadoutIds={matchHud.selectedLoadoutIds}
+              roundNumber={matchHud.roundNumber}
+              nextRoundWinCoins={matchHud.nextRoundWinCoins}
+              nextRoundLossCoins={matchHud.nextRoundLossCoins}
+              glooCharges={matchHud.glooCharges}
+              unlimitedGloo={matchHud.unlimitedGloo}
+              selectedPerk={matchHud.selectedPerk}
               onBuyWeapon={handleBuyShopWeapon}
               onBuyTool={handleBuyShopTool}
               onBuyArmor={handleBuyShopArmor}
               onSelectLoadout={handleSelectShopLoadout}
+              onSelectPerk={handleSelectShopPerk}
               onClose={handleCloseRoundShop}
               onReopen={handleReopenRoundShop}
               sfxEnabled={settings.sfxEnabled}
@@ -1462,7 +1474,7 @@ export default function App() {
                 fillBots: true,
                 botDifficulty: isTraining ? 'easy' : 'medium',
                 allowSpectators: false,
-                roundsToWin: 3,
+                roundsToWin: 4,
                 status: 'in_match',
                 hostIp: '127.0.0.1',
                 port: 3000,

@@ -12,18 +12,18 @@ export interface ZoneStateSnapshot {
   damagePerSec: number;
 }
 
-const SHRINK_INTERVAL_SEC = 120; // shrinks every 2 minutes
-const SHRINK_DURATION_SEC = 26;  // smooth visual/physical contraction window
-const SHRINK_RATIO = 0.75;       // reduces diameter by 25% each phase
-const MIN_FINAL_RADIUS = 8;
+const BR_SHRINK_INTERVAL_SEC = 120; // shrinks every 2 minutes in Battle Island BR
+const CS_SHRINK_INTERVAL_SEC = 34;  // fast Clash Squad arena zone cadence
+const SHRINK_DURATION_SEC = 22;     // smooth visual/physical contraction window
+const SHRINK_RATIO = 0.72;          // reduces diameter per phase
+const MIN_FINAL_RADIUS = 7.5;
 
 const STAGE_DAMAGE_PER_SEC = [2, 5, 10, 20];
 
 /**
- * Shrinking Battle Royale safe zone controller:
- * - Starts at 250m diameter (radius 125m) on battle_island, scaled proportionally on smaller arenas.
- * - Shrinks every 120s by 25% diameter with escalating outside-zone damage (2/5/10/20 HP/s).
- * - Renders a clean, translucent cyan/crimson storm cylinder wall in Three.js.
+ * Shrinking safe zone controller:
+ * - Supports Battle Royale (250m+ diameter, 120s intervals) AND Clash Squad dynamic ending zone centers.
+ * - Shrinks smoothly toward a randomized tactical end-zone center per round with escalating storm damage.
  */
 export class ZoneSystem {
   public centerX = 0;
@@ -31,11 +31,17 @@ export class ZoneSystem {
   public currentRadius: number;
   public targetRadius: number;
   public stage = 1;
-  public phaseTimerSec = SHRINK_INTERVAL_SEC;
+  public phaseTimerSec: number;
   public isShrinking = false;
   public damagePerSec = STAGE_DAMAGE_PER_SEC[0];
 
   private readonly initialRadius: number;
+  private readonly shrinkIntervalSec: number;
+  private readonly maxRandomOffset: number;
+  private startCenterX = 0;
+  private startCenterZ = 0;
+  private targetCenterX = 0;
+  private targetCenterZ = 0;
   private startRadiusAtShrink: number;
   private shrinkElapsed = 0;
   private readonly wallMesh: THREE.Mesh;
@@ -48,9 +54,11 @@ export class ZoneSystem {
 
   constructor(scene: THREE.Scene, mapId: MapId, arenaHalfSize: number) {
     this.scene = scene;
-    // Exact spec: 250m diameter (125m radius) on battle_island; proportional on smaller rooms
-    this.initialRadius =
-      mapId === 'battle_island' ? 148 : Math.max(30, arenaHalfSize * 1.35);
+    const isBr = mapId === 'battle_island';
+    this.shrinkIntervalSec = isBr ? BR_SHRINK_INTERVAL_SEC : CS_SHRINK_INTERVAL_SEC;
+    this.phaseTimerSec = this.shrinkIntervalSec;
+    this.maxRandomOffset = Math.max(4, arenaHalfSize * (isBr ? 0.32 : 0.42));
+    this.initialRadius = isBr ? 148 : Math.max(30, arenaHalfSize * 1.35);
     this.currentRadius = this.initialRadius;
     this.targetRadius = Math.max(MIN_FINAL_RADIUS, this.initialRadius * SHRINK_RATIO);
     this.startRadiusAtShrink = this.initialRadius;
@@ -85,14 +93,25 @@ export class ZoneSystem {
     scene.add(this.ringMesh);
   }
 
-  public reset(): void {
+  public reset(randomizeTarget = true): void {
     this.centerX = 0;
     this.centerZ = 0;
+    this.startCenterX = 0;
+    this.startCenterZ = 0;
+    if (randomizeTarget) {
+      const angle = Math.random() * Math.PI * 2;
+      const dist = (0.35 + Math.random() * 0.65) * this.maxRandomOffset;
+      this.targetCenterX = Math.cos(angle) * dist;
+      this.targetCenterZ = Math.sin(angle) * dist;
+    } else {
+      this.targetCenterX = 0;
+      this.targetCenterZ = 0;
+    }
     this.stage = 1;
     this.currentRadius = this.initialRadius;
     this.targetRadius = Math.max(MIN_FINAL_RADIUS, this.initialRadius * SHRINK_RATIO);
     this.startRadiusAtShrink = this.initialRadius;
-    this.phaseTimerSec = SHRINK_INTERVAL_SEC;
+    this.phaseTimerSec = this.shrinkIntervalSec;
     this.isShrinking = false;
     this.shrinkElapsed = 0;
     this.damagePerSec = STAGE_DAMAGE_PER_SEC[0];
@@ -105,6 +124,8 @@ export class ZoneSystem {
       if (this.phaseTimerSec <= 0 && this.currentRadius > MIN_FINAL_RADIUS + 0.5) {
         this.isShrinking = true;
         this.shrinkElapsed = 0;
+        this.startCenterX = this.centerX;
+        this.startCenterZ = this.centerZ;
         this.startRadiusAtShrink = this.currentRadius;
         this.targetRadius = Math.max(MIN_FINAL_RADIUS, this.currentRadius * SHRINK_RATIO);
       }
@@ -113,10 +134,12 @@ export class ZoneSystem {
       const t = Math.min(1, this.shrinkElapsed / SHRINK_DURATION_SEC);
       this.currentRadius =
         this.startRadiusAtShrink + (this.targetRadius - this.startRadiusAtShrink) * t;
+      this.centerX = this.startCenterX + (this.targetCenterX - this.startCenterX) * t;
+      this.centerZ = this.startCenterZ + (this.targetCenterZ - this.startCenterZ) * t;
       if (t >= 1) {
         this.isShrinking = false;
         this.stage = Math.min(6, this.stage + 1);
-        this.phaseTimerSec = SHRINK_INTERVAL_SEC;
+        this.phaseTimerSec = this.shrinkIntervalSec;
         this.targetRadius = Math.max(MIN_FINAL_RADIUS, this.currentRadius * SHRINK_RATIO);
         const dmgIdx = Math.min(STAGE_DAMAGE_PER_SEC.length - 1, this.stage - 1);
         this.damagePerSec = STAGE_DAMAGE_PER_SEC[dmgIdx];

@@ -67,6 +67,61 @@ const SHARED_MIXAMO_ANIMS: Record<string, string> = {
   death: '/models/animations/death.fbx',
 };
 
+let cachedClothWeaveBump: THREE.CanvasTexture | null = null;
+let cachedContactShadowTex: THREE.CanvasTexture | null = null;
+
+function getClothWeaveBumpTex(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedClothWeaveBump) return cachedClothWeaveBump;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+  for (let y = 0; y < size; y += 2) {
+    for (let x = 0; x < size; x += 2) {
+      const alt = ((x + y) >> 1) & 1;
+      const v = alt ? 148 : 108;
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, y, 2, 1);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(14, 14);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  cachedClothWeaveBump = tex;
+  return tex;
+}
+
+function getContactShadowTex(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedContactShadowTex) return cachedContactShadowTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, 4, half, half, half);
+  grad.addColorStop(0, 'rgba(6, 9, 16, 0.92)');
+  grad.addColorStop(0.52, 'rgba(6, 9, 16, 0.44)');
+  grad.addColorStop(1, 'rgba(6, 9, 16, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedContactShadowTex = tex;
+  return tex;
+}
+
 function cloneAndDownscaleTextureIfNeeded(tex: THREE.Texture, maxDim: number): THREE.Texture {
   const img = tex.image as
     | (HTMLImageElement & { width: number; height: number })
@@ -1129,13 +1184,20 @@ export async function createCharacterRigInstance(
               clone.metalnessMap = null;
               clone.envMapIntensity = 0;
               if (kind === 'skin') {
-                clone.roughness = 0.76;
+                clone.roughness = 0.72;
                 clone.metalness = 0;
               } else if (kind === 'top' || kind === 'bottom') {
-                clone.roughness = 0.84;
-                clone.metalness = 0.04;
+                clone.roughness = 0.86;
+                clone.metalness = 0.03;
+                if (!clone.bumpMap) {
+                  const weave = getClothWeaveBumpTex();
+                  if (weave) {
+                    clone.bumpMap = weave;
+                    clone.bumpScale = 0.016;
+                  }
+                }
               } else if (kind === 'shoes') {
-                clone.roughness = 0.64;
+                clone.roughness = 0.62;
                 clone.metalness = 0.08;
               } else {
                 clone.roughness = 0.66;
@@ -1175,6 +1237,22 @@ export async function createCharacterRigInstance(
 
   modelWrap.add(clonedScene);
   root.add(modelWrap);
+
+  // Ground contact AO shadow disc under feet for crisp human grounding
+  const shadowTex = getContactShadowTex();
+  const contactShadowGeo = new THREE.CircleGeometry(0.46, 16);
+  contactShadowGeo.rotateX(-Math.PI / 2);
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: shadowTex ?? undefined,
+    color: '#060910',
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+  });
+  const contactShadowMesh = new THREE.Mesh(contactShadowGeo, contactShadowMat);
+  contactShadowMesh.position.set(0, 0.016, 0);
+  contactShadowMesh.renderOrder = 1;
+  root.add(contactShadowMesh);
 
   const handBone = findRightHandBone(clonedScene);
   const leftHandBone = findBoneByKey(clonedScene, 'lefthand');
@@ -2569,6 +2647,21 @@ export async function createCharacterRigInstance(
         }
       }
     }
+
+    // Subtle grounded contact shadow response (softens when airborne/jumping, hides when eliminated)
+    if (currentState === 'death') {
+      contactShadowMesh.visible = false;
+    } else {
+      contactShadowMesh.visible = true;
+      const airLift = Math.max(0, clonedScene.position.y - baseGroundedY);
+      const scaleF = THREE.MathUtils.clamp(1 + airLift * 0.45 + proneBlend * 0.35, 0.85, 1.45);
+      contactShadowMesh.scale.set(scaleF, 1, scaleF * (1 + proneBlend * 0.55));
+      contactShadowMat.opacity = THREE.MathUtils.clamp(
+        0.44 - airLift * 0.65 - (jumpPhase === 'airborne' ? 0.18 : 0),
+        0.08,
+        0.46,
+      );
+    }
   };
 
   return {
@@ -2636,6 +2729,8 @@ export async function createCharacterRigInstance(
       if (heldMeleeMount) disposeGroupMeshes(heldMeleeMount);
       if (bandageWrapGroup) disposeGroupMeshes(bandageWrapGroup);
       mixer.stopAllAction();
+      contactShadowGeo.dispose();
+      contactShadowMat.dispose();
       for (const m of matMeta) m.mat.dispose();
     },
   };

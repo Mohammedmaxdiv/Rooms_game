@@ -593,6 +593,15 @@ export const MatchHud = memo(function MatchHud({
         ctx.strokeStyle = '#070916';
         ctx.lineWidth = 0.8;
         ctx.stroke();
+
+        // Recon Pulse target lock rings on alive enemies while recon skill is active
+        if (hud.reconActive && a.team !== (hud.minimapActors.find((s) => s.isSelf)?.team ?? 'alpha')) {
+          ctx.beginPath();
+          ctx.arc(mx, mz, 6.2, 0, Math.PI * 2);
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+        }
       }
     }
     // Shrinking Safe Zone circles (current storm ring + next target dashed ring)
@@ -630,6 +639,7 @@ export const MatchHud = memo(function MatchHud({
     hud.zoneCenterZ,
     hud.zoneIsShrinking,
     hud.zoneStage,
+    hud.reconActive,
   ]);
 
   const placeStyle = (id: HudControlId): React.CSSProperties => {
@@ -1054,11 +1064,11 @@ export const MatchHud = memo(function MatchHud({
             </div>
           )}
 
-          {/* Pulsing Frag Grenade Proximity Warning */}
+          {/* Frag Grenade Proximity Warning */}
           {hud.grenadeDangerDistM !== null && (
             <div
               data-testid="hud-grenade-warning"
-              className="fixed left-1/2 top-[calc(50%+54px)] -translate-x-1/2 px-2.5 py-0.5 rounded bg-[#991b1b]/95 border border-[#fca5a5] text-white flex items-center gap-1 shadow-lg animate-pulse pointer-events-none"
+              className="fixed left-1/2 top-[calc(50%+54px)] -translate-x-1/2 px-2.5 py-0.5 rounded bg-[#991b1b]/95 border border-[#fca5a5] text-white flex items-center gap-1 shadow-lg pointer-events-none"
             >
               <Bomb className="w-3.5 h-3.5 text-[#fef08a]" />
               <span className="text-[10px] font-mono font-black tracking-tight">
@@ -1095,7 +1105,7 @@ export const MatchHud = memo(function MatchHud({
           <div className="px-2.5 sm:px-3 bg-[#090d1a]/92 border-y border-white/25 flex flex-col items-center justify-center leading-none -skew-x-12 mx-[-1px] z-10">
             <span
               className={`skew-x-12 font-mono text-[11px] sm:text-xs font-black tracking-wider ${
-                hud.roundTimeLeftSec <= 15 ? 'text-[#ff5252] animate-pulse' : 'text-white'
+                hud.roundTimeLeftSec <= 15 ? 'text-[#ff5252]' : 'text-white'
               }`}
             >
               {formatTimer(hud.roundTimeLeftSec)}
@@ -1137,7 +1147,7 @@ export const MatchHud = memo(function MatchHud({
             data-testid="hud-zone-indicator"
             className={`flex items-center gap-1 font-mono text-[9px] font-extrabold px-1.5 py-[1px] rounded border ${
               hud.isOutsideZone
-                ? 'bg-[#dc2626]/90 border-[#fecaca] text-white animate-pulse'
+                ? 'bg-[#dc2626]/95 border-[#fecaca] text-white'
                 : hud.zoneIsShrinking
                   ? 'bg-[#881337]/85 border-[#fb7185] text-[#fecdd3]'
                   : 'bg-[#083344]/85 border-[#22d3ee]/60 text-[#67e8f9]'
@@ -1405,7 +1415,7 @@ export const MatchHud = memo(function MatchHud({
       {/* Top-Left Square Minimap (10Hz) + Squad Member Panel + Consumable Quick-Select Strip */}
       <div style={placeStyle('minimap')} className="pointer-events-auto z-[20] relative flex flex-col items-start gap-1">
         <div className="relative flex items-start">
-          <div className="overflow-hidden rounded border border-white/40 bg-[#070916] shadow-lg pointer-events-none shrink-0">
+          <div className="overflow-hidden rounded border border-white/40 bg-[#070916] shadow-lg pointer-events-none shrink-0 relative">
             <canvas
               ref={minimapCanvasRef}
               width={88}
@@ -1417,6 +1427,11 @@ export const MatchHud = memo(function MatchHud({
               }
               className="block w-[72px] h-[72px] sm:w-[86px] sm:h-[86px] transition-transform duration-100"
             />
+            {hud.reconActive && (
+              <div className="absolute bottom-0.5 inset-x-0.5 bg-[#083344]/90 border border-[#22d3ee]/70 text-[#67e8f9] text-[7.5px] font-mono font-black text-center leading-tight rounded-sm">
+                {isAr ? 'رادار نشط' : 'RECON'}
+              </div>
+            )}
           </div>
           {!hud.isSpectating && (
             <div
@@ -1922,6 +1937,65 @@ export const MatchHud = memo(function MatchHud({
                 {getZoomLabel(hud.scopeType)}
               </span>
             )}
+          </button>
+
+          {/* Active Character Skill Button (Clash Squad Character Skill beside Scope) */}
+          <button
+            type="button"
+            data-testid="hud-skill-btn"
+            disabled={hud.skillCooldownLeftSec > 0 && hud.skillActiveLeftSec <= 0}
+            style={{
+              position: 'fixed',
+              left: `calc(${layout.aim.xPct}% - ${Math.round(56 * layout.aim.scale)}px)`,
+              top: `${layout.aim.yPct}%`,
+              transform: `translate(-50%, -50%) scale(${layout.aim.scale})`,
+              opacity: layout.aim.opacity,
+              borderColor:
+                hud.skillActiveLeftSec > 0
+                  ? '#ffffff'
+                  : hud.skillCooldownLeftSec > 0
+                    ? 'rgba(255,255,255,0.28)'
+                    : hud.skillAccentHex || '#38bdf8',
+              boxShadow:
+                hud.skillActiveLeftSec > 0 || hud.skillCooldownLeftSec <= 0
+                  ? `0 0 12px ${hud.skillAccentHex || '#38bdf8'}66`
+                  : undefined,
+            }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              if (hud.skillCooldownLeftSec > 0 && hud.skillActiveLeftSec <= 0) return;
+              playUiTone('perk', true);
+              onInput({ skillQueued: true });
+            }}
+            className={`w-12 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer touch-none z-[30] transition-transform active:scale-95 ${
+              hud.skillActiveLeftSec > 0
+                ? 'bg-[#0c1d36]/95 text-white'
+                : hud.skillCooldownLeftSec > 0
+                  ? 'bg-[#090d1a]/75 text-white/45 cursor-not-allowed'
+                  : 'bg-[#090d1a]/90 text-white'
+            }`}
+            aria-label={isAr ? hud.skillNameAr : hud.skillNameEn}
+            title={isAr ? hud.skillNameAr : hud.skillNameEn}
+          >
+            <Zap
+              className="w-4 h-4 shrink-0"
+              style={{
+                color:
+                  hud.skillCooldownLeftSec > 0 && hud.skillActiveLeftSec <= 0
+                    ? 'rgba(255,255,255,0.45)'
+                    : hud.skillAccentHex || '#38bdf8',
+              }}
+            />
+            <span className="text-[8px] font-mono font-black leading-none tabular-nums">
+              {hud.skillActiveLeftSec > 0
+                ? `${Math.ceil(hud.skillActiveLeftSec)}s`
+                : hud.skillCooldownLeftSec > 0
+                  ? `${Math.ceil(hud.skillCooldownLeftSec)}s`
+                  : isAr
+                    ? hud.skillNameAr.split(' ')[0]
+                    : hud.skillNameEn.split(' ')[0]}
+            </span>
           </button>
 
           {/* Jump (Free Fire CS crisp dark circle + white silhouette) */}

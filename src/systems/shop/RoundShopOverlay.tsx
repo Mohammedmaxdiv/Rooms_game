@@ -50,11 +50,18 @@ interface RoundShopOverlayProps {
   vestLevel: number;
   backpackLevel: number;
   selectedLoadoutIds: string[];
+  roundNumber?: number;
+  nextRoundWinCoins?: number;
+  nextRoundLossCoins?: number;
+  glooCharges?: number;
+  unlimitedGloo?: boolean;
+  selectedPerk?: 'bleed' | 'field_rec' | 'fast_rev';
   sfxEnabled?: boolean;
   onBuyWeapon: (weapon: RoundShopWeapon) => void;
   onBuyTool: (toolId: string, price: number) => void;
   onBuyArmor: (item: ArmorSpec) => void;
   onSelectLoadout: (ids: string[]) => void;
+  onSelectPerk?: (perk: 'bleed' | 'field_rec' | 'fast_rev') => void;
   onClose: () => void;
   onReopen: () => void;
 }
@@ -136,19 +143,27 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
   vestLevel,
   backpackLevel,
   selectedLoadoutIds,
+  roundNumber = 1,
+  nextRoundWinCoins = 1800,
+  nextRoundLossCoins = 1500,
+  glooCharges = 2,
+  unlimitedGloo = false,
+  selectedPerk: selectedPerkProp,
   sfxEnabled = true,
   onBuyWeapon,
   onBuyTool,
   onBuyArmor,
   onSelectLoadout,
+  onSelectPerk,
   onClose,
   onReopen,
 }) => {
   const [weaponTab, setWeaponTab] = useState<ShopWeaponTab>('all');
-  const [selectedPerk, setSelectedPerk] = useState<string>('bleed');
+  const [localPerk, setLocalPerk] = useState<'bleed' | 'field_rec' | 'fast_rev'>('bleed');
   const [selected, setSelected] = useState<SelectedItem>(null);
   const [toolCounts, setToolCounts] = useState<Record<string, number>>({});
   const [lastPurchased, setLastPurchased] = useState<string | null>(null);
+  const selectedPerk = selectedPerkProp ?? localPerk;
 
   if (!windowActive) return null;
 
@@ -200,7 +215,8 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
       onBuyArmor(a);
       setLastPurchased(a.nameAr);
     } else if (selected.kind === 'tool') {
-      if (coins < selected.price) return;
+      const isGlooMaxed = selected.id === 'gloo_wall' && !unlimitedGloo && glooCharges >= 4;
+      if (coins < selected.price || isGlooMaxed) return;
       playUiTone('buy', sfxEnabled);
       onBuyTool(selected.id, selected.price);
       setToolCounts((prev) => ({ ...prev, [selected.id]: (prev[selected.id] ?? 0) + 1 }));
@@ -214,7 +230,8 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
       ? ownedShopWeaponIds.includes(selected.item.id) || coins >= selected.item.price
       : selected.kind === 'armor'
         ? coins >= selected.item.price
-        : coins >= selected.price);
+        : coins >= selected.price &&
+          !(selected.id === 'gloo_wall' && !unlimitedGloo && glooCharges >= 4));
 
   const toggleLoadoutId = (id: string) => {
     playUiTone('select', sfxEnabled);
@@ -242,7 +259,10 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
               'linear-gradient(90deg, rgba(40,62,108,0.96) 0%, rgba(108,142,196,0.94) 50%, rgba(44,68,116,0.96) 100%)',
           }}
         >
-          <div className="w-20 flex items-center gap-1.5">
+          <div className="min-w-[5rem] flex items-center gap-2">
+            <span className="text-xs font-black text-sky-100 whitespace-nowrap tabular-nums">
+              الجولة {roundNumber}
+            </span>
             {roomTheme === 'red' && redCubeActive && (
               <span className="px-2 py-0.5 rounded bg-red-600/85 text-xs font-black text-white whitespace-nowrap">
                 {redCubeTimeLeftSec}ث
@@ -291,7 +311,8 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                     type="button"
                     onClick={() => {
                       playUiTone('perk', sfxEnabled);
-                      setSelectedPerk(pk.id);
+                      setLocalPerk(pk.id);
+                      onSelectPerk?.(pk.id);
                     }}
                     className={`rounded-md px-3.5 py-3 flex items-center justify-between border transition-all active:scale-95 cursor-pointer ${
                       active
@@ -498,10 +519,12 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {SHOP_TOOLS_ITEMS.map((tool) => {
-                const count = toolCounts[tool.id] ?? 0;
-                const quota = tool.id === 'gloo_wall' || tool.id === 'medkit' ? 3 : 1;
+                const isGloo = tool.id === 'gloo_wall';
+                const count = isGloo ? glooCharges : (toolCounts[tool.id] ?? 0);
+                const quota = isGloo ? (unlimitedGloo ? 99 : 4) : tool.id === 'medkit' ? 3 : 1;
+                const isGlooMaxed = isGloo && !unlimitedGloo && glooCharges >= 4;
                 const isSelected = selected?.kind === 'tool' && selected.id === tool.id;
-                const canAfford = coins >= tool.price;
+                const canAfford = coins >= tool.price && !isGlooMaxed;
                 return (
                   <button
                     key={tool.id}
@@ -526,11 +549,13 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
                     <div className="flex items-center justify-center">
                       <ToolIcon icon={tool.icon} color={tool.accentHex} />
                     </div>
-                    <div className="flex items-center justify-between text-xs font-mono">
+                    <div className="flex items-center justify-between text-xs font-mono tabular-nums">
                       <span className="text-white/75">
-                        {count}/{quota}
+                        {isGloo && unlimitedGloo ? '∞' : `${count}/${quota}`}
                       </span>
-                      <span className="font-black text-white">{tool.price}</span>
+                      <span className={`font-black ${isGlooMaxed ? 'text-emerald-300' : 'text-white'}`}>
+                        {isGlooMaxed ? 'مكتمل' : tool.price}
+                      </span>
                     </div>
                   </button>
                 );
@@ -641,12 +666,17 @@ export const RoundShopOverlay: React.FC<RoundShopOverlayProps> = React.memo(({
 
         {/* Bottom Clash Squad Shop Footer (Gold coins + Undo + Buy button) */}
         <div className="px-4 py-3 border-t border-white/25 bg-[#0d111a]/95 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-2 px-4 py-2 rounded-md bg-[#181f2c] border border-[#facc15]/45 text-[#facc15] text-base sm:text-lg font-black font-mono">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="flex items-center gap-2 px-4 py-2 rounded-md bg-[#181f2c] border border-[#facc15]/45 text-[#facc15] text-base sm:text-lg font-black font-mono tabular-nums">
               <span className="w-5 h-5 rounded-full bg-[#facc15] text-[#101520] text-xs font-black inline-flex items-center justify-center">
                 $
               </span>
               <span>{coins}</span>
+            </div>
+            <div className="hidden sm:flex items-center gap-2 text-xs text-white/75 font-mono tabular-nums">
+              <span className="text-emerald-300">الفوز +{nextRoundWinCoins}$</span>
+              <span aria-hidden="true">·</span>
+              <span className="text-amber-300">الخسارة +{nextRoundLossCoins}$</span>
             </div>
             <button
               type="button"

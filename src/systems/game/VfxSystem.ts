@@ -30,6 +30,7 @@ const DUST_POOL = 28;
 const IMPACT_POOL = 18;
 const HIT_SPARK_POOL = 24;
 const BLAST_POOL = 4;
+const SKILL_RING_POOL = 6;
 
 /**
  * Lightweight zero-GC pooled VFX manager covering:
@@ -51,6 +52,14 @@ export class VfxSystem {
   private readonly headSparkPool: VfxParticle[] = [];
   private readonly armorSparkPool: VfxParticle[] = [];
   private readonly blastPool: BlastWave[] = [];
+  private readonly skillPool: {
+    ring: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    age: number;
+    ttl: number;
+    maxRadius: number;
+    active: boolean;
+  }[] = [];
 
   private smokeCursor = 0;
   private dustCursor = 0;
@@ -58,6 +67,7 @@ export class VfxSystem {
   private headSparkCursor = 0;
   private armorSparkCursor = 0;
   private blastCursor = 0;
+  private skillCursor = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -101,6 +111,20 @@ export class VfxSystem {
       core.visible = false;
       scene.add(ring, core);
       this.blastPool.push({ ring, core, ringMat, coreMat, age: 0, ttl: 0.48, maxRadius: 4, active: false });
+    }
+    for (let i = 0; i < SKILL_RING_POOL; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: '#22d3ee',
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const ring = new THREE.Mesh(this.ringGeo, mat);
+      ring.visible = false;
+      scene.add(ring);
+      this.skillPool.push({ ring, mat, age: 0, ttl: 0.65, maxRadius: 5, active: false });
     }
   }
 
@@ -278,6 +302,25 @@ export class VfxSystem {
     }
   }
 
+  public spawnSkillPulse(
+    x: number,
+    y: number,
+    z: number,
+    colorHex: string,
+    maxRadius = 4.5,
+  ): void {
+    const s = this.skillPool[this.skillCursor++ % this.skillPool.length];
+    s.active = true;
+    s.age = 0;
+    s.ttl = 0.65;
+    s.maxRadius = maxRadius;
+    s.mat.color.set(colorHex);
+    s.mat.opacity = 0.92;
+    s.ring.position.set(x, y + 0.18, z);
+    s.ring.scale.setScalar(0.45);
+    s.ring.visible = true;
+  }
+
   private stepPool(pool: VfxParticle[], dt: number): void {
     for (let i = 0; i < pool.length; i++) {
       const p = pool[i];
@@ -322,6 +365,21 @@ export class VfxSystem {
       b.ringMat.opacity = 0.85 * (1 - t);
       b.coreMat.opacity = 0.9 * Math.max(0, 1 - t * 1.4);
     }
+
+    for (let i = 0; i < this.skillPool.length; i++) {
+      const s = this.skillPool[i];
+      if (!s.active) continue;
+      s.age += dt;
+      if (s.age >= s.ttl) {
+        s.active = false;
+        s.ring.visible = false;
+        continue;
+      }
+      const t = s.age / s.ttl;
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      s.ring.scale.setScalar(0.45 + easeOut * s.maxRadius);
+      s.mat.opacity = 0.92 * (1 - t);
+    }
   }
 
   public dispose(): void {
@@ -339,6 +397,10 @@ export class VfxSystem {
       this.scene.remove(b.ring, b.core);
       b.ringMat.dispose();
       b.coreMat.dispose();
+    }
+    for (const s of this.skillPool) {
+      this.scene.remove(s.ring);
+      s.mat.dispose();
     }
     this.smokeGeo.dispose();
     this.impactGeo.dispose();

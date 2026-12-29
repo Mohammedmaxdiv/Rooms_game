@@ -8,13 +8,6 @@
   ],
   "characters": [
     {
-      "id": "akira_crimson",
-      "path": "/models/characters/akira_crimson.glb",
-      "bytes": 6503344,
-      "format": "DRACO+WebP GLB",
-      "group": "character:akira_crimson"
-    },
-    {
       "id": "alex_hunter",
       "path": "/models/characters/alex_hunter.glb",
       "bytes": 2048004,
@@ -36,34 +29,6 @@
       "group": "character:ely_commando"
     },
     {
-      "id": "hana_samurai",
-      "path": "/models/characters/hana_samurai.glb",
-      "bytes": 5704352,
-      "format": "DRACO+WebP GLB",
-      "group": "character:hana_samurai"
-    },
-    {
-      "id": "hayabusa_x",
-      "path": "/models/characters/hayabusa_x.glb",
-      "bytes": 7314964,
-      "format": "DRACO+WebP GLB",
-      "group": "character:hayabusa_x"
-    },
-    {
-      "id": "iron_daimyo",
-      "path": "/models/characters/iron_daimyo.glb",
-      "bytes": 7013256,
-      "format": "DRACO+WebP GLB",
-      "group": "character:iron_daimyo"
-    },
-    {
-      "id": "ninja_shade",
-      "path": "/models/characters/ninja_shade.glb",
-      "bytes": 1375456,
-      "format": "GLB",
-      "group": "character:ninja_shade"
-    },
-    {
       "id": "racer_apex",
       "path": "/models/characters/racer_apex.glb",
       "bytes": 2368764,
@@ -76,13 +41,6 @@
       "bytes": 5894968,
       "format": "GLB",
       "group": "character:remy_pro"
-    },
-    {
-      "id": "rohan_cyber",
-      "path": "/models/characters/rohan_cyber.glb",
-      "bytes": 5237336,
-      "format": "DRACO+WebP GLB",
-      "group": "character:rohan_cyber"
     },
     {
       "id": "swat_guy",

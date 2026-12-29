@@ -16,15 +16,18 @@ import {
   BotDifficulty,
   CharacterCustomization,
   CharacterId,
+  CharacterSkillId,
   EmoteId,
   GameMode,
   GlooWallSkinId,
   MapId,
   MatchResultSummary,
+  MatchScoreboardEntry,
   MeleeId,
   RoomParticipant,
   WeaponSlotId,
 } from '../../shared/types/lobby';
+import { CHARACTER_MAP } from '../../data/characters/characters';
 import { intersectRayAabbDistance, ThirdPersonCameraController } from './ThirdPersonCameraController';
 import { NavGrid, NavPoint } from './NavGrid';
 import { VfxSystem } from './VfxSystem';
@@ -293,6 +296,19 @@ export interface MatchHudSnapshot {
   reloadProgress01: number;
   grenadeDangerDistM: number | null;
   fastGlooEnabled: boolean;
+  skillId: CharacterSkillId;
+  skillNameAr: string;
+  skillNameEn: string;
+  skillAccentHex: string;
+  skillCooldownLeftSec: number;
+  skillCooldownMaxSec: number;
+  skillActiveLeftSec: number;
+  reconActive: boolean;
+  selectedPerk: 'bleed' | 'field_rec' | 'fast_rev';
+  winStreak: number;
+  lossStreak: number;
+  nextRoundWinCoins: number;
+  nextRoundLossCoins: number;
 }
 
 export interface PerformanceSnapshot {
@@ -335,6 +351,7 @@ export interface MatchInputState {
   switchWeaponQueued: boolean;
   selectWeaponIndex?: number;
   selectUnarmed?: boolean;
+  skillQueued?: boolean;
 }
 
 interface BotDifficultyParams {
@@ -446,6 +463,15 @@ interface ActorEntity {
   crouching: boolean;
   prone?: boolean;
   kills?: number;
+  deaths?: number;
+  damageDealt?: number;
+  headshots?: number;
+  revives?: number;
+  downedBleedTimer: number;
+  downedByLocalBleed: boolean;
+  activeSkillId: CharacterSkillId;
+  skillCooldown: number;
+  skillActiveTimer: number;
   weaponIndex: number;
   unarmed: boolean;
   unlockedWeapons: number[];
@@ -859,6 +885,12 @@ export class MatchEngine {
   private pendingMatchWinner: 'alpha' | 'bravo' | null = null;
   private matchEndDelayTimer = 0;
   private fastGlooEnabled = false;
+  private selectedPerk: 'bleed' | 'field_rec' | 'fast_rev' = 'bleed';
+  private localWinStreak = 0;
+  private localLossStreak = 0;
+  private lastRoundWinner: 'alpha' | 'bravo' = 'alpha';
+  private roundElimsLocalTeam = 0;
+  private reconActiveTimer = 0;
   private activeGrenades: {
     id: number;
     owner: ActorEntity;
@@ -952,7 +984,11 @@ export class MatchEngine {
     };
     // White Room MUST NEVER have a Red Cube barrier
     this.roomTheme = cfg.mapId === 'white_room' ? 'white' : this.roomSettings.roomTheme;
-    this.roundCoins = this.roomSettings.startingCoins ?? 800;
+    const isStandardCs =
+      cfg.mapId !== 'battle_island' &&
+      !this.roomSettings.unlimitedAmmo &&
+      (this.roomSettings.startingCoins ?? 800) <= 900;
+    this.roundCoins = isStandardCs ? 500 : (this.roomSettings.startingCoins ?? 800);
     this.ep = this.roomSettings.initialEp ?? 0;
     this.maxEp = this.roomSettings.maxEp ?? 200;
     this.ownedLobbyWeapons = cfg.ownedLobbyWeapons ? [...cfg.ownedLobbyWeapons] : [];
@@ -1424,11 +1460,16 @@ export class MatchEngine {
 
   public buyShopTool(toolId: string, price: number): boolean {
     if (!this.localActor || !this.isRoundShopWindowActive()) return false;
+    if (toolId === 'gloo_wall' && !this.roomSettings.unlimitedAmmo && this.localActor.glooCharges >= 4) {
+      return false;
+    }
     if (this.roundCoins < price) return false;
     this.roundCoins -= price;
     switch (toolId) {
       case 'gloo_wall':
-        this.localActor.glooCharges += 2;
+        this.localActor.glooCharges = this.roomSettings.unlimitedAmmo
+          ? 99
+          : Math.min(4, this.localActor.glooCharges + 2);
         break;
       case 'medkit':
         this.localActor.medkits += 1;
@@ -1477,6 +1518,11 @@ export class MatchEngine {
 
   public selectLoadout(ids: string[]): void {
     this.selectedLoadoutIds = ids.slice(0, 2);
+    this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
+  }
+
+  public setSelectedPerk(perk: 'bleed' | 'field_rec' | 'fast_rev'): void {
+    this.selectedPerk = perk;
     this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
   }
 
@@ -1595,12 +1641,21 @@ export class MatchEngine {
         sniper: [8, 9, 10],
         patrol: [5, 6, 11, 12],
       };
-      const actorWeaponIdx = isLocal
-        ? startWeaponIdx
-        : isBot
-          ? botWeaponByRole[botRole][idx % botWeaponByRole[botRole].length]
-          : 0;
-      const baseUnlocked = Array.from(new Set([actorWeaponIdx, 0, 2, 6]));
+      const pistolIdx = Math.max(0, WEAPON_CATALOG.findIndex((w) => w.id === 'm1911'));
+      const isStandardCs =
+        this.cfg.mapId !== 'battle_island' &&
+        !this.roomSettings.unlimitedAmmo &&
+        (this.roomSettings.startingCoins ?? 800) <= 900;
+      const actorWeaponIdx = isStandardCs
+        ? pistolIdx
+        : isLocal
+          ? startWeaponIdx
+          : isBot
+            ? botWeaponByRole[botRole][idx % botWeaponByRole[botRole].length]
+            : 0;
+      const baseUnlocked = isStandardCs
+        ? [pistolIdx]
+        : Array.from(new Set([actorWeaponIdx, 0, 2, 6]));
       const actorCustom: CharacterCustomization = isLocal
         ? {
             ...this.cfg.localCustomization,
@@ -1619,6 +1674,7 @@ export class MatchEngine {
             equipRifle: true,
             weaponId: WEAPON_TO_SLOT_ID[WEAPON_CATALOG[actorWeaponIdx].id],
           };
+      const charSkillId = CHARACTER_MAP[p.characterId]?.skill.id ?? 'heal_aura';
 
       const actor: ActorEntity = {
         id: p.playerId,
@@ -1651,6 +1707,16 @@ export class MatchEngine {
         alive: true,
         grounded: true,
         crouching: false,
+        kills: 0,
+        deaths: 0,
+        damageDealt: 0,
+        headshots: 0,
+        revives: 0,
+        downedBleedTimer: 0,
+        downedByLocalBleed: false,
+        activeSkillId: charSkillId,
+        skillCooldown: 0,
+        skillActiveTimer: 0,
         weaponIndex: actorWeaponIdx,
         unarmed: false,
         unlockedWeapons: baseUnlocked,
@@ -1662,7 +1728,7 @@ export class MatchEngine {
         fireCooldown: 0,
         bloomRad: 0,
         lastShotAtMs: 0,
-        glooCharges: isBot ? diffCfg.glooCharges : 99,
+        glooCharges: isBot ? diffCfg.glooCharges : this.roomSettings.unlimitedAmmo ? 99 : 2,
         glooCooldown: 0,
         healActive: false,
         healChannelTimer: 0,
@@ -2525,7 +2591,7 @@ export class MatchEngine {
     overrideTransform?: { x: number; y: number; z: number; yaw: number },
   ): void {
     if (!actor.alive) return;
-    if (actor.isBot) {
+    if (actor.isBot || !this.roomSettings.unlimitedAmmo) {
       if (actor.glooCharges <= 0) return;
       actor.glooCharges -= 1;
     } else {
@@ -2760,7 +2826,9 @@ export class MatchEngine {
     }
 
     shooter.ammoMag[shooter.weaponIndex] -= 1;
-    shooter.fireCooldown = weapon.fireRateSec;
+    const sprintFireBoost =
+      shooter.skillActiveTimer > 0 && shooter.activeSkillId === 'sprint_dash' ? 0.85 : 1.0;
+    shooter.fireCooldown = weapon.fireRateSec * sprintFireBoost;
     if (shooter.healActive) {
       shooter.healActive = false;
       shooter.healChannelTimer = 0;
@@ -3165,6 +3233,17 @@ export class MatchEngine {
       }
     }
 
+    if (attacker !== victim) {
+      let effDmg = rawDmg;
+      if (attacker.skillActiveTimer > 0 && attacker.activeSkillId === 'gloo_breaker') {
+        effDmg = Math.round(effDmg * 1.15);
+      }
+      if (victim.skillActiveTimer > 0 && victim.activeSkillId === 'armor_fortify') {
+        effDmg = Math.max(1, Math.round(effDmg * 0.75));
+      }
+      attacker.damageDealt = (attacker.damageDealt ?? 0) + effDmg;
+      if (isHeadshot) attacker.headshots = (attacker.headshots ?? 0) + 1;
+    }
     if (attacker.isLocal) {
       this.damageDealt += rawDmg;
       if (isHeadshot) this.headshotsCount += 1;
@@ -3228,10 +3307,12 @@ export class MatchEngine {
         (m) => m.team === victim.team && m.id !== victim.id && m.alive && m.reviveState === 'alive',
       );
       if (hasStandingTeammate && victim.reviveState === 'alive') {
-        // Enter Downed state so teammate can revive for 10s (returns with 40% HP)
+        // Enter Downed state so teammate can revive before bleedout (returns with 40% HP)
         victim.hp = 1;
         victim.reviveState = 'downed';
         victim.reviveProgress01 = 0;
+        victim.downedBleedTimer = 14.0;
+        victim.downedByLocalBleed = attacker.isLocal && this.selectedPerk === 'bleed';
         victim.vx = 0;
         victim.vz = 0;
         victim.healActive = false;
@@ -3268,6 +3349,7 @@ export class MatchEngine {
       victim.alive = false;
       victim.reviveState = 'dead';
       victim.reviveProgress01 = 0;
+      victim.downedBleedTimer = 0;
       victim.corpseTimer = 0;
       victim.vx = 0;
       victim.vz = 0;
@@ -3281,6 +3363,8 @@ export class MatchEngine {
         victim.rig.root.visible = true;
         victim.rig.setAnimState('death');
       }
+      victim.deaths = (victim.deaths ?? 0) + 1;
+      this.dropEliminationLoot(victim);
       if (victim.isLocal) {
         this.sendLocalTransformSnapshot();
       }
@@ -3301,6 +3385,13 @@ export class MatchEngine {
       if (attacker !== victim) {
         attacker.kills = (attacker.kills ?? 0) + 1;
       }
+      const localTeam = this.localActor?.team ?? 'alpha';
+      if (attacker.team === localTeam && victim.team !== localTeam) {
+        this.roundElimsLocalTeam += 1;
+      }
+      const enemyAliveRemaining = this.actors.filter(
+        (m) => m.team !== localTeam && m.alive && m.reviveState === 'alive',
+      ).length;
       if (attacker.isLocal && attacker !== victim) {
         this.eliminations += 1;
         this.roundCoins += this.roomSettings.coinsPerKill ?? 200;
@@ -3312,7 +3403,9 @@ export class MatchEngine {
         this.localKillStreak = this.localStreakTimer > 0 ? this.localKillStreak + 1 : 1;
         this.localStreakTimer = 9.0;
         let callout = '';
-        if (!this.firstBloodDone && this.localKillStreak === 1) {
+        if (enemyAliveRemaining === 0 && this.roundElimsLocalTeam >= 2) {
+          callout = isAr ? 'سحق كامل! ACE' : 'SQUAD WIPE! ACE!';
+        } else if (!this.firstBloodDone && this.localKillStreak === 1) {
           this.firstBloodDone = true;
           callout = isAr ? 'الدم الأول!' : 'FIRST BLOOD';
         } else {
@@ -3326,7 +3419,7 @@ export class MatchEngine {
         if (callout) {
           this.streakLabel = callout;
           this.streakCount = this.localKillStreak;
-          this.streakBannerTimer = 2.4;
+          this.streakBannerTimer = 2.6;
         }
       } else if (!this.firstBloodDone && attacker !== victim) {
         this.firstBloodDone = true;
@@ -3342,6 +3435,66 @@ export class MatchEngine {
 
       this.checkRoundEnd();
     }
+  }
+
+  private dropEliminationLoot(victim: ActorEntity): void {
+    const wDef = WEAPON_CATALOG[victim.weaponIndex] ?? WEAPON_CATALOG[0];
+    const groundY = this.groundHeightAt(victim.x, victim.z, victim.y + 0.35);
+    const group = new THREE.Group();
+    group.position.set(victim.x, groundY, victim.z);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ringGeo = new THREE.RingGeometry(0.42, 0.56, 18);
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.y = 0.03;
+    this.disposables.push(ringGeo);
+    group.add(ringMesh);
+
+    const weaponGroup = new THREE.Group();
+    const gunGeo = new THREE.BoxGeometry(0.68, 0.08, 0.06);
+    const gunMat = new THREE.MeshStandardMaterial({ color: '#d4af37', metalness: 0.85, roughness: 0.25 });
+    const gunMesh = new THREE.Mesh(gunGeo, gunMat);
+    gunMesh.position.y = 0.1;
+    this.disposables.push(gunGeo, gunMat);
+    weaponGroup.add(gunMesh);
+    group.add(weaponGroup);
+
+    const ammoGroup = new THREE.Group();
+    const ammoGeo = new THREE.BoxGeometry(0.26, 0.16, 0.18);
+    const ammoMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.45, metalness: 0.5 });
+    const ammoMesh = new THREE.Mesh(ammoGeo, ammoMat);
+    ammoMesh.position.set(0.42, 0.08, 0);
+    this.disposables.push(ammoGeo, ammoMat);
+    ammoGroup.add(ammoMesh);
+    group.add(ammoGroup);
+
+    const utilityGroup = new THREE.Group();
+    this.scene.add(group);
+    this.lootItems.push({
+      id: `drop-${this.roundNumber}-${victim.id}-${Date.now()}`,
+      weaponIndex: victim.weaponIndex,
+      bonusKind: 'medkit',
+      ammoBonus: wDef.magSize * 2,
+      x: victim.x,
+      y: groundY,
+      z: victim.z,
+      collected: false,
+      weaponPicked: false,
+      ammoPicked: false,
+      utilityPicked: true,
+      mesh: group,
+      weaponGroup,
+      ammoGroup,
+      utilityGroup,
+      ringMat,
+    });
   }
 
   private detonateExplosion(
@@ -3470,8 +3623,16 @@ export class MatchEngine {
     if (this.roundResetTimer > 0 || this.matchFinished || this.pendingMatchWinner) return;
     if (winner === 'alpha') this.alphaScore += 1;
     else this.bravoScore += 1;
+    this.lastRoundWinner = winner;
 
     const localTeam = this.localActor?.team ?? 'alpha';
+    if (winner === localTeam) {
+      this.localWinStreak += 1;
+      this.localLossStreak = 0;
+    } else {
+      this.localLossStreak += 1;
+      this.localWinStreak = 0;
+    }
     const isAr = this.cfg.settings.language === 'ar';
 
     if (broadcast) {
@@ -3500,13 +3661,13 @@ export class MatchEngine {
       playRoundEndSfx(winner === localTeam, this.cfg.settings.sfxEnabled);
       this.roundResetTimer = 2.5;
       this.roundTransitionText =
-        winner === 'alpha'
+        winner === localTeam
           ? isAr
-            ? `فاز الفريق ألفا بالجولة ${this.roundNumber}`
-            : `Team Alpha wins Round ${this.roundNumber}`
+            ? `فوز الجولة ${this.roundNumber}!`
+            : `ROUND ${this.roundNumber} VICTORY`
           : isAr
-            ? `فاز الفريق برافو بالجولة ${this.roundNumber}`
-            : `Team Bravo wins Round ${this.roundNumber}`;
+            ? `خسارة الجولة ${this.roundNumber}`
+            : `ROUND ${this.roundNumber} DEFEAT`;
     }
   }
 
@@ -3521,17 +3682,29 @@ export class MatchEngine {
     }
   }
 
+  private getNextRoundRewardCoins(wonLast: boolean): number {
+    if (wonLast) {
+      return Math.max(1800, this.roomSettings.coinsPerWin || 1800);
+    }
+    const streak = Math.max(1, this.localLossStreak);
+    return Math.min(2400, 1500 + (streak - 1) * 300);
+  }
+
   private startNextRound(): void {
     this.roundNumber += 1;
     this.roundTimeLeftSec = ROUND_DURATION_SEC;
     this.roundElapsedSec = 0;
     this.roundShopOpen = false;
     this.roundShopDismissedByUser = false;
-    this.roundCoins += this.roomSettings.coinsPerWin ?? 500;
+    const localTeam = this.localActor?.team ?? 'alpha';
+    const localWonPrev = this.lastRoundWinner === localTeam;
+    this.roundCoins += this.getNextRoundRewardCoins(localWonPrev);
     this.roundTransitionText = '';
     this.isBooyahActive = false;
     this.localKillStreak = 0;
     this.localStreakTimer = 0;
+    this.roundElimsLocalTeam = 0;
+    this.reconActiveTimer = 0;
     this.streakLabel = '';
     this.streakCount = 0;
     this.streakBannerTimer = 0;
@@ -3544,7 +3717,7 @@ export class MatchEngine {
     this.hitFlashTimer = 0;
     this.clearGlooWalls();
     this.clearActiveGrenades();
-    this.zoneSystem.reset();
+    this.zoneSystem.reset(true);
     this.spawnFloorLoot();
     this.roundStartWallMs = performance.now();
     this.pausedAccumMs = 0;
@@ -3624,10 +3797,34 @@ export class MatchEngine {
       a.healCooldown = 0;
       a.activeEmoteId = null;
       a.emoteTimer = 0;
-      a.armor = 50;
+      const survivedRound = a.alive;
+      a.armor = survivedRound ? Math.max(50, a.armor) : 50;
+      if (a.isLocal && !survivedRound) {
+        this.helmetLevel = 0;
+        this.vestLevel = 0;
+        this.ownedShopWeaponIds.clear();
+        this.equippedShopWeaponId = null;
+        const pistolIdx = Math.max(0, WEAPON_CATALOG.findIndex((w) => w.id === 'm1911'));
+        a.unlockedWeapons = [pistolIdx];
+        a.weaponIndex = pistolIdx;
+        a.unarmed = false;
+        this.syncActorWeaponModel(a, true);
+      } else if (a.isBot) {
+        // Escalating AI weapons across Clash Squad rounds 2+
+        const roundBotPool = this.roundNumber >= 3 ? [0, 1, 2, 3, 5, 7, 8] : [5, 6, 7, 0];
+        const nextIdx = roundBotPool[(this.roundNumber + a.id.charCodeAt(a.id.length - 1)) % roundBotPool.length];
+        a.weaponIndex = nextIdx;
+        a.unlockedWeapons = Array.from(new Set([nextIdx, 11]));
+        a.unarmed = false;
+        this.syncActorWeaponModel(a, true);
+      }
       a.alive = true;
       a.reviveState = 'alive';
       a.reviveProgress01 = 0;
+      a.downedBleedTimer = 0;
+      a.downedByLocalBleed = false;
+      a.skillCooldown = Math.min(a.skillCooldown, 4);
+      a.skillActiveTimer = 0;
       a.legSlowTimer = 0;
       a.bandages = 2;
       a.medkits = 1;
@@ -3636,7 +3833,7 @@ export class MatchEngine {
       a.zoneDamageAccum = 0;
       a.fallStartY = a.y;
       a.wasGroundedPrev = true;
-      a.grenades = 2;
+      a.grenades = 1;
       a.prevSpeed = 0;
       a.hurtCalloutCooldown = 0;
       a.alertedOnce = false;
@@ -3647,7 +3844,7 @@ export class MatchEngine {
       a.preJumpTimer = 0;
       a.landingImpact01 = 0;
       a.vaultTimer = 0;
-      a.glooCharges = a.isBot ? diffCfg.glooCharges : 99;
+      a.glooCharges = a.isBot ? diffCfg.glooCharges : this.roomSettings.unlimitedAmmo ? 99 : 2;
       a.glooCooldown = 0;
       a.lastDamagedTimer = 0;
       a.ammoMag = WEAPON_CATALOG.map((w) => w.magSize);
@@ -3682,6 +3879,39 @@ export class MatchEngine {
 
     const survivalMinutes = Math.max(1, Math.round((Date.now() - this.matchStartedAtMs) / 60_000));
     const aliveCount = this.actors.filter((a) => a.alive).length;
+
+    const scored: MatchScoreboardEntry[] = this.actors.map((ac) => {
+      const k = ac.isLocal ? this.eliminations : (ac.kills ?? 0);
+      const d = ac.isLocal ? this.deaths : (ac.deaths ?? 0);
+      const dmg = ac.isLocal ? this.damageDealt : (ac.damageDealt ?? 0);
+      const hs = ac.isLocal ? this.headshotsCount : (ac.headshots ?? 0);
+      const rev = ac.revives ?? 0;
+      const score = k * 120 + hs * 45 + Math.round(dmg * 0.5) + rev * 80;
+      return {
+        id: ac.id,
+        name: ac.name,
+        team: ac.team,
+        characterId: ac.characterId,
+        kills: k,
+        deaths: d,
+        headshots: hs,
+        damage: dmg,
+        revives: rev,
+        score,
+        isLocal: ac.isLocal,
+        isBot: Boolean(ac.isBot),
+      };
+    });
+    let bestId = scored[0]?.id ?? '';
+    let bestScore = -1;
+    for (const s of scored) {
+      if (s.score > bestScore) {
+        bestScore = s.score;
+        bestId = s.id;
+      }
+    }
+    const scoreboard = [...scored].sort((a, b) => b.score - a.score);
+
     this.cfg.onMatchEnd({
       roomName: this.cfg.roomName,
       mapId: this.cfg.mapId,
@@ -3701,6 +3931,8 @@ export class MatchEngine {
       headshots: this.headshotsCount,
       survivalMinutes,
       placementRank: won ? 1 : Math.min(10, Math.max(2, aliveCount + 1)),
+      mvpPlayerId: bestId,
+      scoreboard,
     });
   }
 
@@ -3709,7 +3941,9 @@ export class MatchEngine {
     if (actor.reloadTimer > 0) return;
     if (actor.ammoMag[actor.weaponIndex] >= w.magSize) return;
     if (actor.reserve[actor.weaponIndex] <= 0) return;
-    actor.reloadTimer = w.reloadSec;
+    const rapidReloadMult =
+      actor.skillActiveTimer > 0 && actor.activeSkillId === 'rapid_reload' ? 0.5 : 1.0;
+    actor.reloadTimer = w.reloadSec * rapidReloadMult;
     actor.rig?.setAnimState('reload');
     if (actor.isLocal) {
       playReloadSfx(this.cfg.settings.sfxEnabled);
@@ -4044,7 +4278,16 @@ export class MatchEngine {
       }
     }
 
-    // Tactical Gloo Wall placement if damaged in line-of-sight
+    // Tactical Gloo Wall placement or active character skill trigger when engaging
+    if (
+      hasLos &&
+      bot.skillCooldown <= 0 &&
+      bot.hp < 155 &&
+      dist < 32 &&
+      Math.random() < dt * 0.35
+    ) {
+      this.activateActorSkill(bot);
+    }
     if (
       bot.hp < 65 &&
       bot.glooCharges > 0 &&
@@ -4069,6 +4312,72 @@ export class MatchEngine {
           (diffCfg.cooldownMin + Math.random() * (diffCfg.cooldownMax - diffCfg.cooldownMin)) * cdScale;
       }
     }
+  }
+
+  private activateActorSkill(actor: ActorEntity): boolean {
+    if (!actor.alive || actor.reviveState !== 'alive' || actor.skillCooldown > 0) return false;
+    const skillDef = CHARACTER_MAP[actor.characterId]?.skill;
+    if (!skillDef) return false;
+
+    actor.activeSkillId = skillDef.id;
+    actor.skillCooldown = skillDef.cooldownSec;
+    actor.skillActiveTimer = skillDef.durationSec;
+
+    this.vfxSystem.spawnSkillPulse(
+      actor.x,
+      actor.y,
+      actor.z,
+      skillDef.accentHex,
+      skillDef.id === 'recon_pulse' ? 14 : skillDef.id === 'gloo_breaker' ? 9 : 4.8,
+    );
+    if (actor.isLocal) {
+      playTeamPingSfx(this.cfg.settings.sfxEnabled);
+    }
+
+    switch (skillDef.id) {
+      case 'heal_aura': {
+        actor.hp = Math.min(actor.maxHp, actor.hp + 20);
+        for (const ally of this.actors) {
+          if (ally.team === actor.team && ally.alive && Math.hypot(ally.x - actor.x, ally.z - actor.z) <= 6.5) {
+            ally.pendingHeal += 42;
+            ally.healTickTimer = 0.25;
+          }
+        }
+        break;
+      }
+      case 'gloo_breaker': {
+        for (let gi = this.glooWalls.length - 1; gi >= 0; gi--) {
+          const gw = this.glooWalls[gi];
+          if (gw.team !== actor.team && Math.hypot(gw.x - actor.x, gw.z - actor.z) <= 12.5) {
+            this.removeGlooWallById(gw.id, actor.isLocal);
+          }
+        }
+        break;
+      }
+      case 'armor_fortify': {
+        actor.maxArmor = Math.max(actor.maxArmor, 120);
+        actor.armor = Math.min(actor.maxArmor, actor.armor + 65);
+        break;
+      }
+      case 'recon_pulse': {
+        if (actor.team === (this.localActor?.team ?? 'alpha')) {
+          this.reconActiveTimer = Math.max(this.reconActiveTimer, skillDef.durationSec);
+        }
+        break;
+      }
+      case 'rapid_reload': {
+        const w = WEAPON_CATALOG[actor.weaponIndex];
+        if (w) {
+          actor.ammoMag[actor.weaponIndex] = w.magSize;
+          actor.reloadTimer = 0;
+        }
+        break;
+      }
+      case 'sprint_dash':
+      default:
+        break;
+    }
+    return true;
   }
 
   private findNearestDoor(actor: ActorEntity, maxDist = 3.2): InteractiveDoorDef | null {
@@ -4335,6 +4644,10 @@ export class MatchEngine {
     const applyZoneTick = this.zoneTickTimer >= 0.5;
     if (applyZoneTick) this.zoneTickTimer -= 0.5;
 
+    if (this.reconActiveTimer > 0) {
+      this.reconActiveTimer = Math.max(0, this.reconActiveTimer - dt);
+    }
+
     for (let ai = 0; ai < this.actors.length; ai++) {
       const a = this.actors[ai];
       a.prevX = a.x;
@@ -4348,6 +4661,30 @@ export class MatchEngine {
       if (a.legSlowTimer > 0) a.legSlowTimer = Math.max(0, a.legSlowTimer - dt);
       if (a.energyBuffTimer > 0) a.energyBuffTimer = Math.max(0, a.energyBuffTimer - dt);
       if (a.hurtCalloutCooldown > 0) a.hurtCalloutCooldown = Math.max(0, a.hurtCalloutCooldown - dt);
+      if (a.skillCooldown > 0) a.skillCooldown = Math.max(0, a.skillCooldown - dt);
+      if (a.skillActiveTimer > 0) a.skillActiveTimer = Math.max(0, a.skillActiveTimer - dt);
+
+      // Heal Aura active tick (+8 HP/s to nearby allies)
+      if (a.alive && a.skillActiveTimer > 0 && a.activeSkillId === 'heal_aura') {
+        a.hp = Math.min(a.maxHp, a.hp + 8.0 * dt);
+      }
+
+      // Downed bleed-out timer (accelerated 45% by 'bleed' CS perk)
+      if (a.alive && a.reviveState !== 'alive') {
+        const bleedRate = (a.reviveState === 'reviving' ? 0.35 : 1.0) * (a.downedByLocalBleed ? 1.45 : 1.0);
+        a.downedBleedTimer = Math.max(0, a.downedBleedTimer - dt * bleedRate);
+        if (a.downedBleedTimer <= 0) {
+          a.alive = false;
+          a.reviveState = 'dead';
+          a.deaths = (a.deaths ?? 0) + 1;
+          a.hitProxy.visible = false;
+          if (a.nameBar) a.nameBar.visible = false;
+          a.rig?.setAnimState('death');
+          this.dropEliminationLoot(a);
+          if (a.isLocal) this.deaths += 1;
+          this.checkRoundEnd();
+        }
+      }
 
       if (applyZoneTick && a.alive && (a.isLocal || a.isBot) && this.zoneSystem.isOutside(a.x, a.z)) {
         const dmg = this.zoneSystem.damagePerSec * 0.5;
@@ -4470,10 +4807,34 @@ export class MatchEngine {
           playAmbientTickSfx(zKey, this.cfg.settings.sfxEnabled);
         }
 
-        // Downed players stay immobile while waiting for 10s teammate revive
+        if (this.input.skillQueued) {
+          this.input.skillQueued = false;
+          this.activateActorSkill(a);
+        }
+
+        // Downed players can crawl slowly (1.05 m/s) toward cover while waiting for teammate revive
         if (a.reviveState !== 'alive') {
-          a.vx = 0;
-          a.vz = 0;
+          let cmx = this.input.moveX;
+          let cmy = this.input.moveY;
+          if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) cmy += 1;
+          if (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown')) cmy -= 1;
+          if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) cmx -= 1;
+          if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) cmx += 1;
+          const clen = Math.hypot(cmx, cmy);
+          if (a.reviveState === 'downed' && clen > 0.1) {
+            const cFwdX = Math.sin(a.yaw);
+            const cFwdZ = Math.cos(a.yaw);
+            const cRightX = -Math.cos(a.yaw);
+            const cRightZ = Math.sin(a.yaw);
+            const cDirX = (cFwdX * cmy + cRightX * cmx) / clen;
+            const cDirZ = (cFwdZ * cmy + cRightZ * cmx) / clen;
+            a.vx = cDirX * 1.05;
+            a.vz = cDirZ * 1.05;
+            this.resolveMovementWithCollisions(a, a.x + a.vx * dt, a.z + a.vz * dt);
+          } else {
+            a.vx = 0;
+            a.vz = 0;
+          }
           a.rig?.setAnimState('downed');
           this.input.isFiring = false;
           this.input.jumpQueued = false;
@@ -4482,7 +4843,7 @@ export class MatchEngine {
           continue;
         }
 
-        // Check nearby downed teammate for 10s revive hold (cannot fire while reviving)
+        // Check nearby downed teammate for Clash Squad revive hold (accelerated 2x by 'fast_rev' perk)
         const nearDowned = this.actors.find(
           (m) =>
             m.team === a.team &&
@@ -4500,13 +4861,16 @@ export class MatchEngine {
             nearDowned.reviveState = 'reviving';
             this.cfg.onSendMatchEvent?.({ kind: 'revive_start', targetId: nearDowned.id });
           }
-          nearDowned.reviveProgress01 = Math.min(1, nearDowned.reviveProgress01 + dt / 10.0);
+          const reviveDurationSec = this.selectedPerk === 'fast_rev' ? 2.2 : 4.2;
+          nearDowned.reviveProgress01 = Math.min(1, nearDowned.reviveProgress01 + dt / reviveDurationSec);
           a.rig?.setAnimState('reviving');
           if (nearDowned.reviveProgress01 >= 1) {
             nearDowned.reviveState = 'alive';
             nearDowned.reviveProgress01 = 0;
-            nearDowned.hp = Math.round(nearDowned.maxHp * 0.4);
+            nearDowned.downedBleedTimer = 0;
+            nearDowned.hp = Math.round(nearDowned.maxHp * 0.45);
             nearDowned.rig?.setAnimState('idle');
+            a.revives = (a.revives ?? 0) + 1;
             this.isLocalReviving = false;
             this.activeReviveTargetId = null;
             this.cfg.onSendMatchEvent?.({ kind: 'revive_complete', targetId: nearDowned.id });
@@ -4612,6 +4976,8 @@ export class MatchEngine {
           effectiveSlopeDeg > 30 ? 0.65 : effectiveSlopeDeg > 15 ? 0.84 : 1.0;
         const unarmedBoost = a.unarmed ? 1.07 : 1.0;
         const energyBoost = a.energyBuffTimer > 0 ? 1.1 : 1.0;
+        const dashSkillBoost =
+          a.skillActiveTimer > 0 && a.activeSkillId === 'sprint_dash' ? 1.24 : 1.0;
         const legSlowMult = a.legSlowTimer > 0 ? 0.8 : 1.0;
         const baseTierSpeed = a.prone
           ? 1.05
@@ -4624,7 +4990,12 @@ export class MatchEngine {
                 : isHoldingRun
                   ? 4.65
                   : 3.05;
-        const maxTierSpeed = baseTierSpeed * unarmedBoost * slopePenalty * energyBoost * legSlowMult * speedSettingMult;
+        const maxTierSpeed = baseTierSpeed * unarmedBoost * slopePenalty * energyBoost * dashSkillBoost * legSlowMult * speedSettingMult;
+
+        // CS 'field_rec' perk: gradual HP regeneration while moving briskly or fighting
+        if (this.selectedPerk === 'field_rec' && a.hp < a.maxHp && (isHoldingRun || this.sprintLocked || a.lastDamagedTimer > 0)) {
+          a.hp = Math.min(a.maxHp, a.hp + 4.0 * dt);
+        }
 
         const forwardX = Math.sin(a.yaw);
         const forwardZ = Math.cos(a.yaw);
@@ -5235,6 +5606,10 @@ export class MatchEngine {
       }
       changedHud = true;
     }
+    if (this.input.skillQueued) {
+      this.input.skillQueued = false;
+      if (this.activateActorSkill(a)) changedHud = true;
+    }
     if (this.input.doorInteractQueued) {
       this.input.doorInteractQueued = false;
       if (this.toggleNearestDoor(a)) changedHud = true;
@@ -5442,6 +5817,7 @@ export class MatchEngine {
         patch.switchWeaponQueued ||
         patch.selectWeaponIndex !== undefined ||
         patch.selectUnarmed ||
+        patch.skillQueued ||
         (patch.isFiring !== undefined && patch.isFiring !== prevFiring),
     );
     if (hasDiscreteAction) {
@@ -6270,6 +6646,12 @@ export class MatchEngine {
       Math.ceil(this.zoneSystem.phaseTimerSec),
       Math.round(this.zoneSystem.currentRadius),
       this.paused ? 1 : 0,
+      Math.ceil(la.skillCooldown),
+      Math.ceil(la.skillActiveTimer),
+      this.reconActiveTimer > 0 ? 1 : 0,
+      this.selectedPerk,
+      this.localWinStreak,
+      this.localLossStreak,
     ].join('|');
     const hasActiveTransientFx =
       projectedDamages.length > 0 ||
@@ -6376,7 +6758,7 @@ export class MatchEngine {
       isEnemyTargetLocked,
       glooCharges: this.localActor.glooCharges,
       grenades: this.localActor.grenades,
-      unlimitedGloo: !this.localActor.isBot,
+      unlimitedGloo: Boolean(this.roomSettings.unlimitedAmmo),
       ...(() => {
         const nearDown = this.localActor!.alive && this.localActor!.reviveState === 'alive'
           ? this.actors.find(
@@ -6497,6 +6879,24 @@ export class MatchEngine {
           : 0,
       grenadeDangerDistM: closestGrenadeDistM,
       fastGlooEnabled: this.fastGlooEnabled,
+      ...(() => {
+        const skill = CHARACTER_MAP[this.localActor!.characterId]?.skill;
+        return {
+          skillId: skill?.id ?? 'heal_aura',
+          skillNameAr: skill?.nameAr ?? 'هالة الشفاء',
+          skillNameEn: skill?.nameEn ?? 'Heal Aura',
+          skillAccentHex: skill?.accentHex ?? '#10b981',
+          skillCooldownLeftSec: Math.ceil(this.localActor!.skillCooldown),
+          skillCooldownMaxSec: skill?.cooldownSec ?? 28,
+          skillActiveLeftSec: Math.ceil(this.localActor!.skillActiveTimer),
+          reconActive: this.reconActiveTimer > 0,
+          selectedPerk: this.selectedPerk,
+          winStreak: this.localWinStreak,
+          lossStreak: this.localLossStreak,
+          nextRoundWinCoins: Math.max(1800, this.roomSettings.coinsPerWin || 1800),
+          nextRoundLossCoins: Math.min(2400, 1500 + this.localLossStreak * 300),
+        };
+      })(),
     });
   }
 

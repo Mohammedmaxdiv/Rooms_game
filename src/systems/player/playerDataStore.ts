@@ -153,14 +153,21 @@ function safeParseProfile(raw: string | null): PlayerProfile {
   try {
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
     const defaults = createInitialPlayerProfile();
-    const selectedId: CharacterId =
-      parsed.selectedCharacterId && CHARACTER_MAP[parsed.selectedCharacterId]
-        ? parsed.selectedCharacterId
-        : defaults.selectedCharacterId;
-    const avatarId: CharacterId =
-      parsed.avatarCharacterId && CHARACTER_MAP[parsed.avatarCharacterId]
-        ? parsed.avatarCharacterId
-        : selectedId;
+    const legacyCharMap: Record<string, CharacterId> = {
+      ninja_shade: 'khalid_sniper',
+      hayabusa_x: 'adam_breacher',
+      iron_daimyo: 'zaid_vanguard',
+      hana_samurai: 'fares_medic',
+      rohan_cyber: 'rami_enforcer',
+      akira_crimson: 'omar_scout',
+    };
+    const resolveCharId = (rawId: unknown, fallback: CharacterId): CharacterId => {
+      if (typeof rawId !== 'string') return fallback;
+      const mapped = legacyCharMap[rawId] ?? (rawId as CharacterId);
+      return CHARACTER_MAP[mapped] ? mapped : fallback;
+    };
+    const selectedId: CharacterId = resolveCharId(parsed.selectedCharacterId, defaults.selectedCharacterId);
+    const avatarId: CharacterId = resolveCharId(parsed.avatarCharacterId, selectedId);
 
     const legacyHeadMap: Record<string, string> = {
       hair_default: 'head_none',
@@ -173,7 +180,10 @@ function safeParseProfile(raw: string | null): PlayerProfile {
     const mergedCustomizations = buildDefaultCustomizations();
     if (parsed.customizations && typeof parsed.customizations === 'object') {
       for (const ch of CHARACTERS) {
-        const saved = parsed.customizations[ch.id];
+        const legacyKey = Object.keys(legacyCharMap).find((k) => legacyCharMap[k] === ch.id);
+        const saved =
+          parsed.customizations[ch.id] ??
+          (legacyKey ? (parsed.customizations as Record<string, typeof parsed.customizations[CharacterId]>)[legacyKey] : undefined);
         if (saved && typeof saved === 'object') {
           const legacyWeapon = (saved.weaponId as string | undefined) === 'uzi_gold' ? 'mp5a5' : saved.weaponId;
           const rawHead = typeof saved.hairStyleId === 'string' ? saved.hairStyleId : ch.defaultCustomization.hairStyleId;

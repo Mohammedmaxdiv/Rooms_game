@@ -10,12 +10,31 @@ export type CharacterId =
   | 'alex_hunter'
   | 'david_striker'
   | 'racer_apex'
-  | 'ninja_shade'
-  | 'hayabusa_x'
-  | 'iron_daimyo'
-  | 'hana_samurai'
-  | 'rohan_cyber'
-  | 'akira_crimson';
+  | 'khalid_sniper'
+  | 'adam_breacher'
+  | 'fares_medic'
+  | 'zaid_vanguard'
+  | 'omar_scout'
+  | 'rami_enforcer';
+
+export type CharacterSkillId =
+  | 'heal_aura'
+  | 'gloo_breaker'
+  | 'sprint_dash'
+  | 'armor_fortify'
+  | 'recon_pulse'
+  | 'rapid_reload';
+
+export interface CharacterSkillDef {
+  id: CharacterSkillId;
+  nameAr: string;
+  nameEn: string;
+  descAr: string;
+  descEn: string;
+  cooldownSec: number;
+  durationSec: number;
+  accentHex: string;
+}
 
 export type WeaponSlotId =
   | 'ak'
@@ -164,6 +183,7 @@ export interface CharacterDef {
   hasVisorMesh: boolean;
   preservePbrMaps?: boolean;
   badgeColor: string;
+  skill: CharacterSkillDef;
   defaultCustomization: CharacterCustomization;
 }
 
@@ -348,6 +368,21 @@ export interface NetworkInfoResponse {
   serverTime: number;
 }
 
+export interface MatchScoreboardEntry {
+  id: string;
+  name: string;
+  team: 'alpha' | 'bravo';
+  characterId: CharacterId;
+  kills: number;
+  deaths: number;
+  headshots: number;
+  damage: number;
+  revives: number;
+  score: number;
+  isLocal: boolean;
+  isBot: boolean;
+}
+
 export interface MatchResultSummary {
   roomName: string;
   mapId: MapId;
@@ -367,4 +402,6 @@ export interface MatchResultSummary {
   survivalMinutes?: number;
   headshots?: number;
   placementRank?: number;
+  mvpPlayerId?: string;
+  scoreboard?: MatchScoreboardEntry[];
 }

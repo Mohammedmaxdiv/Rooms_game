@@ -3,7 +3,7 @@ import { CHARACTER_MAP } from '../../data/characters/characters';
 import { CharacterCustomization, CharacterId } from '../../shared/types/lobby';
 import { createCharacterRigInstance } from './rigController';
 
-const CACHE_KEY_PREFIX = 'rg_portrait_v8_';
+const CACHE_KEY_PREFIX = 'rg_portrait_v9_';
 const SIZE = 160;
 
 const memoryCache = new Map<string, string>();
