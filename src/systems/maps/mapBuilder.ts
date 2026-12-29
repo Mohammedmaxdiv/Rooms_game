@@ -1382,12 +1382,15 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     const whiteFloorTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
-          ctx.fillStyle = '#cbd3de';
+          ctx.fillStyle = '#8b95a5';
           ctx.fillRect(0, 0, s, s);
-          ctx.fillStyle = '#dae1ea';
+          ctx.fillStyle = '#9aa4b4';
           ctx.fillRect(4, 4, s / 2 - 6, s / 2 - 6);
           ctx.fillRect(s / 2 + 2, s / 2 + 2, s / 2 - 6, s / 2 - 6);
-          ctx.strokeStyle = 'rgba(72, 86, 108, 0.42)';
+          ctx.fillStyle = 'rgba(42, 52, 68, 0.14)';
+          ctx.fillRect(s / 2 + 2, 4, s / 2 - 6, s / 2 - 6);
+          ctx.fillRect(4, s / 2 + 2, s / 2 - 6, s / 2 - 6);
+          ctx.strokeStyle = 'rgba(30, 41, 59, 0.42)';
           ctx.lineWidth = 4;
           ctx.strokeRect(2, 2, s - 4, s - 4);
         },
@@ -1399,12 +1402,14 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
     const whiteWallTex = trackTex(
       createCanvasTexture(
         (ctx, s) => {
-          ctx.fillStyle = '#dde3eb';
+          ctx.fillStyle = '#536073';
           ctx.fillRect(0, 0, s, s);
-          ctx.fillStyle = '#c5cedb';
-          ctx.fillRect(0, 0, s, 28);
-          ctx.fillRect(0, s - 32, s, 32);
-          ctx.strokeStyle = 'rgba(76, 90, 112, 0.42)';
+          ctx.fillStyle = '#364152';
+          ctx.fillRect(0, 0, s, 32);
+          ctx.fillRect(0, s - 36, s, 36);
+          ctx.fillStyle = '#64748b';
+          ctx.fillRect(0, s * 0.48, s, 14);
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.48)';
           ctx.lineWidth = 3;
           ctx.strokeRect(3, 3, s - 6, s - 6);
           ctx.beginPath();
@@ -1418,13 +1423,13 @@ export function buildArenaMap(mapId: MapId, renderer: THREE.WebGLRenderer): Buil
       ),
     );
 
-    const whiteFloorMat = trackMat(new THREE.MeshStandardMaterial({ map: whiteFloorTex, roughness: 0.88, metalness: 0.04 }));
-    const whiteWallMat = trackMat(new THREE.MeshStandardMaterial({ map: whiteWallTex, roughness: 0.82, metalness: 0.06 }));
-    const trimSteelMat = trackMat(new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.55, metalness: 0.35 }));
-    const darkGateMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.42, metalness: 0.62 }));
-    const hazardMat = trackMat(new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.5, metalness: 0.2 }));
+    const whiteFloorMat = trackMat(new THREE.MeshStandardMaterial({ map: whiteFloorTex, roughness: 0.9, metalness: 0.04 }));
+    const whiteWallMat = trackMat(new THREE.MeshStandardMaterial({ map: whiteWallTex, roughness: 0.84, metalness: 0.08 }));
+    const trimSteelMat = trackMat(new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.52, metalness: 0.42 }));
+    const darkGateMat = trackMat(new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.4, metalness: 0.65 }));
+    const hazardMat = trackMat(new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.48, metalness: 0.22 }));
     const alphaAccentMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.45, metalness: 0.2 }));
-    const bravoAccentMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.45, metalness: 0.2 }));
+    const bravoAccentMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ea580c', roughness: 0.45, metalness: 0.2 }));
 
     const floor = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(184, 92)), whiteFloorMat);
     floor.rotation.x = -Math.PI / 2;

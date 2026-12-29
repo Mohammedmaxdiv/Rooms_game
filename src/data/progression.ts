@@ -9,20 +9,23 @@ export interface LevelProgress {
 }
 
 export interface RankDef {
-  id: 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond' | 'master';
+  id: 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond' | 'heroic' | 'master' | 'grandmaster';
   minLevel: number;
   nameAr: string;
   nameEn: string;
   colorHex: string;
+  glowHex: string;
 }
 
 export const RANK_TIERS: RankDef[] = [
-  { id: 'bronze', minLevel: 1, nameAr: 'برونزي', nameEn: 'Bronze', colorHex: '#cd7f32' },
-  { id: 'silver', minLevel: 3, nameAr: 'فضي', nameEn: 'Silver', colorHex: '#cbd5e1' },
-  { id: 'gold', minLevel: 6, nameAr: 'ذهبي', nameEn: 'Gold', colorHex: '#fbbf24' },
-  { id: 'platinum', minLevel: 10, nameAr: 'بلاتيني', nameEn: 'Platinum', colorHex: '#38bdf8' },
-  { id: 'diamond', minLevel: 15, nameAr: 'دايموند', nameEn: 'Diamond', colorHex: '#818cf8' },
-  { id: 'master', minLevel: 22, nameAr: 'ماستر', nameEn: 'Master', colorHex: '#f43f5e' },
+  { id: 'bronze', minLevel: 1, nameAr: 'برونزي', nameEn: 'Bronze', colorHex: '#cd7f32', glowHex: 'rgba(205,127,50,0.4)' },
+  { id: 'silver', minLevel: 3, nameAr: 'فضي', nameEn: 'Silver', colorHex: '#cbd5e1', glowHex: 'rgba(203,213,225,0.4)' },
+  { id: 'gold', minLevel: 6, nameAr: 'ذهبي', nameEn: 'Gold', colorHex: '#fbbf24', glowHex: 'rgba(251,191,36,0.45)' },
+  { id: 'platinum', minLevel: 10, nameAr: 'بلاتيني', nameEn: 'Platinum', colorHex: '#38bdf8', glowHex: 'rgba(56,189,248,0.45)' },
+  { id: 'diamond', minLevel: 15, nameAr: 'دايموند', nameEn: 'Diamond', colorHex: '#818cf8', glowHex: 'rgba(129,140,248,0.5)' },
+  { id: 'heroic', minLevel: 20, nameAr: 'بطولي (هيرويك)', nameEn: 'Heroic', colorHex: '#ef4444', glowHex: 'rgba(239,68,68,0.5)' },
+  { id: 'master', minLevel: 26, nameAr: 'ماستر', nameEn: 'Master', colorHex: '#f97316', glowHex: 'rgba(249,115,22,0.55)' },
+  { id: 'grandmaster', minLevel: 35, nameAr: 'جراند ماستر', nameEn: 'Grandmaster', colorHex: '#fde047', glowHex: 'rgba(253,224,71,0.65)' },
 ];
 
 /** Very slow progressive XP curve: Lv1->2 = 4,500 XP, Lv5->6 = ~10,000 XP, Lv10->11 = ~27,000 XP */

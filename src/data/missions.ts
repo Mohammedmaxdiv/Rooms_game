@@ -263,3 +263,162 @@ export const DAILY_REWARD_SCHEDULE = [
   { day: 6, coins: 500, xp: 180, points: 20, labelAr: 'اليوم 6', labelEn: 'Day 6' },
   { day: 7, coins: 850, xp: 300, points: 35, labelAr: 'اليوم 7 (كبرى)', labelEn: 'Day 7 (Bonus)' },
 ];
+
+export type FreeFireRewardGroup = 'level' | 'rank' | 'challenge';
+
+export interface FreeFireRewardDef {
+  id: string;
+  group: FreeFireRewardGroup;
+  titleAr: string;
+  titleEn: string;
+  descAr: string;
+  descEn: string;
+  rarity: ItemRarity;
+  coins: number;
+  gems: number;
+  points: number;
+  /** Level threshold for group === 'level' or 'rank' */
+  minLevel?: number;
+  /** Stat threshold for group === 'challenge' */
+  statKey?: keyof PlayerStats;
+  target?: number;
+  /** Optional rare skin unlock granted on claim */
+  unlockGlooSkinId?: string;
+}
+
+const LEVEL_GIFT_MILESTONES: FreeFireRewardDef[] = Array.from({ length: 49 }, (_, idx) => {
+  const lvl = idx + 2; // Lv.2 .. Lv.50
+  const isFiveMilestone = lvl % 5 === 0;
+  return {
+    id: `ff_lvl_${lvl}`,
+    group: 'level' as const,
+    titleAr: isFiveMilestone ? `هدية المستوى ${lvl} (جواهر ★)` : `هدية المستوى ${lvl}`,
+    titleEn: isFiveMilestone ? `Level ${lvl} Milestone (Gems ★)` : `Level ${lvl} Gift`,
+    descAr: isFiveMilestone
+      ? `مكافأة وصولك للمستوى ${lvl} (+10 جواهر نادرة)`
+      : `مكافأة ترقية المستوى ${lvl}`,
+    descEn: isFiveMilestone
+      ? `Reached Lv.${lvl} (+10 Rare Diamonds)`
+      : `Level ${lvl} promotion bonus`,
+    rarity: (lvl >= 35 ? 'legendary' : isFiveMilestone ? 'epic' : lvl >= 10 ? 'rare' : 'common') as ItemRarity,
+    coins: 200 + lvl * 25,
+    gems: isFiveMilestone ? 10 : 0,
+    points: isFiveMilestone ? 20 : 8,
+    minLevel: lvl,
+    unlockGlooSkinId: lvl === 10 ? 'gloo_gold' : lvl === 20 ? 'gloo_emerald_bastion' : undefined,
+  };
+});
+
+const RANK_TIER_REWARDS: FreeFireRewardDef[] = [
+  { id: 'ff_rank_silver', group: 'rank', titleAr: 'جائزة رتبة فضي', titleEn: 'Silver Rank Chest', descAr: 'بلوغ المستوى 3', descEn: 'Reach Level 3', rarity: 'common', coins: 350, gems: 0, points: 15, minLevel: 3 },
+  { id: 'ff_rank_gold', group: 'rank', titleAr: 'جائزة رتبة ذهبي', titleEn: 'Gold Rank Chest', descAr: 'بلوغ المستوى 6', descEn: 'Reach Level 6', rarity: 'rare', coins: 650, gems: 5, points: 25, minLevel: 6 },
+  { id: 'ff_rank_platinum', group: 'rank', titleAr: 'جائزة رتبة بلاتيني', titleEn: 'Platinum Rank Chest', descAr: 'بلوغ المستوى 10', descEn: 'Reach Level 10', rarity: 'rare', coins: 950, gems: 8, points: 40, minLevel: 10 },
+  { id: 'ff_rank_diamond', group: 'rank', titleAr: 'جائزة رتبة دايموند', titleEn: 'Diamond Rank Chest', descAr: 'بلوغ المستوى 15', descEn: 'Reach Level 15', rarity: 'epic', coins: 1400, gems: 12, points: 60, minLevel: 15 },
+  { id: 'ff_rank_heroic', group: 'rank', titleAr: 'جائزة رتبة هيرويك', titleEn: 'Heroic Rank Chest', descAr: 'بلوغ المستوى 20', descEn: 'Reach Level 20', rarity: 'epic', coins: 2000, gems: 18, points: 90, minLevel: 20 },
+  { id: 'ff_rank_master', group: 'rank', titleAr: 'جائزة رتبة ماستر', titleEn: 'Master Rank Chest', descAr: 'بلوغ المستوى 26', descEn: 'Reach Level 26', rarity: 'legendary', coins: 2800, gems: 25, points: 120, minLevel: 26 },
+  { id: 'ff_rank_grandmaster', group: 'rank', titleAr: 'تاج جراند ماستر', titleEn: 'Grandmaster Crown', descAr: 'بلوغ المستوى 35', descEn: 'Reach Level 35', rarity: 'legendary', coins: 4500, gems: 40, points: 200, minLevel: 35, unlockGlooSkinId: 'gloo_crimson_dragon' },
+];
+
+const CHALLENGE_REWARDS: FreeFireRewardDef[] = [
+  { id: 'ff_ch_kill_10', group: 'challenge', titleAr: 'صياد الميدان (10 إقصاءات)', titleEn: 'Field Hunter (10 Kills)', descAr: 'حقق 10 إقصاءات في القتال', descEn: 'Score 10 eliminations', rarity: 'common', coins: 400, gems: 2, points: 20, statKey: 'eliminations', target: 10 },
+  { id: 'ff_ch_kill_30', group: 'challenge', titleAr: 'مفترس الكلاش سكواد (30 إقصاء)', titleEn: 'CS Predator (30 Kills)', descAr: 'حقق 30 إقصاء', descEn: 'Score 30 eliminations', rarity: 'rare', coins: 850, gems: 6, points: 45, statKey: 'eliminations', target: 30 },
+  { id: 'ff_ch_kill_75', group: 'challenge', titleAr: 'أسطورة المعركة (75 إقصاء)', titleEn: 'Combat Legend (75 Kills)', descAr: 'حقق 75 إقصاء', descEn: 'Score 75 eliminations', rarity: 'epic', coins: 1600, gems: 12, points: 90, statKey: 'eliminations', target: 75 },
+  { id: 'ff_ch_hs_5', group: 'challenge', titleAr: 'دقة الرأس (5 هيدشوت)', titleEn: 'Headshot Ace (5)', descAr: 'سجّل 5 إصابات رأس', descEn: 'Land 5 headshots', rarity: 'rare', coins: 550, gems: 4, points: 30, statKey: 'headshots', target: 5 },
+  { id: 'ff_ch_hs_20', group: 'challenge', titleAr: 'سيد السحب العلوي (20 هيدشوت)', titleEn: 'Drag HS Master (20)', descAr: 'سجّل 20 إصابة رأس', descEn: 'Land 20 headshots', rarity: 'legendary', coins: 1500, gems: 15, points: 85, statKey: 'headshots', target: 20 },
+  { id: 'ff_ch_win_3', group: 'challenge', titleAr: 'سلسلة بويا (3 انتصارات)', titleEn: 'Booyah Streak (3 Wins)', descAr: 'اربح 3 مباريات', descEn: 'Win 3 matches', rarity: 'rare', coins: 600, gems: 5, points: 35, statKey: 'wins', target: 3 },
+  { id: 'ff_ch_win_10', group: 'challenge', titleAr: 'بطل الكلاش سكواد (10 انتصارات)', titleEn: 'CS Champion (10 Wins)', descAr: 'اربح 10 مباريات', descEn: 'Win 10 matches', rarity: 'epic', coins: 1450, gems: 12, points: 80, statKey: 'wins', target: 10 },
+  { id: 'ff_ch_loot_15', group: 'challenge', titleAr: 'جامع الإمدادات (15 لوت)', titleEn: 'Supply Raider (15 Loot)', descAr: 'افتح 15 صندوق لوت', descEn: 'Collect 15 loot drops', rarity: 'common', coins: 350, gems: 2, points: 18, statKey: 'lootOpened', target: 15 },
+  { id: 'ff_ch_sniper_3', group: 'challenge', titleAr: 'قاهر القناصة (3 بوت قنّاص)', titleEn: 'Counter Sniper (3)', descAr: 'اهزم 3 بوتات قنّاص', descEn: 'Defeat 3 sniper bots', rarity: 'rare', coins: 650, gems: 5, points: 30, statKey: 'sniperBotsDefeated', target: 3 },
+  { id: 'ff_ch_match_5', group: 'challenge', titleAr: 'مقاتل متمرّس (5 مباريات)', titleEn: 'Veteran (5 Matches)', descAr: 'أكمل 5 مباريات', descEn: 'Finish 5 matches', rarity: 'common', coins: 400, gems: 3, points: 20, statKey: 'matchesPlayed', target: 5 },
+  { id: 'ff_ch_match_15', group: 'challenge', titleAr: 'روح القتال (15 مباراة)', titleEn: 'Battle Spirit (15 Matches)', descAr: 'أكمل 15 مباراة', descEn: 'Finish 15 matches', rarity: 'epic', coins: 1200, gems: 10, points: 65, statKey: 'matchesPlayed', target: 15 },
+];
+
+export const FREE_FIRE_REWARDS_CATALOG: FreeFireRewardDef[] = [
+  ...LEVEL_GIFT_MILESTONES,
+  ...RANK_TIER_REWARDS,
+  ...CHALLENGE_REWARDS,
+];
+
+export function isFreeFireRewardUnlocked(
+  reward: FreeFireRewardDef,
+  level: number,
+  stats: PlayerStats,
+): { unlocked: boolean; current: number; target: number } {
+  if (reward.group === 'level' || reward.group === 'rank') {
+    const req = reward.minLevel ?? 1;
+    return { unlocked: level >= req, current: Math.min(level, req), target: req };
+  }
+  const key = reward.statKey ?? 'eliminations';
+  const cur = Math.max(0, Math.floor(Number(stats[key] ?? 0)));
+  const tgt = Math.max(1, reward.target ?? 1);
+  return { unlocked: cur >= tgt, current: Math.min(cur, tgt), target: tgt };
+}
+
+export interface DiamondExchangeBundleDef {
+  id: string;
+  titleAr: string;
+  titleEn: string;
+  descAr: string;
+  descEn: string;
+  rarity: ItemRarity;
+  costGems: number;
+  grantCoins?: number;
+  grantPoints?: number;
+  xpBoostMs?: number;
+  unlockGlooSkinId?: string;
+}
+
+export const DIAMOND_EXCHANGE_BUNDLES: DiamondExchangeBundleDef[] = [
+  {
+    id: 'gem_pack_cyber_gloo',
+    titleAr: 'درع السايبر السداسي النادر',
+    titleEn: 'Cyber Hex Gloo Shield',
+    descAr: 'فتح فوري لدرع السايبر + 35 صحة إضافية',
+    descEn: 'Instant unlock: Cyber Hex shield (+35 HP)',
+    rarity: 'epic',
+    costGems: 8,
+    unlockGlooSkinId: 'gloo_cyber_neon',
+  },
+  {
+    id: 'gem_pack_dragon_gloo',
+    titleAr: 'درع التنين القرمزي الأسطوري',
+    titleEn: 'Crimson Dragon Gloo Shield',
+    descAr: 'درع التنين الفاخر + 55 صحة إضافية',
+    descEn: 'Legendary Dragon shield (+55 HP)',
+    rarity: 'legendary',
+    costGems: 15,
+    unlockGlooSkinId: 'gloo_crimson_dragon',
+  },
+  {
+    id: 'gem_pack_diamond_gloo',
+    titleAr: 'درع الألماس السماوي الخارق',
+    titleEn: 'Diamond Aegis Spire',
+    descAr: 'أقوى درع جلو بلوري (+70 صحة إضافية)',
+    descEn: 'Top Crystal shield (+70 HP)',
+    rarity: 'legendary',
+    costGems: 25,
+    unlockGlooSkinId: 'gloo_diamond_aegis',
+  },
+  {
+    id: 'gem_pack_gold_vault',
+    titleAr: 'خزنة العملات الملكية',
+    titleEn: 'Royal Gold Vault',
+    descAr: 'استبدل 10 جواهر بـ 2,500 عملة + 40 نقطة',
+    descEn: 'Trade 10 gems for 2,500 coins + 40 pts',
+    rarity: 'rare',
+    costGems: 10,
+    grantCoins: 2500,
+    grantPoints: 40,
+  },
+  {
+    id: 'gem_pack_xp_surge',
+    titleAr: 'بطاقة خبرة 2× ليوم كامل',
+    titleEn: '24h 2× XP Boost Card',
+    descAr: 'تضاعف الخبرة 24 ساعة للتسريع نحو المستوى ×5',
+    descEn: 'Double XP for 24 hours',
+    rarity: 'epic',
+    costGems: 5,
+    xpBoostMs: 24 * 60 * 60 * 1000,
+  },
+];
+

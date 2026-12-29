@@ -49,7 +49,7 @@ export function LevelUpCelebrationModal({
           {/* Emblem Crest */}
           <div className="relative flex items-center justify-center w-20 h-20 rounded-2xl border-2 border-[#fde047]/80 bg-[#141b38] shadow-[0_0_30px_rgba(251,191,36,0.4)] mb-3">
             <Award className="w-10 h-10 text-[#fde047]" />
-            <Sparkles className="w-5 h-5 text-[#fde047] absolute -top-2 -end-2 animate-pulse" />
+            <Sparkles className="w-5 h-5 text-[#fde047] absolute -top-2 -end-2" />
           </div>
 
           <span className="text-[11px] font-black tracking-[0.22em] uppercase text-[#fde047]">
@@ -93,10 +93,14 @@ export function LevelUpCelebrationModal({
                   +{pending.rewardCoins}G
                 </span>
               </div>
-              <div className="flex items-center justify-center gap-2 rounded-xl bg-[#141a35] border border-[#60a5fa]/35 py-2.5 px-3">
-                <Diamond className="w-4 h-4 text-[#60a5fa] fill-[#3b82f6]/80" />
-                <span className="text-sm font-black font-mono text-[#93c5fd]">
-                  +{pending.rewardGems}
+              <div className="flex items-center justify-center gap-2 rounded-xl bg-[#141a35] border border-[#38bdf8]/45 py-2.5 px-3">
+                <Diamond className="w-4 h-4 text-[#38bdf8] fill-[#0ea5e9]/80" />
+                <span className="text-sm font-black font-mono text-[#bae6fd]">
+                  {pending.rewardGems > 0
+                    ? `+${pending.rewardGems} 💎`
+                    : isAr
+                      ? `المستوى ${Math.ceil(pending.toLevel / 5) * 5}: +10`
+                      : `Lv.${Math.ceil(pending.toLevel / 5) * 5}: +10`}
                 </span>
               </div>
             </div>

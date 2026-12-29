@@ -96,9 +96,30 @@ function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
     const list = team === 'alpha' ? ALPHA_BOT_CHARS : BRAVO_BOT_CHARS;
     return list[seed % list.length];
   };
+  const ALPHA_BOT_OUTFITS = [
+    { id: 'hoodie_navy', tint: '#1f3a5f' },
+    { id: 'hoodie_black', tint: '#18181d' },
+    { id: 'hoodie_forest', tint: '#2f4f38' },
+    { id: 'hoodie_white', tint: '#f4f4f5' },
+  ];
+  const BRAVO_BOT_OUTFITS = [
+    { id: 'hoodie_crimson', tint: '#8b1e24' },
+    { id: 'tshirt_sand', tint: '#b89b63' },
+    { id: 'hoodie_gold', tint: '#d4af37' },
+    { id: 'hoodie_black', tint: '#18181d' },
+  ];
+  const BOT_HEADGEAR = [
+    { id: 'head_cap', color: '#1c1f26' },
+    { id: 'head_helmet', color: '#2f3e46' },
+    { id: 'head_beret', color: '#8b1e24' },
+    { id: 'head_aviator', color: '#111827' },
+    { id: 'head_goggles', color: '#18181b' },
+  ];
   let botIdx = 1;
 
   for (let i = alphaCount; i < perTeam; i++) {
+    const outfit = ALPHA_BOT_OUTFITS[botIdx % ALPHA_BOT_OUTFITS.length];
+    const head = BOT_HEADGEAR[botIdx % BOT_HEADGEAR.length];
     result.push({
       playerId: `bot-alpha-${botIdx}`,
       playerName: `BOT_A${botIdx}`,
@@ -108,12 +129,20 @@ function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
       isHost: false,
       isReady: true,
       isBot: true,
+      customization: {
+        outfitId: outfit.id,
+        outfitTintHex: outfit.tint,
+        hairStyleId: head.id,
+        hairColorHex: head.color,
+      },
       joinedAt: Date.now() + botIdx,
     });
     botIdx += 1;
   }
 
   for (let i = bravoCount; i < perTeam; i++) {
+    const outfit = BRAVO_BOT_OUTFITS[botIdx % BRAVO_BOT_OUTFITS.length];
+    const head = BOT_HEADGEAR[(botIdx + 2) % BOT_HEADGEAR.length];
     result.push({
       playerId: `bot-bravo-${botIdx}`,
       playerName: `BOT_B${botIdx}`,
@@ -123,6 +152,12 @@ function buildMatchParticipants(room: RoomFullState): RoomParticipant[] {
       isHost: false,
       isReady: true,
       isBot: true,
+      customization: {
+        outfitId: outfit.id,
+        outfitTintHex: outfit.tint,
+        hairStyleId: head.id,
+        hairColorHex: head.color,
+      },
       joinedAt: Date.now() + botIdx,
     });
     botIdx += 1;
@@ -147,7 +182,7 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-    return 'white_room';
+    return 'small_island';
   });
   const [lobbyMode, setLobbyMode] = useState<GameMode>(() => {
     try {
@@ -668,8 +703,8 @@ export default function App() {
     matchEngineRef.current?.setInputState(patch);
   }, []);
 
-  const handleLookDelta = useCallback((dx: number, dy: number) => {
-    matchEngineRef.current?.addLookDelta(dx, dy);
+  const handleLookDelta = useCallback((dx: number, dy: number, isFireDrag?: boolean) => {
+    matchEngineRef.current?.addLookDelta(dx, dy, Boolean(isFireDrag));
   }, []);
 
   const handleFirePanVelocity = useCallback((vx: number, vy: number) => {
@@ -904,15 +939,15 @@ export default function App() {
 
           {/* Pause Menu Overlay */}
           {matchPaused && !inMatchHudEditor && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
-              <div className="rg-panel w-full max-w-xs rounded-2xl p-5 space-y-3 text-center">
-                <div className="w-11 h-11 rounded-xl bg-[#141418] border border-[#d4af37] mx-auto flex items-center justify-center">
-                  <Pause className="w-5 h-5 text-[#d4af37]" />
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 bg-black/80">
+              <div className="rg-panel w-full max-w-xs max-h-[92vh] overflow-y-auto rounded-2xl p-3.5 space-y-2 text-center">
+                <div className="w-9 h-9 rounded-xl bg-[#141418] border border-[#d4af37] mx-auto flex items-center justify-center">
+                  <Pause className="w-4 h-4 text-[#d4af37]" />
                 </div>
-                <h2 className="text-lg font-extrabold text-white">
+                <h2 className="text-base font-extrabold text-white">
                   {isAr ? 'إيقاف مؤقت' : 'Paused'}
                 </h2>
-                <div className="bg-[#121217] border border-white/15 rounded-xl p-3 space-y-2.5 text-start">
+                <div className="bg-[#121217] border border-white/15 rounded-xl p-2.5 space-y-2 text-start">
                   <div>
                     <div className="flex items-center justify-between text-[11px] font-bold text-white mb-1">
                       <span>{isAr ? 'حساسية الكاميرا' : 'Camera Speed'}</span>
@@ -927,9 +962,11 @@ export default function App() {
                       step={1}
                       dir="ltr"
                       value={settings.sensCamera ?? 80}
-                      onChange={(e) =>
-                        store.updateSettings({ sensCamera: Number(e.target.value) })
-                      }
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        store.updateSettings({ sensCamera: val });
+                        matchEngineRef.current?.updateSettings({ ...settings, sensCamera: val });
+                      }}
                       className="w-full accent-[#f2cf66] cursor-pointer"
                     />
                   </div>
@@ -949,10 +986,12 @@ export default function App() {
                       value={settings.sensGeneral}
                       onChange={(e) => {
                         const val = Number(e.target.value);
-                        store.updateSettings({
+                        const patch = {
                           sensGeneral: val,
                           sensitivity: Number((val / 100).toFixed(2)),
-                        });
+                        };
+                        store.updateSettings(patch);
+                        matchEngineRef.current?.updateSettings({ ...settings, ...patch });
                       }}
                       className="w-full accent-[#f2cf66] cursor-pointer"
                     />
@@ -1089,6 +1128,16 @@ export default function App() {
             showToast(res.ok ? 'info' : 'error', res.ok ? (isAr ? 'تم شراء السلاح وتجهيزه' : 'Weapon purchased & equipped') : (isAr ? 'الرصيد غير كافٍ لشراء هذا السلاح' : res.error || 'Insufficient balance'));
             return res;
           }}
+          onPurchaseGlooSkin={(skinId) => {
+            const res = store.purchaseGlooSkin(skinId);
+            showToast(
+              res.ok ? 'info' : 'error',
+              res.ok
+                ? isAr ? 'تم شراء درع الجلو الجديد' : 'Gloo Wall shield unlocked!'
+                : isAr ? 'رصيدك غير كافٍ لشراء هذا الدرع' : res.error || 'Insufficient balance',
+            );
+            return res;
+          }}
           onPlayEmote={(id) => setEmoteSignal((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))}
           onResetCustomization={(id) => store.resetCharacterCustomization(id)}
           sfxEnabled={settings.sfxEnabled}
@@ -1219,6 +1268,15 @@ export default function App() {
             return res;
           }}
           onEquipGlooSkin={(glooSkinId: GlooWallSkinId) => {
+            const owned = profile.ownedGlooSkins ?? ['gloo_obsidian', 'gloo_ivory'];
+            if (!owned.includes(glooSkinId)) {
+              const res = store.purchaseGlooSkin(glooSkinId);
+              playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
+              if (!res.ok) {
+                showToast('error', isAr ? 'رصيدك غير كافٍ لفتح هذا الدرع' : res.error || 'Insufficient balance');
+                return;
+              }
+            }
             playUiTone('equip', settings.sfxEnabled);
             store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId });
           }}
@@ -1351,9 +1409,20 @@ export default function App() {
             showToast('info', isAr ? 'تم تحديث القبعة والنظارات' : 'Headgear updated');
           }}
           onEquipGlooSkin={(glooSkinId: GlooWallSkinId) => {
-            playUiTone('equip', settings.sfxEnabled);
+            const owned = profile.ownedGlooSkins ?? ['gloo_obsidian', 'gloo_ivory'];
+            if (!owned.includes(glooSkinId)) {
+              const res = store.purchaseGlooSkin(glooSkinId);
+              playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
+              if (!res.ok) {
+                showToast('error', isAr ? 'رصيدك غير كافٍ لشراء هذا الدرع' : res.error || 'Insufficient balance');
+                return;
+              }
+              showToast('info', isAr ? 'تم شراء درع الجلو وتجهيزه' : 'Gloo Wall purchased & equipped');
+            } else {
+              playUiTone('equip', settings.sfxEnabled);
+              showToast('info', isAr ? 'تم تجهيز جدار الحماية' : 'Gloo Wall equipped');
+            }
             store.updateCharacterCustomization(profile.selectedCharacterId, { glooSkinId });
-            showToast('info', isAr ? 'تم تجهيز جدار الحماية' : 'Gloo Wall equipped');
           }}
           onPurchaseVaultItem={(itemId) => {
             const res = store.purchaseVaultItem(itemId);
@@ -1445,6 +1514,38 @@ export default function App() {
                   : isAr
                     ? 'المكافأة الأسبوعية غير جاهزة بعد'
                     : res.error || 'Cooldown active',
+              );
+            }}
+            onClaimFreeFireReward={(rewardId) => {
+              const res = store.claimFreeFireReward(rewardId);
+              playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
+              showToast(
+                res.ok ? 'info' : 'error',
+                res.ok
+                  ? isAr ? 'تم استلام المكافأة بنجاح!' : 'Reward claimed!'
+                  : isAr ? 'تعذر استلام المكافأة' : res.error || 'Not ready',
+              );
+            }}
+            onClaimAllFreeFireRewards={() => {
+              const res = store.claimAllFreeFireRewards();
+              playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
+              showToast(
+                res.ok ? 'info' : 'error',
+                res.ok
+                  ? isAr
+                    ? `تم استلام ${res.count} مكافأة (+${res.coins} عملة${res.gems > 0 ? ` +${res.gems} جواهر` : ''})`
+                    : `Claimed ${res.count} rewards (+${res.coins}G${res.gems > 0 ? ` +${res.gems}💎` : ''})`
+                  : isAr ? 'لا توجد مكافآت جاهزة' : 'No rewards ready',
+              );
+            }}
+            onPurchaseDiamondBundle={(bundleId) => {
+              const res = store.purchaseDiamondExchange(bundleId);
+              playUiTone(res.ok ? 'buy' : 'error', settings.sfxEnabled);
+              showToast(
+                res.ok ? 'info' : 'error',
+                res.ok
+                  ? isAr ? 'تم الشراء بالجواهر بنجاح!' : 'Diamond bundle unlocked!'
+                  : isAr ? 'جواهر غير كافية أو مملوك' : res.error || 'Unavailable',
               );
             }}
             onClose={() => setScreen('main')}

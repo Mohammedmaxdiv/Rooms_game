@@ -385,6 +385,28 @@ export const OUTFIT_CATALOG: OutfitItemDef[] = [
     isStarter: false,
     sourceLabel: 'Dune Series',
   },
+  {
+    id: 'outfit_grandmaster_flame',
+    nameAr: 'طقم الجراند ماستر الناري',
+    nameEn: 'Grandmaster Flame Suit',
+    category: 'tactical',
+    tintHex: '#b91c1c',
+    priceCoins: 0,
+    priceGems: 18,
+    isStarter: false,
+    sourceLabel: 'Rare Diamond',
+  },
+  {
+    id: 'outfit_diamond_sovereign',
+    nameAr: 'طقم السيادة الماسية',
+    nameEn: 'Diamond Sovereign',
+    category: 'tactical',
+    tintHex: '#0284c7',
+    priceCoins: 0,
+    priceGems: 25,
+    isStarter: false,
+    sourceLabel: 'Mythic Diamond',
+  },
 ];
 
 export const PANTS_SWATCHES = [
@@ -457,6 +479,30 @@ export const HAIRSTYLE_CATALOG: HairStyleItemDef[] = [
     priceCoins: 0,
     isStarter: true,
   },
+  {
+    id: 'head_golden_crown',
+    nameAr: 'خوذة التاج الذهبي النادرة',
+    nameEn: 'Golden Crown Helmet',
+    headgearKind: 'helmet',
+    colorHex: '#d4af37',
+    visorHex: '#fef08a',
+    priceCoins: 0,
+    priceGems: 10,
+    rarity: 'legendary',
+    isStarter: false,
+  },
+  {
+    id: 'head_diamond_visor',
+    nameAr: 'قناع النخبة الماسي',
+    nameEn: 'Diamond Elite Visor',
+    headgearKind: 'goggles',
+    colorHex: '#0369a1',
+    visorHex: '#38bdf8',
+    priceCoins: 0,
+    priceGems: 12,
+    rarity: 'epic',
+    isStarter: false,
+  },
 ];
 
 export const HEADGEAR_CATALOG = HAIRSTYLE_CATALOG;
@@ -522,6 +568,19 @@ export const BACKPACK_CATALOG: VaultItemDef[] = [
     accentHex: '#f59e0b',
     priceCoins: 1400,
     priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'pack_celestial_wings',
+    category: 'backpacks',
+    nameAr: 'أجنحة الألماس السماوية',
+    nameEn: 'Celestial Diamond Wings',
+    descAr: 'سعة 420 وحدة · طراز نادر بالجواهر',
+    descEn: '420 cap · Rare Diamond Wings',
+    rarity: 'legendary',
+    accentHex: '#38bdf8',
+    priceCoins: 0,
+    priceGems: 20,
     isStarter: false,
   },
 ];
@@ -592,6 +651,19 @@ export const MELEE_CATALOG: VaultItemDef[] = [
     priceGems: 0,
     isStarter: false,
   },
+  {
+    id: 'melee_dragon_katana',
+    category: 'melee',
+    nameAr: 'كاتانا التنين القرمزي',
+    nameEn: 'Crimson Dragon Katana',
+    descAr: 'ضرر 76 · نصل نادر بالجواهر',
+    descEn: '76 DMG · Rare Diamond Blade',
+    rarity: 'legendary',
+    accentHex: '#ef4444',
+    priceCoins: 0,
+    priceGems: 16,
+    isStarter: false,
+  },
 ];
 
 export const SURFBOARD_CATALOG: VaultItemDef[] = [
@@ -647,6 +719,19 @@ export const SURFBOARD_CATALOG: VaultItemDef[] = [
     priceGems: 0,
     isStarter: false,
   },
+  {
+    id: 'board_diamond_comet',
+    category: 'surfboards',
+    nameAr: 'لوح المذنب الماسي',
+    nameEn: 'Diamond Comet Board',
+    descAr: 'سرعة هبوط +16% · إصدار نادر',
+    descEn: '+16% glide · Rare Diamond Edition',
+    rarity: 'legendary',
+    accentHex: '#38bdf8',
+    priceCoins: 0,
+    priceGems: 14,
+    isStarter: false,
+  },
 ];
 
 export const EMOTE_CATALOG: VaultItemDef[] = [
@@ -700,6 +785,19 @@ export const EMOTE_CATALOG: VaultItemDef[] = [
     accentHex: '#f59e0b',
     priceCoins: 1250,
     priceGems: 0,
+    isStarter: false,
+  },
+  {
+    id: 'emote_booyah_crown',
+    category: 'emotes',
+    nameAr: 'تاج البويا الماسي',
+    nameEn: 'Booyah Diamond Crown',
+    descAr: 'احتفالية الأسطورة النادرة',
+    descEn: 'Rare Diamond Victory Pose',
+    rarity: 'legendary',
+    accentHex: '#38bdf8',
+    priceCoins: 0,
+    priceGems: 15,
     isStarter: false,
   },
 ];

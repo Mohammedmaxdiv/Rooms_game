@@ -337,16 +337,14 @@ export function RoomLobbyScreen({
           </div>
 
           <div className="bg-[#0b1024] border border-[#3b82f6]/30 px-2 py-1 flex items-center justify-between gap-1.5 text-[10px] rounded">
-            <div className="flex items-center gap-1 text-[#fbbf24] font-bold min-w-0">
+            <div className="flex items-center gap-1 text-[#22c55e] font-bold min-w-0">
               <Radio className="w-3 h-3 shrink-0" />
               <span className="truncate">
-                {networkInfo?.udpDiscoveryActive
-                  ? `UDP: ${networkInfo.udpPort}`
-                  : 'LAN WS'}
+                {isAr ? 'غرفة جاهزة للعب' : 'Room Ready'}
               </span>
             </div>
-            <div className="font-mono text-[#93c5fd] truncate shrink-0" dir="ltr">
-              {room.hostIp}:{room.port}
+            <div className="font-mono text-[#fbbf24] font-bold truncate shrink-0" dir="ltr">
+              #{room.id.slice(0, 6).toUpperCase()}
             </div>
           </div>
           {matchBanner && (

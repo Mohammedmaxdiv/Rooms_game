@@ -7,6 +7,7 @@ import { getTerrainHeight, getTerrainSlopeInfo, TerrainSlopeInfo } from '../maps
 import { getGpuProfile, getTargetPixelRatio, isMobileDevice } from '../../shared/utils/webglUtils';
 import { prepareWeaponHierarchy } from '../weapons/weaponMaterials';
 import { buildLuxuryWeaponPrepared, isProceduralWeaponUrl } from '../weapons/luxuryWeaponBuilder';
+import { buildGlooWallGroup } from '../weapons/glooWallBuilder';
 import { CombatCollisionSystem } from './CombatCollisionSystem';
 import { PhysicsWorld } from './PhysicsWorld';
 import { buildSceneEnvironment, SceneEnvironmentHandle } from './SceneEnvironment';
@@ -146,12 +147,14 @@ export interface KillFeedEntry {
 
 /** Distance-scaled smart hit & aim-assist radius (meters) */
 function getSmartAimRadiusForDistance(distM: number): number {
-  if (distM >= 30) return 2.0; // 30-40m -> 2.0m (caps gently beyond 40m)
+  if (distM >= 80) return 2.8;
+  if (distM >= 50) return 2.35;
+  if (distM >= 30) return 2.0; // 30-50m -> 2.0m
   if (distM >= 20) return 1.5; // 20-30m -> 1.5m
   if (distM >= 15) return 1.0; // 15-20m -> 1.0m
-  if (distM >= 10) return 0.5; // 10-15m -> 0.5m
-  if (distM >= 5) return 0.3;  // 5-10m  -> 0.3m
-  return 0.2;                  // < 5m   -> 0.2m
+  if (distM >= 10) return 0.55; // 10-15m -> 0.55m
+  if (distM >= 5) return 0.35;  // 5-10m  -> 0.35m
+  return 0.22;                  // < 5m   -> 0.22m
 }
 
 export interface WeaponSlotSnapshot {
@@ -163,7 +166,7 @@ export interface WeaponSlotSnapshot {
 
 export type ConsumableType = 'bandage' | 'medkit' | 'energy';
 export type BotRole = 'aggressive' | 'defensive' | 'sniper' | 'patrol';
-export type ActorMoveState = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch';
+export type ActorMoveState = 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch' | 'prone';
 export type ReviveState = 'alive' | 'downed' | 'reviving' | 'dead';
 
 export interface LootNearbyItem {
@@ -721,6 +724,7 @@ export interface MatchEngineConfig {
     pitch?: number;
     grounded?: boolean;
     crouching?: boolean;
+    prone?: boolean;
     weaponIndex?: number;
     unarmed?: boolean;
     isAiming?: boolean;
@@ -1051,7 +1055,7 @@ export class MatchEngine {
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     this.renderer.setSize(width, height, false);
-    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.1, 2000);
+    this.camera = new THREE.PerspectiveCamera(54, width / height, 0.1, 2000);
 
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver((entries) => {
@@ -1620,15 +1624,15 @@ export class MatchEngine {
       this.scene.add(hitProxy);
       this.hitMeshes.push(hitProxy);
 
-      // High-contrast overhead team diamond marker (Gold for allies, crisp White for enemies, visible to 400m)
+      // High-contrast overhead team diamond marker (Gold for allies, crisp Red for enemies, visible to 400m)
       const markerGeo = new THREE.OctahedronGeometry(0.24, 0);
       const markerMat = new THREE.MeshBasicMaterial({
-        color: team === 'alpha' ? '#d4af37' : '#ffffff',
+        color: team === 'alpha' ? '#fbbf24' : '#ff2e2e',
         fog: false,
         depthTest: true,
       });
       const marker = new THREE.Mesh(markerGeo, markerMat);
-      marker.position.set(spawn.x, spawn.y + 2.25, spawn.z);
+      marker.position.set(spawn.x, spawn.y + 2.15, spawn.z);
       marker.scale.set(1.0, 1.35, 0.45);
       this.disposables.push(markerGeo, markerMat);
       if (!isLocal) this.scene.add(marker);
@@ -2505,41 +2509,15 @@ export class MatchEngine {
     }
 
     const skin = GLOO_WALL_SKINS.find((s) => s.id === chosenSkinId) ?? GLOO_WALL_SKINS[0];
-
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: skin.primaryHex,
-      emissive: skin.emissiveHex,
-      emissiveIntensity: chosenSkinId === 'gloo_obsidian' ? 0.05 : 0.18,
-      roughness: 0.28,
-      metalness: 0.38,
-    });
-    const crestMat = new THREE.MeshStandardMaterial({
-      color: skin.trimHex,
-      emissive: skin.trimHex,
-      emissiveIntensity: 0.42,
-      roughness: 0.2,
-      metalness: 0.85,
-    });
-
-    const bodyMesh = new THREE.Mesh(this.sharedGlooBodyGeo, bodyMat);
-    bodyMesh.castShadow = true;
-    bodyMesh.receiveShadow = true;
-    const crestMesh = new THREE.Mesh(this.sharedGlooCrestGeo, crestMat);
-    const bandMesh = new THREE.Mesh(this.sharedGlooBandGeo, crestMat);
-
-    bodyMesh.userData.glooId = glooId;
-    crestMesh.userData.glooId = glooId;
-    bandMesh.userData.glooId = glooId;
-
-    const group = new THREE.Group();
-    group.add(bodyMesh, crestMesh, bandMesh);
+    const builtGloo = buildGlooWallGroup(skin, glooId, false);
+    const group = builtGloo.group;
     group.position.set(gx, gy, gz);
     group.rotation.y = yaw;
     group.scale.set(1, 0.18, 1);
     this.scene.add(group);
 
-    // Bounding AABB aligned to curved wall footprint
-    const wallWidth = 3.25;
+    // Bounding AABB aligned to wall footprint
+    const wallWidth = skin.shape === 'bastion_wings' ? 3.55 : 3.25;
     const wallDepth = 0.72;
     const cos = Math.abs(Math.cos(yaw));
     const sin = Math.abs(Math.sin(yaw));
@@ -2555,10 +2533,10 @@ export class MatchEngine {
       x: gx,
       z: gz,
       yaw,
-      hp: GLOO_WALL_MAX_HP,
+      hp: GLOO_WALL_MAX_HP + (skin.hpBonus ?? 0),
       spawnAge: 0,
       group,
-      hitMeshes: [bodyMesh, crestMesh, bandMesh],
+      hitMeshes: builtGloo.hitMeshes,
       collider: {
         id: glooId,
         minX: gx - halfX,
@@ -3369,18 +3347,34 @@ export class MatchEngine {
         this.sendLocalTransformSnapshot();
       }
 
-      this.killFeed.unshift({
-        id: ++this.killFeedCounter,
-        attackerName: attacker.name,
-        attackerTeam: attacker.team,
-        victimName: victim.name,
-        victimTeam: victim.team,
-        weaponId: feedWeaponId,
-        isHeadshot,
-        isKnockdown: false,
-        age: 0,
-      });
-      if (this.killFeed.length > 4) this.killFeed.pop();
+      const existingFeedIdx = this.killFeed.findIndex(
+        (entry) =>
+          entry.attackerName === attacker.name &&
+          entry.victimName === victim.name &&
+          entry.age < 2.6,
+      );
+      if (existingFeedIdx >= 0) {
+        this.killFeed[existingFeedIdx] = {
+          ...this.killFeed[existingFeedIdx],
+          isKnockdown: false,
+          isHeadshot: this.killFeed[existingFeedIdx].isHeadshot || isHeadshot,
+          weaponId: feedWeaponId,
+          age: 0,
+        };
+      } else {
+        this.killFeed.unshift({
+          id: ++this.killFeedCounter,
+          attackerName: attacker.name,
+          attackerTeam: attacker.team,
+          victimName: victim.name,
+          victimTeam: victim.team,
+          weaponId: feedWeaponId,
+          isHeadshot,
+          isKnockdown: false,
+          age: 0,
+        });
+        if (this.killFeed.length > 3) this.killFeed.pop();
+      }
 
       if (attacker !== victim) {
         attacker.kills = (attacker.kills ?? 0) + 1;
@@ -4894,9 +4888,9 @@ export class MatchEngine {
         if (this.firePanX !== 0 || this.firePanY !== 0) {
           const s = this.cfg.settings;
           const sensCurve = (v: number) =>
-            v <= 0 ? 0.08 : 0.08 + Math.pow(Math.max(0, v) / 100, 1.25) * 0.92;
-          const camMult = sensCurve(s.sensCamera ?? 80);
-          let sensScale = 0.95 * sensCurve(s.sensGeneral) * camMult;
+            v <= 0 ? 0.15 : 0.15 + Math.pow(Math.max(0, v) / 100, 1.05) * 0.85;
+          const camMult = sensCurve(s.sensCamera ?? 100);
+          let sensScale = 1.15 * sensCurve(s.sensGeneral) * camMult;
           if (this.input.isAiming) {
             const st = WEAPON_CATALOG[a.weaponIndex]?.scopeType ?? 'red_dot';
             const scopeVal =
@@ -4907,11 +4901,11 @@ export class MatchEngine {
                   : st === 'scope_2x'
                     ? s.sens2x
                     : s.sensRedDot;
-            const fovRatio = THREE.MathUtils.clamp(this.camera.fov / 62, 0.25, 1.0);
-            sensScale = 0.72 * sensCurve(scopeVal) * camMult * fovRatio;
+            const fovRatio = THREE.MathUtils.clamp(this.camera.fov / 62, 0.34, 1.0);
+            sensScale = 0.88 * sensCurve(scopeVal) * camMult * fovRatio;
           }
-          a.yaw -= this.firePanX * 1.75 * sensScale * dt;
-          a.pitch = Math.max(-0.82, Math.min(0.72, a.pitch - this.firePanY * 1.15 * sensScale * dt));
+          a.yaw -= this.firePanX * 2.85 * sensScale * dt;
+          a.pitch = Math.max(-0.82, Math.min(0.72, a.pitch - this.firePanY * 1.82 * sensScale * dt));
         }
 
         // Toggle Sprint Lock (Auto-Run)
@@ -4980,16 +4974,14 @@ export class MatchEngine {
           a.skillActiveTimer > 0 && a.activeSkillId === 'sprint_dash' ? 1.24 : 1.0;
         const legSlowMult = a.legSlowTimer > 0 ? 0.8 : 1.0;
         const baseTierSpeed = a.prone
-          ? 1.05
+          ? 1.35
           : a.crouching
-            ? 2.15
+            ? 2.75
             : this.input.isAiming && !a.unarmed
-              ? 2.45
-              : this.sprintLocked
-                ? 6.05
-                : isHoldingRun
-                  ? 4.65
-                  : 3.05;
+              ? 3.15
+              : this.sprintLocked || isHoldingRun
+                ? 5.85
+                : 4.10;
         const maxTierSpeed = baseTierSpeed * unarmedBoost * slopePenalty * energyBoost * dashSkillBoost * legSlowMult * speedSettingMult;
 
         // CS 'field_rec' perk: gradual HP regeneration while moving briskly or fighting
@@ -5040,11 +5032,11 @@ export class MatchEngine {
           // Surface & slope-dependent friction (wet coastal slip, higher bite on steep slopes)
           const isWetCoast = !onStructuralFloor && slopeInfo.zone === 'coast';
           const isSteep = !onStructuralFloor && effectiveSlopeDeg > 20;
-          const velLambda = len > 0.04 ? (isWetCoast ? 22 : 34) : isWetCoast ? 18 : isSteep ? 38 : 34;
+          const velLambda = len > 0.04 ? (isWetCoast ? 18 : 22) : isWetCoast ? 18 : isSteep ? 28 : 26;
           const alphaVel = 1 - Math.exp(-velLambda * dt);
           a.vx += (targetVx - a.vx) * alphaVel;
           a.vz += (targetVz - a.vz) * alphaVel;
-          if (len <= 0.03 && Math.hypot(a.vx, a.vz) < 0.1) {
+          if (len <= 0.03 && Math.hypot(a.vx, a.vz) < 0.08) {
             a.vx = 0;
             a.vz = 0;
           }
@@ -5098,12 +5090,13 @@ export class MatchEngine {
             this.strideBobAmp = THREE.MathUtils.damp(this.strideBobAmp, 0, 12, dt);
           }
 
-          // Smooth facing alignment toward movement direction when running free, or camera forward when shooting/ADS
-          if (actualSpeed > 0.45 && !this.input.isFiring && !this.input.isAiming) {
+          // Smooth tactical facing: follow forward/diagonal runs, hold forward aim on backpedal/heavy strafe (no awkward crab-spinning!)
+          const isBackOrHeavyStrafe = my < -0.15 || Math.abs(mx) > 0.72;
+          if (actualSpeed > 0.45 && !this.input.isFiring && !this.input.isAiming && !isBackOrHeavyStrafe) {
             const moveYaw = Math.atan2(a.vx, a.vz);
-            a.visualYaw = dampAngle(a.visualYaw, moveYaw, 16, dt);
+            a.visualYaw = dampAngle(a.visualYaw, moveYaw, 10, dt);
           } else {
-            a.visualYaw = dampAngle(a.visualYaw, a.yaw, 20, dt);
+            a.visualYaw = dampAngle(a.visualYaw, a.yaw, 16, dt);
           }
         }
 
@@ -5795,10 +5788,14 @@ export class MatchEngine {
   public setInputState(patch: Partial<MatchInputState>): void {
     const prevAim = this.input.isAiming;
     const prevCrouch = this.input.isCrouching;
+    const prevProne = Boolean(this.input.isProne);
     const prevFiring = this.input.isFiring;
     Object.assign(this.input, patch);
     if (this.localActor && patch.isCrouching !== undefined) {
       this.localActor.crouching = this.input.isCrouching;
+    }
+    if (this.localActor && patch.isProne !== undefined) {
+      this.localActor.prone = Boolean(this.input.isProne);
     }
 
     // Only execute discrete actions synchronously (skip continuous moveX/moveY joystick updates for zero frame hitches!)
@@ -5826,13 +5823,16 @@ export class MatchEngine {
 
     if (
       this.localActor &&
-      (prevAim !== this.input.isAiming || prevCrouch !== this.input.isCrouching || prevFiring !== this.input.isFiring)
+      (prevAim !== this.input.isAiming ||
+        prevCrouch !== this.input.isCrouching ||
+        prevProne !== Boolean(this.input.isProne) ||
+        prevFiring !== this.input.isFiring)
     ) {
       this.sendLocalTransformSnapshot();
     }
     if (
       this.localActor &&
-      (prevAim !== this.input.isAiming || prevCrouch !== this.input.isCrouching)
+      (prevAim !== this.input.isAiming || prevCrouch !== this.input.isCrouching || prevProne !== Boolean(this.input.isProne))
     ) {
       this.hudTimer = 0;
       this.pushHudSnapshot(this.lastCamTargetActor ?? this.localActor, this.lastIsSpectating);
@@ -5852,7 +5852,7 @@ export class MatchEngine {
 
     const weapon = WEAPON_CATALOG[local.weaponIndex] ?? WEAPON_CATALOG[0];
     const isActive = this.input.isFiring || this.input.isAiming;
-    const maxDist = Math.min(weapon.range, 60);
+    const maxDist = Math.min(weapon.range, 160);
     const ox = local.x;
     const oy = local.y + (local.prone ? 0.62 : local.crouching ? 1.15 : 1.48);
     const oz = local.z;
@@ -5860,10 +5860,10 @@ export class MatchEngine {
     const fwdY = Math.sin(local.pitch);
     const fwdZ = Math.cos(local.yaw) * Math.cos(local.pitch);
 
-    // Gentle upward-drag & fast-flick preservation so aim assist never fights manual control
+    // Gentle upward-drag & quick-flick preservation so aim assist helps without fighting manual control
     const nowPerf = performance.now();
-    const upwardDragRecent = nowPerf - this.lastLookUpwardMs < 320;
-    if (nowPerf - this.lastLookFastMs < 180) return;
+    const upwardDragRecent = nowPerf - this.lastLookUpwardMs < 360;
+    if (nowPerf - this.lastLookFastMs < 75) return;
 
     let bestEnemy: ActorEntity | null = null;
     let bestErr = Infinity;
@@ -5884,12 +5884,12 @@ export class MatchEngine {
       if (horizErr > smartRad) continue;
 
       const maxBodyH = e.prone ? 0.72 : e.crouching ? 1.55 : 2.02;
-      if (ry < e.y - 0.35 || ry > e.y + maxBodyH + 0.55) continue;
+      if (ry < e.y - 0.35 || ry > e.y + maxBodyH + 0.6) continue;
 
       if (horizErr < bestErr) {
         bestErr = horizErr;
         bestEnemy = e;
-        const neckY = e.y + (e.prone ? 0.42 : e.crouching ? 1.04 : 1.42);
+        const neckY = e.y + (e.prone ? 0.40 : e.crouching ? 0.98 : 1.34);
         const chestY = e.y + (e.prone ? 0.28 : e.crouching ? 0.84 : 1.18);
         const headY = e.y + (e.prone ? 0.54 : e.crouching ? 1.26 : 1.66);
         bestTargetY = ry >= neckY || upwardDragRecent ? headY : chestY;
@@ -5916,11 +5916,11 @@ export class MatchEngine {
       }
     }
 
-    // Light supportive magnetic pull + upward drag headshot synergy
+    // Crisp supportive magnetic pull + rewarding upward-drag headshot synergy
     const desiredYaw = Math.atan2(tx, tz);
     const desiredPitch = Math.max(-0.82, Math.min(0.72, Math.asin(Math.max(-1, Math.min(1, ty / dist3d)))));
-    const yawStrength = isActive ? (this.input.isFiring ? 3.0 : 2.6) : 1.6;
-    const pitchStrength = upwardDragRecent && this.input.isFiring ? 3.2 : upwardDragRecent ? 1.8 : isActive ? 2.4 : 1.4;
+    const yawStrength = isActive ? (this.input.isFiring ? 4.2 : 3.6) : 2.2;
+    const pitchStrength = upwardDragRecent && this.input.isFiring ? 4.4 : upwardDragRecent ? 2.6 : isActive ? 3.0 : 1.8;
     local.yaw = dampAngle(local.yaw, desiredYaw, yawStrength, dt);
     const pitchDiff = desiredPitch - local.pitch;
     local.pitch = Math.max(-0.82, Math.min(0.72, local.pitch + pitchDiff * (1 - Math.exp(-pitchStrength * dt))));
@@ -5941,22 +5941,24 @@ export class MatchEngine {
     }
   }
 
-  public addLookDelta(dx: number, dy: number): void {
+  public addLookDelta(dx: number, dy: number, isFireDrag = false): void {
     if (!this.localActor || !this.localActor.alive) return;
     const clampedDx = Math.max(-135, Math.min(135, dx));
     const clampedDy = Math.max(-135, Math.min(135, dy));
     const dragMag = Math.hypot(clampedDx, clampedDy);
-    if (clampedDy < -1.5) {
+    if (clampedDy < -1.1) {
       this.lastLookUpwardMs = performance.now();
     }
-    if (dragMag > 14) {
+    if (dragMag > 12) {
       this.lastLookFastMs = performance.now();
     }
     const s = this.cfg.settings;
+    // Free Fire-style responsive sensitivity curve (100/100 turns ~180° in one comfortable swipe)
     const sensCurve = (v: number) =>
-      v <= 0 ? 0.08 : 0.08 + Math.pow(Math.max(0, v) / 100, 1.25) * 0.92;
-    const camMult = sensCurve(s.sensCamera ?? 80);
-    let sens: number;
+      v <= 0 ? 0.15 : 0.15 + Math.pow(Math.max(0, v) / 100, 1.08) * 0.85;
+    const camMult = sensCurve(s.sensCamera ?? 100);
+    let sensYaw: number;
+    let sensPitch: number;
     if (this.input.isAiming) {
       const st = WEAPON_CATALOG[this.localActor.weaponIndex]?.scopeType ?? 'red_dot';
       const scopeVal =
@@ -5967,12 +5969,23 @@ export class MatchEngine {
             : st === 'scope_2x'
               ? s.sens2x
               : s.sensRedDot;
-      const fovRatio = THREE.MathUtils.clamp(this.camera.fov / 62, 0.25, 1.0);
-      sens = 0.0028 * sensCurve(scopeVal) * camMult * fovRatio;
+      const fovRatio = THREE.MathUtils.clamp(this.camera.fov / 62, 0.34, 1.0);
+      sensYaw = 0.0072 * sensCurve(scopeVal) * camMult * fovRatio;
+      sensPitch = sensYaw;
     } else {
-      sens = 0.0038 * sensCurve(s.sensGeneral) * camMult;
+      sensYaw = 0.0098 * sensCurve(s.sensGeneral) * camMult;
+      sensPitch = sensYaw;
     }
-    // Light Sticky Aim Friction: never slows fast flicks or upward headshot drags
+
+    // Effortless Fire-Button Drag Aiming: turns smoothly with much less thumb/hand travel
+    if (isFireDrag) {
+      const fireRamp = 1 + Math.min(0.45, dragMag / 22);
+      const baseFireBoost = (this.input.isAiming ? 1.4 : 1.68) * fireRamp;
+      sensYaw *= baseFireBoost;
+      sensPitch *= baseFireBoost * (clampedDy < 0 ? 1.22 : 1.08);
+    }
+
+    // Light Sticky Aim Friction: never fights fire-button drag or upward headshot drags
     const mode = s.aimPrecision ?? 'default';
     if (
       this.isEnemyTargetLockedNow &&
@@ -5981,10 +5994,12 @@ export class MatchEngine {
       mode !== 'full_control' &&
       !(mode === 'precise_on_scope' && this.input.isAiming)
     ) {
-      sens *= 0.82;
+      const lockDamp = isFireDrag ? 0.95 : 0.86;
+      sensYaw *= lockDamp;
+      sensPitch *= lockDamp;
     }
-    this.localActor.yaw -= clampedDx * sens;
-    this.localActor.pitch = Math.max(-0.82, Math.min(0.72, this.localActor.pitch - clampedDy * sens));
+    this.localActor.yaw -= clampedDx * sensYaw;
+    this.localActor.pitch = Math.max(-0.82, Math.min(0.72, this.localActor.pitch - clampedDy * sensPitch));
   }
 
   public cycleSpectatorTarget(): void {
@@ -6023,15 +6038,17 @@ export class MatchEngine {
     const speed = Math.hypot(la.vx, la.vz);
     const moveState: ActorMoveState = !la.grounded
       ? 'jump'
-      : la.crouching
-        ? 'crouch'
-        : this.sprintLocked
-          ? 'sprint'
-          : this.input.isRunningHold && speed > 0.5
-            ? 'run'
-            : speed > 0.35
-              ? 'walk'
-              : 'idle';
+      : la.prone
+        ? 'prone'
+        : la.crouching
+          ? 'crouch'
+          : this.sprintLocked
+            ? 'sprint'
+            : this.input.isRunningHold && speed > 0.5
+              ? 'run'
+              : speed > 0.35
+                ? 'walk'
+                : 'idle';
     this.cfg.onSendTransform({
       x: la.x,
       y: la.y,
@@ -6046,6 +6063,7 @@ export class MatchEngine {
       pitch: la.pitch,
       grounded: la.grounded,
       crouching: la.crouching,
+      prone: Boolean(la.prone),
       weaponIndex: la.weaponIndex,
       unarmed: la.unarmed,
       isAiming: this.input.isAiming && !la.unarmed,
@@ -6075,6 +6093,7 @@ export class MatchEngine {
       pitch?: number;
       grounded?: boolean;
       crouching?: boolean;
+      prone?: boolean;
       weaponIndex?: number;
       unarmed?: boolean;
       isAiming?: boolean;
@@ -6120,6 +6139,11 @@ export class MatchEngine {
     actor.hp = state.hp;
 
     if (typeof state.crouching === 'boolean') actor.crouching = state.crouching;
+    if (typeof state.prone === 'boolean') {
+      actor.prone = state.prone;
+    } else if (state.moveState === 'prone') {
+      actor.prone = true;
+    }
     if (typeof state.healActive === 'boolean') actor.healActive = state.healActive;
 
     let weaponChanged = false;
@@ -6994,13 +7018,13 @@ export class MatchEngine {
         const isRemotePlayer = !a.isLocal && !a.isBot;
 
         if (isRemotePlayer && a.hasRemoteState && a.alive) {
-          const ageSec = Math.min(0.11, Math.max(0, (nowMs - a.remoteLastPacketAtMs) * 0.001));
+          const ageSec = Math.min(0.085, Math.max(0, (nowMs - a.remoteLastPacketAtMs) * 0.001));
           const predX = a.remoteTargetX + a.remoteVx * ageSec;
           const predZ = a.remoteTargetZ + a.remoteVz * ageSec;
           const groundAtPred = this.groundHeightAt(predX, predZ, a.remoteTargetY);
           const predY = Math.max(groundAtPred, a.remoteTargetY + a.remoteVy * ageSec * 0.35);
 
-          const posBlend = 1 - Math.exp(-18 * Math.max(dt, 0.001));
+          const posBlend = 1 - Math.exp(-34 * Math.max(dt, 0.001));
           a.x += (predX - a.x) * posBlend;
           a.y += (predY - a.y) * posBlend;
           a.z += (predZ - a.z) * posBlend;
@@ -7008,16 +7032,17 @@ export class MatchEngine {
           a.vy = a.remoteVy;
           a.vz = a.remoteVz;
           a.grounded = a.remoteGrounded;
-          a.yaw = dampAngle(a.yaw, a.remoteTargetYaw, 18, dt);
-          a.visualYaw = dampAngle(a.visualYaw, a.remoteTargetVisualYaw, 18, dt);
-          a.pitch = THREE.MathUtils.damp(a.pitch, a.remoteTargetPitch, 18, dt);
+          a.yaw = dampAngle(a.yaw, a.remoteTargetYaw, 30, dt);
+          a.visualYaw = dampAngle(a.visualYaw, a.remoteTargetVisualYaw, 30, dt);
+          a.pitch = THREE.MathUtils.damp(a.pitch, a.remoteTargetPitch, 28, dt);
           a.renderX = a.x;
           a.renderY = a.y;
           a.renderZ = a.z;
-          a.hitProxy.position.set(a.x, a.y + (a.crouching ? 0.74 : 0.96), a.z);
+          a.hitProxy.position.set(a.x, a.y + (a.prone ? 0.38 : a.crouching ? 0.74 : 0.96), a.z);
 
           const rSpeed = Math.hypot(a.remoteVx, a.remoteVz);
           a.rig?.setMoveSpeed?.(rSpeed);
+          a.rig?.setProne?.(Boolean(a.prone));
           a.rig?.setAiming?.((a.remoteIsAiming || a.remoteIsFiring) && !a.unarmed);
           if (a.healActive) {
             a.rig?.setJumpPhase?.('none');
@@ -7027,6 +7052,9 @@ export class MatchEngine {
           } else if (!a.grounded) {
             a.rig?.setJumpPhase?.('airborne');
             a.rig?.setAnimState('jump');
+          } else if (a.prone) {
+            a.rig?.setJumpPhase?.('none');
+            a.rig?.setAnimState('prone');
           } else if (a.crouching) {
             a.rig?.setJumpPhase?.('none');
             a.rig?.setAnimState('crouch');
@@ -7058,11 +7086,11 @@ export class MatchEngine {
         if (a.nameBar && a.alive && !a.isLocal) {
           const camDist = Math.hypot(
             a.renderX - this.camera.position.x,
-            a.renderY + 2.2 - this.camera.position.y,
+            a.renderY + 2.05 - this.camera.position.y,
             a.renderZ - this.camera.position.z,
           );
-          const markerScale = THREE.MathUtils.clamp(camDist / 24, 0.85, 7.5);
-          a.nameBar.position.set(a.renderX, a.renderY + 2.12 + markerScale * 0.14, a.renderZ);
+          const markerScale = THREE.MathUtils.clamp(camDist / 20, 0.95, 9.5);
+          a.nameBar.position.set(a.renderX, a.renderY + 2.02 + markerScale * 0.12, a.renderZ);
           a.nameBar.scale.set(markerScale, markerScale * 1.35, markerScale * 0.45);
           a.nameBar.lookAt(this.camera.position);
         }
@@ -7261,15 +7289,23 @@ export class MatchEngine {
         // Scale fog density dynamically with scope zoom so distant enemies remain crystal clear
         if (this.scene.fog instanceof THREE.FogExp2 && this.baseFogDensity > 0) {
           this.scene.fog.density =
-            this.baseFogDensity * THREE.MathUtils.clamp(this.camera.fov / 62, 0.24, 1.0);
+            this.baseFogDensity * THREE.MathUtils.clamp(this.camera.fov / 54, 0.22, 1.0);
         }
         // Keep directional sunLight static for baked shadow maps (zero per-frame shadow thrash)
         this.camera.updateWorldMatrix(true, false);
       }
 
-      // 30Hz network transform sync for responsive smooth multiplayer
+      // Instant 45Hz PeerJS real-time transform sync when moving/aiming/firing (75ms idle keepalive)
       this.netTimer += dt;
-      if (this.netTimer >= 0.05 && this.localActor && this.cfg.onSendTransform) {
+      const isLocalActive = Boolean(
+        this.localActor &&
+          (Math.hypot(this.localActor.vx, this.localActor.vz) > 0.15 ||
+            !this.localActor.grounded ||
+            this.input.isFiring ||
+            this.input.isAiming),
+      );
+      const netInterval = isLocalActive ? 0.022 : 0.075;
+      if (this.netTimer >= netInterval && this.localActor && this.cfg.onSendTransform) {
         this.netTimer = 0;
         this.sendLocalTransformSnapshot();
       }

@@ -49,20 +49,20 @@ export const HUD_CONTROL_LABELS: Record<HudControlId, { ar: string; en: string }
 /** HUD 1 — Balanced Tactical Landscape (zero overlap across 667x375 & 844x390) */
 export function createDefaultHudControls(): Record<HudControlId, HudControlPlacement> {
   return {
-    joystick: { xPct: 12, yPct: 76, scale: 0.96, opacity: 0.92 },
-    run: { xPct: 24.5, yPct: 63, scale: 0.9, opacity: 0.95 },
-    sprint: { xPct: 14.5, yPct: 57, scale: 0.88, opacity: 0.95 },
-    emote: { xPct: 22.5, yPct: 11.5, scale: 0.86, opacity: 0.94 },
-    fire: { xPct: 84, yPct: 66, scale: 0.88, opacity: 0.96 },
-    fire_left: { xPct: 23, yPct: 44, scale: 0.84, opacity: 0.92 },
-    aim: { xPct: 93, yPct: 47, scale: 0.9, opacity: 0.95 },
-    jump: { xPct: 93, yPct: 82, scale: 0.92, opacity: 0.95 },
-    crouch: { xPct: 81.5, yPct: 86, scale: 0.9, opacity: 0.95 },
-    reload: { xPct: 69, yPct: 73, scale: 0.86, opacity: 0.92 },
-    heal: { xPct: 6.5, yPct: 49, scale: 0.88, opacity: 0.95 },
-    gloo: { xPct: 6.5, yPct: 61, scale: 0.88, opacity: 0.95 },
+    joystick: { xPct: 13.5, yPct: 76, scale: 0.96, opacity: 0.92 },
+    run: { xPct: 13.5, yPct: 48, scale: 1.05, opacity: 0.96 },
+    sprint: { xPct: 13.5, yPct: 48, scale: 0.85, opacity: 0.95 },
+    emote: { xPct: 22, yPct: 11.5, scale: 0.86, opacity: 0.94 },
+    fire: { xPct: 83, yPct: 65, scale: 0.96, opacity: 0.96 },
+    fire_left: { xPct: 24.5, yPct: 41, scale: 0.86, opacity: 0.92 },
+    aim: { xPct: 93, yPct: 46, scale: 0.94, opacity: 0.95 },
+    jump: { xPct: 93, yPct: 80, scale: 0.94, opacity: 0.95 },
+    crouch: { xPct: 82, yPct: 87, scale: 0.92, opacity: 0.95 },
+    reload: { xPct: 68, yPct: 72, scale: 0.88, opacity: 0.94 },
+    heal: { xPct: 5.5, yPct: 39, scale: 0.9, opacity: 0.95 },
+    gloo: { xPct: 5.5, yPct: 56, scale: 0.94, opacity: 0.96 },
     weapon_switch: { xPct: 88, yPct: 11, scale: 0.86, opacity: 0.96 },
-    minimap: { xPct: 8.5, yPct: 18.5, scale: 0.9, opacity: 0.95 },
+    minimap: { xPct: 8.5, yPct: 18, scale: 0.9, opacity: 0.95 },
     vitals: { xPct: 47, yPct: 92, scale: 0.86, opacity: 0.96 },
   };
 }
@@ -146,7 +146,7 @@ export function createDefaultPresets(): HudLayoutPreset[] {
   ];
 }
 
-const STORAGE_KEY = 'room_games_hud_layouts_v9';
+const STORAGE_KEY = 'room_games_hud_layouts_v10';
 
 export interface HudLayoutState {
   activePresetId: string;

@@ -345,6 +345,11 @@ function classifyMaterial(name: string, meshName: string): MatRole {
   }
   if (combined.includes('hair')) return 'hair';
   if (
+    /vest|armor|plate|pack|bag|strap|belt|pouch|holster|helmet|glove|gear|tactical/.test(combined)
+  ) {
+    return 'body';
+  }
+  if (
     matL.includes('bodymat') ||
     matL.includes('skin') ||
     matL.includes('head') ||
@@ -1118,15 +1123,12 @@ export async function createCharacterRigInstance(
         const clone = m.clone();
         // Distant characters must NEVER dissolve into fog or appear transparent!
         clone.fog = false;
-        if (!isHero && typeof document !== 'undefined') {
+        if (!isHero) {
+          // Reuse cached GPU textures directly (avoids blank canvas redraws on mobile WebView)
           const rec = clone as unknown as Record<string, THREE.Texture | null | undefined>;
-          for (const k of mapKeys) {
-            const t = rec[k];
-            if (t) {
-              const dt = cloneAndDownscaleTextureIfNeeded(t, botMaxTexDim);
-              if (k === 'map' && dt) dt.anisotropy = 4;
-              rec[k] = dt;
-            }
+          const diffuse = rec.map;
+          if (diffuse && diffuse.anisotropy < 4) {
+            diffuse.anisotropy = 4;
           }
         }
         if (
@@ -1204,17 +1206,16 @@ export async function createCharacterRigInstance(
                 clone.metalness = 0.14;
               }
             }
-            // Subtle shadow-readability lift on distant/bot rigs so dark outfits stay crisp out to 400m
+            // Subtle textured readability lift on distant/bot rigs without washing out clothes/faces
             if (!isHero && kind !== 'eye' && kind !== 'visor' && kind !== 'hair') {
-              clone.emissive.copy(clone.color);
-              const lum =
-                clone.emissive.r * 0.299 +
-                clone.emissive.g * 0.587 +
-                clone.emissive.b * 0.114;
-              if (lum < 0.22) {
-                clone.emissive.setRGB(0.24, 0.26, 0.30);
+              if (clone.map) {
+                clone.emissiveMap = clone.map;
+                clone.emissive.setRGB(1, 1, 1);
+                clone.emissiveIntensity = 0.14;
+              } else {
+                clone.emissive.setRGB(0.08, 0.09, 0.11);
+                clone.emissiveIntensity = 0.12;
               }
-              clone.emissiveIntensity = 0.24;
             }
           }
           matMeta.push({
@@ -1957,10 +1958,10 @@ export async function createCharacterRigInstance(
         m.mat.color.copy(m.baseColor);
       } else if (m.kind === 'top') {
         if (isDefaultOutfit) m.mat.color.copy(m.baseColor);
-        else m.mat.color.copy(m.baseColor).lerp(outfitColor, 0.8);
+        else m.mat.color.copy(m.baseColor).lerp(outfitColor, 0.42);
       } else if (m.kind === 'bottom' || m.kind === 'shoes') {
         if (isDefaultPants) m.mat.color.copy(m.baseColor);
-        else m.mat.color.copy(m.baseColor).lerp(pantsColor, 0.78);
+        else m.mat.color.copy(m.baseColor).lerp(pantsColor, 0.42);
       } else if (m.kind === 'visor') {
         m.mat.color.copy(visorColor);
         if ('emissive' in m.mat && m.mat.emissive) {
@@ -1972,7 +1973,7 @@ export async function createCharacterRigInstance(
       } else if (isDefaultOutfit) {
         m.mat.color.copy(m.baseColor);
       } else {
-        m.mat.color.copy(m.baseColor).lerp(outfitColor, 0.72);
+        m.mat.color.copy(m.baseColor).lerp(outfitColor, 0.36);
       }
       m.mat.needsUpdate = true;
     }

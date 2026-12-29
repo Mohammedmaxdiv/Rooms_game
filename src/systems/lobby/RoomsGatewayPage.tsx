@@ -42,7 +42,7 @@ export function RoomsGatewayPage({
           </button>
           <div className="min-w-0">
             <h1 className="text-sm font-black text-white truncate">
-              {isAr ? 'غرف اللعب على الشبكة' : 'LAN Multiplayer Rooms'}
+              {isAr ? 'غرف اللعب' : 'Multiplayer Rooms'}
             </h1>
           </div>
         </div>

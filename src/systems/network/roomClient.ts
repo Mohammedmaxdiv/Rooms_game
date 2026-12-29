@@ -16,6 +16,7 @@ import {
   listEmbeddedRooms,
   verifyEmbeddedPassword,
 } from './localHostServer';
+import { PeerMesh } from './peerMesh';
 
 export interface CreateRoomPayload {
   name: string;
@@ -347,12 +348,13 @@ export interface RemoteTransformPacket {
   pitch?: number;
   grounded?: boolean;
   crouching?: boolean;
+  prone?: boolean;
   weaponIndex?: number;
   unarmed?: boolean;
   isAiming?: boolean;
   isFiring?: boolean;
   healActive?: boolean;
-  moveState?: 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch';
+  moveState?: 'idle' | 'walk' | 'run' | 'sprint' | 'jump' | 'crouch' | 'prone';
   reviveState?: 'alive' | 'downed' | 'reviving' | 'dead';
   reviveProgress01?: number;
   emoteId?: string | null;
@@ -373,8 +375,29 @@ export interface RoomSocketCallbacks {
 export class RoomSocketClient {
   private ws: WebSocket | null = null;
   private embedded: EmbeddedRoomSession | null = null;
+  private peerMesh: PeerMesh | null = null;
+  private localPlayerId = '';
+  private remoteHumanIds: string[] = [];
+  private lastWsTransformMirrorMs = 0;
+  private lastPeerTransformRxMs = new Map<string, number>();
+  private seenEventIds = new Set<string>();
+  private seenEventQueue: string[] = [];
+  private txEventCounter = 0;
   private pingTimer: number | null = null;
   private lastPingAt = 0;
+
+  private isDuplicateEvent(raw: Record<string, unknown>): boolean {
+    const evId = typeof raw._evId === 'string' ? raw._evId : '';
+    if (!evId) return false;
+    if (this.seenEventIds.has(evId)) return true;
+    this.seenEventIds.add(evId);
+    this.seenEventQueue.push(evId);
+    if (this.seenEventQueue.length > 240) {
+      const oldest = this.seenEventQueue.shift();
+      if (oldest) this.seenEventIds.delete(oldest);
+    }
+    return false;
+  }
 
   public connect(params: {
     wsUrl: string;
@@ -388,6 +411,7 @@ export class RoomSocketClient {
     callbacks: RoomSocketCallbacks;
   }): Promise<void> {
     this.disconnect();
+    this.localPlayerId = params.playerId;
 
     if (params.wsUrl.startsWith('local://') || isEmbeddedRoomId(params.roomId)) {
       const session = new EmbeddedRoomSession();
@@ -410,6 +434,9 @@ export class RoomSocketClient {
       });
     }
 
+    const mesh = new PeerMesh();
+    this.peerMesh = mesh;
+
     return new Promise((resolve, reject) => {
       let settled = false;
       const ws = new WebSocket(params.wsUrl);
@@ -422,6 +449,22 @@ export class RoomSocketClient {
           reject(new Error('انتهت مهلة الاتصال بسيرفر الغرفة.'));
         }
       }, 6000);
+
+      mesh.start(params.roomId, params.playerId, {
+        onPeerIdReady: (peerId) => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'peer_announce', peerId }));
+          }
+        },
+        onRemoteTransform: (packet) => {
+          this.lastPeerTransformRxMs.set(packet.playerId, performance.now());
+          params.callbacks.onRemoteTransform?.(packet);
+        },
+        onMatchEvent: (ev) => {
+          if (this.isDuplicateEvent(ev)) return;
+          params.callbacks.onMatchEvent?.(ev);
+        },
+      });
 
       ws.onopen = () => {
         ws.send(
@@ -436,6 +479,11 @@ export class RoomSocketClient {
             hostToken: params.hostToken ?? '',
           }),
         );
+
+        const localPeerId = mesh.getLocalPeerId();
+        if (localPeerId) {
+          ws.send(JSON.stringify({ type: 'peer_announce', peerId: localPeerId }));
+        }
 
         this.pingTimer = window.setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) {
@@ -454,13 +502,52 @@ export class RoomSocketClient {
             }
             return;
           }
+          if (msg.type === 'peer_directory' && Array.isArray(msg.peers)) {
+            for (const entry of msg.peers) {
+              if (entry && typeof entry === 'object') {
+                const rec = entry as { playerId?: unknown; peerId?: unknown };
+                if (typeof rec.playerId === 'string' && typeof rec.peerId === 'string') {
+                  mesh.registerRemotePeer(rec.playerId, rec.peerId);
+                }
+              }
+            }
+            return;
+          }
+          if (msg.type === 'peer_announce') {
+            const rPlayerId = typeof msg.playerId === 'string' ? msg.playerId : '';
+            const rPeerId = typeof msg.peerId === 'string' ? msg.peerId : '';
+            if (rPlayerId && rPeerId) {
+              mesh.registerRemotePeer(rPlayerId, rPeerId);
+            }
+            return;
+          }
           if (msg.type === 'room_state' && msg.room) {
+            const fullRoom = msg.room as RoomFullState;
+            const activeHumanIds: string[] = [];
+            for (const p of fullRoom.participants) {
+              if (!p.isBot && p.playerId !== this.localPlayerId) {
+                activeHumanIds.push(p.playerId);
+                if (p.peerId) {
+                  mesh.registerRemotePeer(p.playerId, p.peerId);
+                }
+              }
+            }
+            // Remove departed peers cleanly
+            const activeSet = new Set(activeHumanIds);
+            for (const prevId of this.remoteHumanIds) {
+              if (!activeSet.has(prevId)) {
+                mesh.removeRemotePeer(prevId);
+                this.lastPeerTransformRxMs.delete(prevId);
+              }
+            }
+            this.remoteHumanIds = activeHumanIds;
+
             if (!settled) {
               settled = true;
               window.clearTimeout(failTimeout);
               resolve();
             }
-            params.callbacks.onState(msg.room as RoomFullState);
+            params.callbacks.onState(fullRoom);
             return;
           }
           if (msg.type === 'room_error') {
@@ -484,6 +571,11 @@ export class RoomSocketClient {
           }
           if (msg.type === 'player_transform' && params.callbacks.onRemoteTransform) {
             const playerId = typeof msg.playerId === 'string' ? msg.playerId : '';
+            // Prefer ultra-low-latency PeerJS stream whenever P2P frames arrived recently for this peer
+            const lastP2pAt = this.lastPeerTransformRxMs.get(playerId) ?? 0;
+            if (lastP2pAt > 0 && performance.now() - lastP2pAt < 550) {
+              return;
+            }
             const x = Number(msg.x);
             const y = Number(msg.y);
             const z = Number(msg.z);
@@ -506,6 +598,7 @@ export class RoomSocketClient {
               if (Number.isFinite(Number(msg.pitch))) packet.pitch = Number(msg.pitch);
               if (typeof msg.grounded === 'boolean') packet.grounded = msg.grounded;
               if (typeof msg.crouching === 'boolean') packet.crouching = msg.crouching;
+              if (typeof msg.prone === 'boolean') packet.prone = msg.prone;
               if (Number.isFinite(Number(msg.weaponIndex))) packet.weaponIndex = Number(msg.weaponIndex);
               if (typeof msg.unarmed === 'boolean') packet.unarmed = msg.unarmed;
               if (typeof msg.isAiming === 'boolean') packet.isAiming = msg.isAiming;
@@ -517,7 +610,8 @@ export class RoomSocketClient {
                 msg.moveState === 'run' ||
                 msg.moveState === 'sprint' ||
                 msg.moveState === 'jump' ||
-                msg.moveState === 'crouch'
+                msg.moveState === 'crouch' ||
+                msg.moveState === 'prone'
               ) {
                 packet.moveState = msg.moveState;
               }
@@ -539,7 +633,9 @@ export class RoomSocketClient {
             return;
           }
           if (msg.type === 'match_event' && params.callbacks.onMatchEvent && msg.event && typeof msg.event === 'object') {
-            params.callbacks.onMatchEvent(msg.event as Record<string, unknown>);
+            const ev = msg.event as Record<string, unknown>;
+            if (this.isDuplicateEvent(ev)) return;
+            params.callbacks.onMatchEvent(ev);
           }
         } catch {
           // Ignore malformed packet
@@ -568,6 +664,31 @@ export class RoomSocketClient {
       this.embedded.send(payload);
       return;
     }
+
+    const msgType = payload.type;
+    if (msgType === 'player_transform' && this.peerMesh) {
+      const { type: _omit, ...txFields } = payload;
+      this.peerMesh.broadcastTransform(txFields as Omit<RemoteTransformPacket, 'playerId'>);
+
+      const fullP2p = this.peerMesh.hasFullCoverage(this.remoteHumanIds);
+      const now = performance.now();
+      if (fullP2p && now - this.lastWsTransformMirrorMs < 240) {
+        return;
+      }
+      this.lastWsTransformMirrorMs = now;
+    } else if (msgType === 'match_event' && payload.event && typeof payload.event === 'object' && this.peerMesh) {
+      this.txEventCounter += 1;
+      const taggedEvent: Record<string, unknown> = {
+        ...(payload.event as Record<string, unknown>),
+        _evId: `${this.localPlayerId}:${this.txEventCounter}`,
+      };
+      this.peerMesh.broadcastMatchEvent(taggedEvent);
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ ...payload, event: taggedEvent }));
+      }
+      return;
+    }
+
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(payload));
     }
@@ -582,6 +703,14 @@ export class RoomSocketClient {
 
   public disconnect(): void {
     this.clearPing();
+    if (this.peerMesh) {
+      this.peerMesh.dispose();
+      this.peerMesh = null;
+    }
+    this.remoteHumanIds = [];
+    this.lastPeerTransformRxMs.clear();
+    this.seenEventIds.clear();
+    this.seenEventQueue = [];
     if (this.embedded) {
       this.embedded.disconnect();
       this.embedded = null;

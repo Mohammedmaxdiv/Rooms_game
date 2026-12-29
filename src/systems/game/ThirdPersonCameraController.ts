@@ -115,29 +115,31 @@ export class ThirdPersonCameraController {
 
     const desiredBackDist = aim
       ? cfg.scopeFov <= 24
-        ? 2.15
+        ? 1.95
         : cfg.scopeFov <= 32
-          ? 1.88
-          : 1.92
+          ? 1.65
+          : 1.72
       : cfg.isSpectating
-        ? 5.4
-        : 4.55;
+        ? 4.65
+        : 3.25;
+    // Keep camera on the SAME right shoulder between hipfire and ADS (no violent sideways jump!)
     const sideOffset = aim
       ? cfg.scopeFov <= 24
-        ? -0.56
+        ? 0.42
         : cfg.scopeFov <= 32
-          ? -0.58
-          : -0.60
-      : 0.82;
+          ? 0.46
+          : 0.48
+      : 0.62;
     const camHeight = aim
       ? target.crouching
         ? 1.24
-        : 1.50
+        : 1.52
       : target.crouching
-        ? 1.5
-        : 2.02;
+        ? 1.44
+        : 1.90;
 
-    const targetFov = aim ? cfg.scopeFov : 62;
+    // Tighter 54° hipfire FOV makes mid/long-range enemies & heads ~35-45% larger and crisper on phones
+    const targetFov = aim ? cfg.scopeFov : 54;
     if (Math.abs(camera.fov - targetFov) > 0.08) {
       camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 32, safeDt);
       camera.updateProjectionMatrix();
@@ -166,13 +168,13 @@ export class ThirdPersonCameraController {
     const cosYaw = Math.cos(this.smoothYaw);
     const sinPitch = Math.sin(this.smoothPitch);
 
-    const pivotX = target.x + cosYaw * (aim ? -0.24 : 0.24);
+    const pivotX = target.x + cosYaw * (aim ? 0.2 : 0.22);
     const pivotY = target.y + (target.crouching ? 1.24 : 1.58);
-    const pivotZ = target.z - sinYaw * (aim ? -0.24 : 0.24);
+    const pivotZ = target.z - sinYaw * (aim ? 0.2 : 0.22);
 
     const idealCx = target.x - sinYaw * desiredBackDist + cosYaw * sideOffset;
     const idealCz = target.z - cosYaw * desiredBackDist - sinYaw * sideOffset;
-    const idealCy = target.y + camHeight - sinPitch * (aim ? 0.36 : 1.38);
+    const idealCy = target.y + camHeight - sinPitch * (aim ? 0.36 : 1.15);
 
     let targetBackDist = desiredBackDist;
 
@@ -238,8 +240,8 @@ export class ThirdPersonCameraController {
     let cz = target.z - cosYaw * this.backCurrent - sinYaw * sideOffset * ratio;
     let cy =
       target.y +
-      (aim ? camHeight : 1.58 + (camHeight - 1.58) * ratio) -
-      sinPitch * (aim ? 0.36 * ratio : 1.38 * ratio);
+      (aim ? camHeight : 1.56 + (camHeight - 1.56) * ratio) -
+      sinPitch * (aim ? 0.36 * ratio : 1.15 * ratio);
 
     const boundX = Math.max(1, cfg.arenaHalfX - 0.28);
     const boundZ = Math.max(1, cfg.arenaHalfZ - 0.28);
@@ -263,10 +265,12 @@ export class ThirdPersonCameraController {
         camera.position.z + cosYaw * cosPitch * 40,
       );
     } else {
+      // Long 38m convergence removes close/mid parallax error so reticle lines up tightly with bullets
+      const cosPitch = Math.cos(this.smoothPitch);
       this.lookTarget.set(
-        target.x + sinYaw * 18,
-        this.smoothY - (camHeight - 1.44) + sinPitch * 14,
-        target.z + cosYaw * 18,
+        target.x + sinYaw * cosPitch * 38 + cosYaw * sideOffset * 0.22,
+        this.smoothY - (camHeight - 1.50) + sinPitch * 38,
+        target.z + cosYaw * cosPitch * 38 - sinYaw * sideOffset * 0.22,
       );
     }
     camera.lookAt(this.lookTarget);

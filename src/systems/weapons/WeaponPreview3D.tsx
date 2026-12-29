@@ -5,6 +5,7 @@ import { getGpuProfile, getTargetPixelRatio, tryBuildSafeRoomEnv } from '../../s
 import { GlooSkinDef } from './weaponCatalog';
 import { prepareWeaponHierarchy } from './weaponMaterials';
 import { buildLuxuryWeaponPrepared, isProceduralWeaponUrl } from './luxuryWeaponBuilder';
+import { buildGlooWallGroup } from './glooWallBuilder';
 
 interface WeaponPreview3DProps {
   /** URL to verified weapon .glb model */
@@ -124,47 +125,9 @@ export function WeaponPreview3D({
     if (glooSkin) {
       setLoading(false);
       setLoadError(false);
-      // Curved smooth tactical shield geometry
-      const shieldGeo = new THREE.CylinderGeometry(
-        0.82,
-        0.82,
-        0.88,
-        24,
-        1,
-        true,
-        -Math.PI * 0.34,
-        Math.PI * 0.68,
-      );
-      const shieldMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(glooSkin.primaryHex),
-        roughness: 0.38,
-        metalness: 0.35,
-        emissive: new THREE.Color(glooSkin.emissiveHex),
-        emissiveIntensity: 0.18,
-        side: THREE.DoubleSide,
-      });
-      extraGeos.push(shieldGeo);
-      extraMats.push(shieldMat);
-      const shieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
-      shieldMesh.position.z = 0.5;
-      holder.add(shieldMesh);
-
-      const trimGeo = new THREE.TorusGeometry(0.825, 0.024, 10, 28, Math.PI * 0.68);
-      const trimMat = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(glooSkin.trimHex),
-        metalness: 0.85,
-        roughness: 0.2,
-      });
-      extraGeos.push(trimGeo);
-      extraMats.push(trimMat);
-      const topTrim = new THREE.Mesh(trimGeo, trimMat);
-      topTrim.rotation.x = Math.PI / 2;
-      topTrim.rotation.z = Math.PI * 0.16;
-      topTrim.position.set(0, 0.44, 0.5);
-      holder.add(topTrim);
-      const botTrim = topTrim.clone();
-      botTrim.position.y = -0.44;
-      holder.add(botTrim);
+      const builtGloo = buildGlooWallGroup(glooSkin, undefined, true);
+      extraMats.push(...builtGloo.materials);
+      holder.add(builtGloo.group);
     } else if (modelUrl && isProceduralWeaponUrl(modelUrl)) {
       const isPistol =
         weaponId === 'pistol' ||

@@ -145,12 +145,29 @@ export interface HairStyleItemDef {
   colorHex: string;
   visorHex: string;
   priceCoins: number;
+  priceGems?: number;
+  rarity?: ItemRarity;
   isStarter: boolean;
 }
 
 export type HeadgearItemDef = HairStyleItemDef;
 
-export type GlooWallSkinId = 'gloo_obsidian' | 'gloo_gold' | 'gloo_ivory';
+export type GlooWallShape =
+  | 'curved_tactical'
+  | 'hex_bunker'
+  | 'bastion_wings'
+  | 'crystal_spire'
+  | 'dragon_crest';
+
+export type GlooWallSkinId =
+  | 'gloo_obsidian'
+  | 'gloo_gold'
+  | 'gloo_ivory'
+  | 'gloo_crimson_dragon'
+  | 'gloo_cyber_neon'
+  | 'gloo_emerald_bastion'
+  | 'gloo_amethyst_prism'
+  | 'gloo_diamond_aegis';
 
 export interface CharacterCustomization {
   outfitId: string;
@@ -246,6 +263,7 @@ export interface PlayerProfile {
   stats: PlayerStats;
   ownedOutfits: string[];
   ownedHairstyles: string[];
+  ownedGlooSkins?: GlooWallSkinId[];
   ownedWeapons?: string[];
   ownedBackpacks?: BackpackId[];
   ownedMelee?: MeleeId[];
@@ -258,6 +276,7 @@ export interface PlayerProfile {
   rewardPoints?: number;
   xpBoostUntil?: number;
   claimedMissionIds?: string[];
+  claimedFreeFireRewards?: string[];
   dailyRewardLastClaimMs?: number;
   dailyRewardStreak?: number;
   weeklyRewardLastClaimMs?: number;
@@ -349,6 +368,7 @@ export interface RoomParticipant {
   isHost: boolean;
   isReady: boolean;
   isBot?: boolean;
+  peerId?: string;
   customization?: Partial<CharacterCustomization>;
   joinedAt: number;
 }

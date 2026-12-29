@@ -44,12 +44,12 @@ const ALLOWED_CHARS = new Set([
   'alex_hunter',
   'david_striker',
   'racer_apex',
-  'ninja_shade',
-  'hayabusa_x',
-  'iron_daimyo',
-  'hana_samurai',
-  'rohan_cyber',
-  'akira_crimson',
+  'khalid_sniper',
+  'adam_breacher',
+  'fares_medic',
+  'zaid_vanguard',
+  'omar_scout',
+  'rami_enforcer',
 ]);
 
 type TeamId = 'alpha' | 'bravo' | 'spectator';
@@ -62,6 +62,7 @@ interface ParticipantRecord {
   slotIndex: number;
   isHost: boolean;
   isReady: boolean;
+  peerId?: string;
   joinedAt: number;
   socket: WebSocket;
 }
@@ -224,6 +225,7 @@ function serializeRoomFull(room: RoomRecord) {
       slotIndex: p.slotIndex,
       isHost: p.isHost,
       isReady: p.isReady,
+      peerId: p.peerId,
       joinedAt: p.joinedAt,
     }))
     .sort((a, b) => a.joinedAt - b.joinedAt);
@@ -544,11 +546,32 @@ async function startServer(): Promise<void> {
   wss.on('connection', (socket) => {
     let activeRoomId: string | null = null;
     let activePlayerId: string | null = null;
+    let msgWindowStart = Date.now();
+    let msgCountInWindow = 0;
 
     socket.on('message', (rawData) => {
+      const byteLen = Buffer.isBuffer(rawData)
+        ? rawData.length
+        : Array.isArray(rawData)
+          ? rawData.reduce((acc, b) => acc + b.length, 0)
+          : String(rawData).length;
+      if (byteLen > 8192) {
+        return;
+      }
+      const nowWs = Date.now();
+      if (nowWs - msgWindowStart > 1000) {
+        msgWindowStart = nowWs;
+        msgCountInWindow = 0;
+      }
+      msgCountInWindow += 1;
+      if (msgCountInWindow > 180) {
+        return;
+      }
       let msg: Record<string, unknown>;
       try {
-        msg = JSON.parse(String(rawData)) as Record<string, unknown>;
+        const parsed = JSON.parse(String(rawData)) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+        msg = parsed as Record<string, unknown>;
       } catch {
         sendJson(socket, { type: 'room_error', error: 'صيغة الرسالة غير صالحة.' });
         return;
@@ -744,6 +767,27 @@ async function startServer(): Promise<void> {
         return;
       }
 
+      if (type === 'peer_announce') {
+        const peerId = sanitizeText(msg.peerId, 80);
+        if (!peerId || !/^[a-zA-Z0-9_-]{6,80}$/.test(peerId)) return;
+        member.peerId = peerId;
+        const peersList = Array.from(room.participants.values())
+          .filter((p) => p.playerId !== member.playerId && Boolean(p.peerId))
+          .map((p) => ({ playerId: p.playerId, peerId: p.peerId! }));
+        sendJson(socket, { type: 'peer_directory', peers: peersList });
+        const notice = {
+          type: 'peer_announce',
+          playerId: member.playerId,
+          peerId,
+        };
+        for (const p of room.participants.values()) {
+          if (p.playerId !== member.playerId) {
+            sendJson(p.socket, notice);
+          }
+        }
+        return;
+      }
+
       if (type === 'player_transform') {
         if (room.status !== 'in_match') return;
         const x = Number(msg.x);
@@ -762,11 +806,11 @@ async function startServer(): Promise<void> {
         const relayPayload: Record<string, unknown> = {
           type: 'player_transform',
           playerId: member.playerId,
-          x: Math.max(-200, Math.min(200, x)),
-          y: Math.max(-40, Math.min(80, y)),
-          z: Math.max(-200, Math.min(200, z)),
-          yaw,
-          hp: Math.max(0, Math.min(200, hp)),
+          x: Math.max(-400, Math.min(400, x)),
+          y: Math.max(-40, Math.min(120, y)),
+          z: Math.max(-400, Math.min(400, z)),
+          yaw: Math.max(-Math.PI * 16, Math.min(Math.PI * 16, yaw)),
+          hp: Math.max(0, Math.min(300, hp)),
           alive,
         };
         const vx = clampOpt(msg.vx, -40, 40);
@@ -783,6 +827,7 @@ async function startServer(): Promise<void> {
         if (pitch !== undefined) relayPayload.pitch = pitch;
         if (typeof msg.grounded === 'boolean') relayPayload.grounded = msg.grounded;
         if (typeof msg.crouching === 'boolean') relayPayload.crouching = msg.crouching;
+        if (typeof msg.prone === 'boolean') relayPayload.prone = msg.prone;
         if (weaponIndex !== undefined) relayPayload.weaponIndex = Math.round(weaponIndex);
         if (typeof msg.unarmed === 'boolean') relayPayload.unarmed = msg.unarmed;
         if (typeof msg.isAiming === 'boolean') relayPayload.isAiming = msg.isAiming;
@@ -794,7 +839,8 @@ async function startServer(): Promise<void> {
           msg.moveState === 'run' ||
           msg.moveState === 'sprint' ||
           msg.moveState === 'jump' ||
-          msg.moveState === 'crouch'
+          msg.moveState === 'crouch' ||
+          msg.moveState === 'prone'
         ) {
           relayPayload.moveState = msg.moveState;
         }

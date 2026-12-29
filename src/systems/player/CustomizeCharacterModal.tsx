@@ -59,6 +59,7 @@ interface CustomizeCharacterModalProps {
   onEquipVaultItem?: (category: VaultCategory, itemId: string) => void;
   onPurchaseVaultItem?: (itemId: string) => { ok: boolean; error?: string };
   onPurchaseWeapon?: (weaponId: WeaponSlotId) => { ok: boolean; error?: string };
+  onPurchaseGlooSkin?: (skinId: GlooWallSkinId) => { ok: boolean; error?: string };
   onPlayEmote?: (id: EmoteId) => void;
   onResetCustomization: (id: CharacterId) => void;
   sfxEnabled?: boolean;
@@ -83,6 +84,7 @@ export function CustomizeCharacterModal({
   onEquipVaultItem,
   onPurchaseVaultItem,
   onPurchaseWeapon,
+  onPurchaseGlooSkin,
   onPlayEmote,
   onResetCustomization,
   sfxEnabled = true,
@@ -569,16 +571,33 @@ export function CustomizeCharacterModal({
             {tab === 'gloo' && (
               <div className="space-y-1.5">
                 {GLOO_WALL_SKINS.map((skin) => {
+                  const ownedList = profile.ownedGlooSkins ?? ['gloo_obsidian', 'gloo_ivory'];
+                  const owned = ownedList.includes(skin.id) || ((skin.priceCoins ?? 0) === 0 && (skin.priceGems ?? 0) === 0);
                   const selected = activeGloo === skin.id;
+                  const priceCoins = skin.priceCoins ?? 0;
+                  const priceGems = skin.priceGems ?? 0;
                   return (
                     <button
                       key={skin.id}
                       type="button"
-                      onClick={() => onUpdateCustomization(charId, { glooSkinId: skin.id })}
+                      onClick={() => {
+                        if (owned) {
+                          playUiTone('select', sfxEnabled);
+                          onUpdateCustomization(charId, { glooSkinId: skin.id });
+                        } else if (onPurchaseGlooSkin) {
+                          const res = onPurchaseGlooSkin(skin.id);
+                          playUiTone(res.ok ? 'buy' : 'error', sfxEnabled);
+                          if (res.ok) {
+                            onUpdateCustomization(charId, { glooSkinId: skin.id });
+                          }
+                        }
+                      }}
                       className={`w-full rounded-lg border p-2 flex items-center justify-between gap-2.5 cursor-pointer transition ${
                         selected
                           ? 'bg-[#1b2450] border-[#fbbf24]'
-                          : 'bg-[#070916] border-white/15 hover:border-[#3b82f6]'
+                          : owned
+                            ? 'bg-[#070916] border-white/15 hover:border-[#3b82f6]'
+                            : 'bg-[#100e22] border-[#a855f7]/45 hover:border-[#fbbf24]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -593,12 +612,21 @@ export function CustomizeCharacterModal({
                           <div className="text-[11px] font-extrabold text-white truncate">
                             {isAr ? skin.nameAr : skin.nameEn}
                           </div>
-                          <div className="text-[9px] text-[#94a3b8]">
-                            {isAr ? 'متاح محلياً' : 'Available'}
+                          <div className="text-[9px] text-[#94a3b8] font-mono">
+                            {skin.hpBonus ? `+${skin.hpBonus} HP • ` : ''}
+                            {owned
+                              ? isAr ? 'مملوك' : 'Owned'
+                              : `${priceCoins > 0 ? `${priceCoins}G ` : ''}${priceGems > 0 ? `${priceGems}💎` : ''}`}
                           </div>
                         </div>
                       </div>
-                      {selected && <Check className="w-3.5 h-3.5 text-[#fbbf24] shrink-0" />}
+                      {selected ? (
+                        <Check className="w-3.5 h-3.5 text-[#fbbf24] shrink-0" />
+                      ) : !owned ? (
+                        <span className="px-1.5 py-0.5 rounded bg-[#fbbf24] text-[#070916] text-[9px] font-black shrink-0">
+                          {isAr ? 'شراء' : 'BUY'}
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}

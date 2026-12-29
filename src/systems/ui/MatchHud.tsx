@@ -6,6 +6,7 @@ import {
   Crosshair,
   DoorOpen,
   Eye,
+  Flame,
   Footprints,
   Heart,
   HeartHandshake,
@@ -41,7 +42,7 @@ interface MatchHudProps {
   voiceMode: VoiceMode;
   minimapMode?: 'rotate' | 'north_up';
   onInput: (patch: Partial<MatchInputState>) => void;
-  onLookDelta: (dx: number, dy: number) => void;
+  onLookDelta: (dx: number, dy: number, isFireDrag?: boolean) => void;
   onFirePanVelocity?: (vx: number, vy: number) => void;
   onPause: () => void;
   onCycleSpectator: () => void;
@@ -342,7 +343,6 @@ export const MatchHud = memo(function MatchHud({
   const lookRef = useRef<{ id: number; lastX: number; lastY: number } | null>(null);
   const knobRef = useRef<HTMLDivElement | null>(null);
   const joyRingRef = useRef<HTMLDivElement | null>(null);
-  const sprintBtnRef = useRef<HTMLButtonElement | null>(null);
   const runBtnRef = useRef<HTMLButtonElement | null>(null);
   const swipeSprintArmedRef = useRef(true);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -423,8 +423,36 @@ export const MatchHud = memo(function MatchHud({
     const st = fireStickRef.current;
     if (!st || st.id !== e.pointerId) return;
     e.stopPropagation();
-    const stepDx = Math.max(-72, Math.min(72, e.clientX - st.lastX));
-    const stepDy = Math.max(-72, Math.min(72, e.clientY - st.lastY));
+
+    const nativeEvt = e.nativeEvent as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
+    const samples = typeof nativeEvt.getCoalescedEvents === 'function' ? nativeEvt.getCoalescedEvents() : null;
+    const directDx = e.clientX - st.lastX;
+    const directDy = e.clientY - st.lastY;
+    let totalDx = directDx;
+    let totalDy = directDy;
+    if (samples && samples.length > 0 && samples.length <= 16) {
+      let sumX = 0;
+      let sumY = 0;
+      let prevX = st.lastX;
+      let prevY = st.lastY;
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i];
+        const sx = s.clientX - prevX;
+        const sy = s.clientY - prevY;
+        if (Math.abs(sx) < 90 && Math.abs(sy) < 90) {
+          sumX += sx;
+          sumY += sy;
+          prevX = s.clientX;
+          prevY = s.clientY;
+        }
+      }
+      if (Math.hypot(sumX - directDx, sumY - directDy) < 28) {
+        totalDx = sumX;
+        totalDy = sumY;
+      }
+    }
+    const stepDx = Math.max(-110, Math.min(110, totalDx));
+    const stepDy = Math.max(-110, Math.min(110, totalDy));
     st.lastX = e.clientX;
     st.lastY = e.clientY;
 
@@ -440,17 +468,18 @@ export const MatchHud = memo(function MatchHud({
     if (knobEl) {
       knobEl.style.transform = `translate(${ox}px, ${oy}px)`;
     }
-    // Subtle deadzone while scoped so thumb jitter when pressing Fire never drifts sniper crosshair
-    const dragDeadzonePx = hud.isAiming ? 10 : 6;
-    if (dist > dragDeadzonePx) {
-      const aimFactor = hud.isAiming ? 0.92 : 1.0;
-      onLookDelta(stepDx * aimFactor, stepDy * aimFactor);
+    // Effortless micro-deadzone so firing + dragging turns smoothly with minimal thumb travel
+    const dragDeadzonePx = hud.isAiming ? 2.2 : 1.5;
+    if (dist > dragDeadzonePx || Math.hypot(stepDx, stepDy) > dragDeadzonePx) {
+      onLookDelta(stepDx, stepDy, true);
     }
-    // Continuous edge-pan velocity driven at fixed dt inside MatchEngine when intentionally held near rim
+    // Eased continuous rim pan velocity driven inside fixed dt in MatchEngine
     const normDist = dist / st.maxR;
-    const rimThreshold = hud.isAiming ? 0.88 : 0.78;
-    if (normDist > rimThreshold) {
-      onFirePanVelocityRef.current?.(ox / st.maxR, oy / st.maxR);
+    const rimThreshold = hud.isAiming ? 0.64 : 0.52;
+    if (normDist > rimThreshold && dist > 0) {
+      const ramp = Math.min(1, (normDist - rimThreshold) / (1 - rimThreshold));
+      const eased = 0.25 + ramp * 0.75;
+      onFirePanVelocityRef.current?.((ox / dist) * eased, (oy / dist) * eased);
     } else {
       onFirePanVelocityRef.current?.(0, 0);
     }
@@ -714,34 +743,11 @@ export const MatchHud = memo(function MatchHud({
     }
   };
 
-  // Virtual Joystick Helper & Handlers (6% deadzone, immediate 0ms touch response, Walk/Run/Sprint curve)
+  // Virtual Joystick Helper & Handlers (smooth 9% deadzone, curved precision walk -> run response)
   const applyJoySample = (clientX: number, clientY: number) => {
     if (!joystickRef.current) return;
 
-    // Free Fire style swipe-over-Sprint / Run trigger: dragging thumb across button immediately locks sprint
-    if (swipeSprintArmedRef.current) {
-      const hitPad = 10;
-      const inRect = (el: HTMLElement | null) => {
-        if (!el) return false;
-        const r = el.getBoundingClientRect();
-        return (
-          r.width > 0 &&
-          clientX >= r.left - hitPad &&
-          clientX <= r.right + hitPad &&
-          clientY >= r.top - hitPad &&
-          clientY <= r.bottom + hitPad
-        );
-      };
-      if (inRect(sprintBtnRef.current) || inRect(runBtnRef.current)) {
-        swipeSprintArmedRef.current = false;
-        playUiTone('sprint_lock', true);
-        if (!hud.isSprintLocked) {
-          onInput({ sprintToggleQueued: true, isProne: false, isCrouching: false });
-        }
-      }
-    }
-
-    const maxR = 44;
+    const maxR = 46;
     let dx = clientX - joystickRef.current.cx;
     let dy = clientY - joystickRef.current.cy;
     const dist = Math.hypot(dx, dy);
@@ -753,19 +759,21 @@ export const MatchHud = memo(function MatchHud({
       knobRef.current.style.transform = `translate(${dx}px, ${dy}px)`;
     }
     const rawNorm = dist / maxR;
-    const deadzone = 0.06;
+    const deadzone = 0.09;
     if (rawNorm <= deadzone) {
       if (joyRingRef.current) joyRingRef.current.style.borderColor = '';
       onInput({ moveX: 0, moveY: 0 });
       return;
     }
-    const clampedNorm = Math.min(1, (rawNorm - deadzone) / (1 - deadzone));
+    const linearNorm = Math.min(1, (rawNorm - deadzone) / (1 - deadzone));
+    // Gentle analog curve: fine steady control while walking, fast responsive run at full push
+    const curvedNorm = Math.pow(linearNorm, 1.15);
     const ux = dist > 0 ? dx / dist : 0;
     const uy = dist > 0 ? dy / dist : 0;
     if (joyRingRef.current) {
-      joyRingRef.current.style.borderColor = clampedNorm >= 0.88 ? 'rgba(0,149,255,0.95)' : '';
+      joyRingRef.current.style.borderColor = linearNorm >= 0.88 ? 'rgba(251,191,36,0.9)' : '';
     }
-    onInput({ moveX: ux * clampedNorm, moveY: -uy * clampedNorm });
+    onInput({ moveX: ux * curvedNorm, moveY: -uy * curvedNorm });
   };
 
   const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1219,17 +1227,17 @@ export const MatchHud = memo(function MatchHud({
         </div>
       )}
 
-      {/* Live Kill Feed (top-right inside combat zone, max 3 entries) */}
+      {/* Live Kill Feed (compact top strip clear of combat center & action buttons) */}
       {hud.killFeed && hud.killFeed.length > 0 && (
         <div
           data-testid="hud-kill-feed"
-          className="fixed right-[156px] sm:right-[188px] top-[94px] flex flex-col items-end gap-1 pointer-events-none z-[22]"
+          className="fixed right-[168px] sm:right-[208px] top-[46px] flex flex-col items-end gap-0.5 pointer-events-none z-[22]"
         >
-          {hud.killFeed.slice(0, 3).map((kf) => (
+          {hud.killFeed.slice(0, 2).map((kf) => (
             <div
               key={kf.id}
-              style={{ opacity: kf.age > 3.6 ? Math.max(0, 1 - (kf.age - 3.6) / 0.9) : 1 }}
-              className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070916]/85 border border-white/20 text-[9.5px] font-bold shadow-md whitespace-nowrap"
+              style={{ opacity: kf.age > 3.2 ? Math.max(0, 1 - (kf.age - 3.2) / 0.8) : 1 }}
+              className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#070916]/85 border border-white/20 text-[9px] font-bold shadow-md whitespace-nowrap"
             >
               <span className={kf.attackerTeam === 'alpha' ? 'text-[#60a5fa]' : 'text-[#fb923c]'}>
                 {kf.attackerName}
@@ -1382,15 +1390,15 @@ export const MatchHud = memo(function MatchHud({
         </div>
       )}
 
-      {/* Clean Death Overlay (zero blood) / Spectator Banner */}
+      {/* Compact Death Pill (keeps spectator view clear) */}
       {hud.isLocalDead && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 bg-[#0b1024]/92 border border-[#ef4444]/65 rounded-xl px-5 py-2 flex flex-col items-center gap-0.5 pointer-events-none z-[26] shadow-xl">
-          <div className="text-sm font-black tracking-wide text-[#f87171]">
+        <div className="fixed top-11 left-1/2 -translate-x-1/2 bg-[#0b1024]/92 border border-[#ef4444]/70 rounded-full px-4 py-1 flex items-center gap-2 pointer-events-none z-[26] shadow-lg whitespace-nowrap">
+          <span className="text-xs font-black tracking-wide text-[#f87171]">
             {isAr ? 'تم إقصاؤك' : 'ELIMINATED'}
-          </div>
-          <div className="text-[10px] text-white/75 font-bold">
-            {isAr ? 'انتظر نهاية الجولة أو شاهد الفريق' : 'Waiting for next round'}
-          </div>
+          </span>
+          <span className="text-[10px] text-white/75 font-bold">
+            {isAr ? '· بانتظار الجولة التالية' : '· Next round soon'}
+          </span>
         </div>
       )}
       {hud.isSpectating && (
@@ -1873,20 +1881,20 @@ export const MatchHud = memo(function MatchHud({
             </div>
           </div>
 
-          {/* Primary Right Fire-Stick (compact Free-Fire proportion + smooth drag-to-aim) */}
+          {/* Primary Right Fire-Stick (Free-Fire proportion + effortless drag-to-aim) */}
           <div
             data-testid="hud-fire-btn"
             style={placeStyle('fire')}
-            onPointerDown={(e) => handleFireStickDown(e, 'right', 28)}
+            onPointerDown={(e) => handleFireStickDown(e, 'right', 34)}
             onPointerMove={handleFireStickMove}
             onPointerUp={handleFireStickUp}
             onPointerCancel={handleFireStickUp}
-            className="w-21 h-21 rounded-full bg-[#0b0b0d]/35 border-2 border-[#d4af37]/60 flex items-center justify-center touch-none cursor-pointer z-[30]"
+            className="w-22 h-22 rounded-full bg-[#0b1024]/42 border-2 border-[#ff6a00]/80 flex items-center justify-center touch-none cursor-pointer z-[30]"
             aria-label={isAr ? 'إطلاق وتصويب' : 'Fire and Aim'}
           >
             <div
               ref={fireKnobRef}
-              className="w-15 h-15 rounded-full flex flex-col items-center justify-center gap-0.5 pointer-events-none border-2 border-white/95 shadow-lg bg-gradient-to-b from-[#fbbf24] via-[#f59e0b] to-[#d97706] text-[#050506]"
+              className="w-16 h-16 rounded-full flex flex-col items-center justify-center gap-0.5 pointer-events-none border-2 border-white shadow-[0_0_16px_rgba(255,106,0,0.45)] bg-gradient-to-b from-[#fbbf24] via-[#ff8c00] to-[#ea580c] text-[#050506]"
             >
               <BulletFireIcon className="w-6.5 h-6.5 text-[#050506]" />
               <span className="text-[9px] font-black text-[#050506] leading-none">
@@ -1898,16 +1906,16 @@ export const MatchHud = memo(function MatchHud({
           {/* Secondary Left Fire-Stick (aim & fire while scoped) */}
           <div
             style={placeStyle('fire_left')}
-            onPointerDown={(e) => handleFireStickDown(e, 'left', 24)}
+            onPointerDown={(e) => handleFireStickDown(e, 'left', 28)}
             onPointerMove={handleFireStickMove}
             onPointerUp={handleFireStickUp}
             onPointerCancel={handleFireStickUp}
-            className="w-16 h-16 rounded-full bg-[#0b0b0d]/40 border border-white/50 flex items-center justify-center touch-none cursor-pointer z-[30]"
+            className="w-16 h-16 rounded-full bg-[#0b1024]/46 border border-[#fbbf24]/70 flex items-center justify-center touch-none cursor-pointer z-[30]"
             aria-label={isAr ? 'إطلاق يسار' : 'Left Fire'}
           >
             <div
               ref={fireLeftKnobRef}
-              className="w-11 h-11 rounded-full bg-[#0b1024]/92 border-2 border-[#f2cf66] flex items-center justify-center pointer-events-none shadow-lg"
+              className="w-11.5 h-11.5 rounded-full bg-[#0b1024]/94 border-2 border-[#fbbf24] flex items-center justify-center pointer-events-none shadow-lg"
             >
               <BulletFireIcon className="w-5 h-5 text-white -rotate-45" />
             </div>
@@ -1939,64 +1947,77 @@ export const MatchHud = memo(function MatchHud({
             )}
           </button>
 
-          {/* Active Character Skill Button (Clash Squad Character Skill beside Scope) */}
-          <button
-            type="button"
-            data-testid="hud-skill-btn"
-            disabled={hud.skillCooldownLeftSec > 0 && hud.skillActiveLeftSec <= 0}
-            style={{
-              position: 'fixed',
-              left: `calc(${layout.aim.xPct}% - ${Math.round(56 * layout.aim.scale)}px)`,
-              top: `${layout.aim.yPct}%`,
-              transform: `translate(-50%, -50%) scale(${layout.aim.scale})`,
-              opacity: layout.aim.opacity,
-              borderColor:
-                hud.skillActiveLeftSec > 0
-                  ? '#ffffff'
-                  : hud.skillCooldownLeftSec > 0
-                    ? 'rgba(255,255,255,0.28)'
-                    : hud.skillAccentHex || '#38bdf8',
-              boxShadow:
-                hud.skillActiveLeftSec > 0 || hud.skillCooldownLeftSec <= 0
-                  ? `0 0 12px ${hud.skillAccentHex || '#38bdf8'}66`
-                  : undefined,
-            }}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              if (hud.skillCooldownLeftSec > 0 && hud.skillActiveLeftSec <= 0) return;
-              playUiTone('perk', true);
-              onInput({ skillQueued: true });
-            }}
-            className={`w-12 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer touch-none z-[30] transition-transform active:scale-95 ${
-              hud.skillActiveLeftSec > 0
-                ? 'bg-[#0c1d36]/95 text-white'
-                : hud.skillCooldownLeftSec > 0
-                  ? 'bg-[#090d1a]/75 text-white/45 cursor-not-allowed'
-                  : 'bg-[#090d1a]/90 text-white'
-            }`}
-            aria-label={isAr ? hud.skillNameAr : hud.skillNameEn}
-            title={isAr ? hud.skillNameAr : hud.skillNameEn}
-          >
-            <Zap
-              className="w-4 h-4 shrink-0"
-              style={{
-                color:
-                  hud.skillCooldownLeftSec > 0 && hud.skillActiveLeftSec <= 0
-                    ? 'rgba(255,255,255,0.45)'
-                    : hud.skillAccentHex || '#38bdf8',
-              }}
-            />
-            <span className="text-[8px] font-mono font-black leading-none tabular-nums">
-              {hud.skillActiveLeftSec > 0
-                ? `${Math.ceil(hud.skillActiveLeftSec)}s`
-                : hud.skillCooldownLeftSec > 0
-                  ? `${Math.ceil(hud.skillCooldownLeftSec)}s`
-                  : isAr
-                    ? hud.skillNameAr.split(' ')[0]
-                    : hud.skillNameEn.split(' ')[0]}
-            </span>
-          </button>
+          {/* Active Character Skill Button (Free Fire per-skill icon + radial cooldown sweep) */}
+          {(() => {
+            const onCd = hud.skillCooldownLeftSec > 0 && hud.skillActiveLeftSec <= 0;
+            const cdRatio =
+              hud.skillCooldownMaxSec > 0
+                ? Math.min(1, Math.max(0, hud.skillCooldownLeftSec / hud.skillCooldownMaxSec))
+                : 0;
+            const accent = hud.skillAccentHex || '#38bdf8';
+            const SkillIcon =
+              hud.skillId === 'heal_aura'
+                ? Heart
+                : hud.skillId === 'armor_fortify'
+                  ? Shield
+                  : hud.skillId === 'sprint_dash'
+                    ? Wind
+                    : hud.skillId === 'recon_pulse'
+                      ? Eye
+                      : hud.skillId === 'gloo_breaker'
+                        ? Flame
+                        : Zap;
+            return (
+              <button
+                type="button"
+                data-testid="hud-skill-btn"
+                disabled={onCd}
+                style={{
+                  position: 'fixed',
+                  left: `calc(${layout.aim.xPct}% - ${Math.round(58 * layout.aim.scale)}px)`,
+                  top: `${layout.aim.yPct}%`,
+                  transform: `translate(-50%, -50%) scale(${layout.aim.scale})`,
+                  opacity: layout.aim.opacity,
+                  borderColor: hud.skillActiveLeftSec > 0 ? '#ffffff' : onCd ? 'rgba(255,255,255,0.28)' : accent,
+                  boxShadow:
+                    hud.skillActiveLeftSec > 0 || !onCd ? `0 0 14px ${accent}77` : undefined,
+                  backgroundImage: onCd
+                    ? `conic-gradient(rgba(9,13,26,0.92) ${Math.round(cdRatio * 360)}deg, ${accent}33 0deg)`
+                    : undefined,
+                }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  if (onCd) return;
+                  playUiTone('perk', true);
+                  onInput({ skillQueued: true });
+                }}
+                className={`w-12.5 h-12.5 rounded-full flex flex-col items-center justify-center gap-0.5 border-2 cursor-pointer touch-none z-[30] transition-transform active:scale-95 ${
+                  hud.skillActiveLeftSec > 0
+                    ? 'bg-[#0c1d36] text-white'
+                    : onCd
+                      ? 'text-white/55 cursor-not-allowed'
+                      : 'bg-[#090d1a]/92 text-white'
+                }`}
+                aria-label={isAr ? hud.skillNameAr : hud.skillNameEn}
+                title={isAr ? hud.skillNameAr : hud.skillNameEn}
+              >
+                <SkillIcon
+                  className="w-4.5 h-4.5 shrink-0"
+                  style={{ color: onCd ? 'rgba(255,255,255,0.45)' : accent }}
+                />
+                <span className="text-[8px] font-mono font-black leading-none tabular-nums">
+                  {hud.skillActiveLeftSec > 0
+                    ? `${Math.ceil(hud.skillActiveLeftSec)}s`
+                    : onCd
+                      ? `${Math.ceil(hud.skillCooldownLeftSec)}s`
+                      : isAr
+                        ? hud.skillNameAr.split(' ')[0]
+                        : hud.skillNameEn.split(' ')[0]}
+                </span>
+              </button>
+            );
+          })()}
 
           {/* Jump (Free Fire CS crisp dark circle + white silhouette) */}
           <button
@@ -2118,7 +2139,7 @@ export const MatchHud = memo(function MatchHud({
             </span>
           </button>
 
-          {/* Hold Run Button (+30% Speed Boost while held; also supports swipe-from-joystick) */}
+          {/* Clear Prominent Free Fire Run Button (Tap to Toggle Auto-Run OR swipe from joystick; Sprint Lock removed!) */}
           <button
             ref={runBtnRef}
             type="button"
@@ -2128,58 +2149,18 @@ export const MatchHud = memo(function MatchHud({
               e.stopPropagation();
               e.preventDefault();
               playUiTone('sprint_lock', true);
-              try {
-                e.currentTarget.setPointerCapture(e.pointerId);
-              } catch {
-                // ignore
-              }
-              onInput({ isRunningHold: true, isProne: false, isCrouching: false });
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              onInput({ isRunningHold: false });
-            }}
-            onPointerCancel={() => {
-              onInput({ isRunningHold: false });
-            }}
-            onPointerLeave={(e) => {
-              if (e.buttons === 0) onInput({ isRunningHold: false });
-            }}
-            className={`w-12 h-12 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 shadow-md ${
-              hud.isRunningHold
-                ? 'bg-[#0095ff] text-white border-white shadow-[0_0_12px_rgba(0,149,255,0.7)]'
-                : 'bg-[#090d1a]/78 text-[#38bdf8] border-[#38bdf8]/80'
-            }`}
-            aria-label={isAr ? 'جري (+30%)' : 'Run (+30%)'}
-          >
-            <Wind className="w-4.5 h-4.5 shrink-0" />
-            <span className="text-[7px] font-extrabold leading-none">
-              {isAr ? 'جري' : 'RUN'}
-            </span>
-          </button>
-
-          {/* Sprint Lock Button (Auto-Run; tap OR drag thumb across from joystick) */}
-          <button
-            ref={sprintBtnRef}
-            type="button"
-            data-testid="hud-sprint-btn"
-            style={placeStyle('sprint')}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              playUiTone('sprint_lock', true);
               onInput({ sprintToggleQueued: true, isProne: false, isCrouching: false });
             }}
-            className={`w-11 h-11 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 shadow-md ${
-              hud.isSprintLocked
-                ? 'bg-[#0095ff] text-white border-white shadow-[0_0_12px_rgba(0,149,255,0.7)]'
-                : 'bg-[#090d1a]/78 text-white border-white/60'
+            className={`w-14 h-14 rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer touch-none z-[30] border-2 shadow-lg transition-transform active:scale-95 ${
+              hud.isSprintLocked || hud.isRunningHold
+                ? 'bg-gradient-to-b from-[#ff8c00] to-[#ea580c] text-white border-white shadow-[0_0_16px_rgba(255,106,0,0.8)]'
+                : 'bg-[#090d1a]/90 text-[#fbbf24] border-[#fbbf24]/90'
             }`}
-            aria-label={isAr ? 'قفل الركض' : 'Sprint Lock'}
+            aria-label={isAr ? 'جري' : 'Run'}
           >
-            <Footprints className="w-4 h-4 shrink-0" />
-            <span className="text-[7px] font-extrabold leading-none">
-              {isAr ? 'قفل' : 'LOCK'}
+            <Footprints className="w-5.5 h-5.5 shrink-0" />
+            <span className="text-[9px] font-black leading-none">
+              {isAr ? 'جري' : 'RUN'}
             </span>
           </button>
 
@@ -2328,7 +2309,7 @@ export const MatchHud = memo(function MatchHud({
             </div>
           )}
           {/* Compact Team Quick-Chat & Frag Grenade Action Pair (clear of weapon card & score bar) */}
-          <div className="fixed right-[156px] sm:right-[188px] top-[52px] flex items-center gap-1 z-[32] pointer-events-auto">
+          <div className="fixed right-[168px] sm:right-[204px] top-[58px] flex items-center gap-1.5 z-[32] pointer-events-auto">
             <button
               type="button"
               data-testid="hud-quickchat-btn"

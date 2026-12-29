@@ -567,7 +567,7 @@ export function StoreModal({
         <section
           className={`${
             category === 'weapons'
-              ? 'w-[122px] sm:w-[144px] bg-[#0b0a10]/95'
+              ? 'w-[138px] sm:w-[162px] bg-[#0b0a10]/95'
               : 'w-[38%] sm:w-[37%] min-w-[215px] max-w-[420px] bg-[#090d1e]'
           } border-e border-white/15 flex flex-col min-h-0 shrink-0`}
         >
@@ -892,7 +892,7 @@ export function StoreModal({
               <>
                 <WeaponPreview3D
                   modelUrl={selectedWeapon.modelUrl}
-                  weaponId={selectedWeapon.id}
+                  weaponId={selectedWeaponSlot}
                   accentHex={RARITY_COLOR[selectedWeaponMeta?.rarity ?? 'common']}
                 />
                 <div className="absolute top-2.5 start-3 pointer-events-none">

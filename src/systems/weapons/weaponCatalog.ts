@@ -1,5 +1,5 @@
 import weaponsJson from '../../data/weapons/weaponsData.json';
-import { GlooWallSkinId } from '../../shared/types/lobby';
+import { GlooWallShape, GlooWallSkinId, ItemRarity } from '../../shared/types/lobby';
 
 export type WeaponCategory = 'ar' | 'smg' | 'lmg' | 'shotgun' | 'sniper' | 'pistol';
 export type WeaponScopeType = 'iron_spread' | 'red_dot' | 'scope_2x' | 'scope_4x' | 'sniper_8x';
@@ -64,6 +64,11 @@ export interface GlooSkinDef {
   id: GlooWallSkinId;
   nameAr: string;
   nameEn: string;
+  shape?: GlooWallShape;
+  rarity?: ItemRarity;
+  hpBonus?: number;
+  priceCoins?: number;
+  priceGems?: number;
   primaryHex: string;
   trimHex: string;
   emissiveHex: string;

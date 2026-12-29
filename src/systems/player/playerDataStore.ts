@@ -10,10 +10,14 @@ import {
 import {
   DAILY_REWARD_SCHEDULE,
   DailyDealDef,
+  DIAMOND_EXCHANGE_BUNDLES,
+  FREE_FIRE_REWARDS_CATALOG,
   getMissionProgress,
+  isFreeFireRewardUnlocked,
   MISSIONS_CATALOG,
 } from '../../data/missions';
 import { calculateLevelFromXp } from '../../data/progression';
+import { GLOO_WALL_SKINS } from '../weapons/weaponCatalog';
 import {
   AppSettings,
   BackpackId,
@@ -22,6 +26,7 @@ import {
   CharacterId,
   CurrencyType,
   EmoteId,
+  GlooWallSkinId,
   MatchHistoryRecord,
   MatchResultSummary,
   MeleeId,
@@ -94,6 +99,7 @@ export function createInitialPlayerProfile(): PlayerProfile {
     ownedMelee: ['melee_baton'],
     ownedSurfboards: ['board_indigo'],
     ownedEmotes: ['emote_salute'],
+    ownedGlooSkins: ['gloo_obsidian', 'gloo_ivory'],
     equippedBackpackId: 'pack_scout',
     equippedMeleeId: 'melee_baton',
     equippedSurfboardId: 'board_indigo',
@@ -101,6 +107,7 @@ export function createInitialPlayerProfile(): PlayerProfile {
     rewardPoints: 0,
     xpBoostUntil: 0,
     claimedMissionIds: [],
+    claimedFreeFireRewards: [],
     dailyRewardLastClaimMs: 0,
     dailyRewardStreak: 0,
     weeklyRewardLastClaimMs: 0,
@@ -132,10 +139,10 @@ export function createInitialSettings(): AppSettings {
     sensitivity: 1.0,
     aimSensitivity: 0.6,
     aimPrecision: 'default',
-    sensCamera: 80,
-    sensGeneral: 100,
-    sensRedDot: 100,
-    sens2x: 90,
+    sensCamera: 100,
+    sensGeneral: 115,
+    sensRedDot: 105,
+    sens2x: 95,
     sens4x: 80,
     sensSniper: 75,
     sensFreeCam: 70,
@@ -332,10 +339,22 @@ function safeParseProfile(raw: string | null): PlayerProfile {
         typeof parsed.equippedEmoteId === 'string' && VAULT_ITEM_MAP[parsed.equippedEmoteId]
           ? (parsed.equippedEmoteId as EmoteId)
           : defaults.equippedEmoteId,
+      ownedGlooSkins: Array.isArray(parsed.ownedGlooSkins)
+        ? (Array.from(
+            new Set([
+              'gloo_obsidian',
+              'gloo_ivory',
+              ...parsed.ownedGlooSkins.filter((x) => typeof x === 'string'),
+            ]),
+          ) as GlooWallSkinId[])
+        : defaults.ownedGlooSkins,
       rewardPoints: num(parsed.rewardPoints),
       xpBoostUntil: num(parsed.xpBoostUntil),
       claimedMissionIds: Array.isArray(parsed.claimedMissionIds)
         ? parsed.claimedMissionIds.filter((x): x is string => typeof x === 'string')
+        : [],
+      claimedFreeFireRewards: Array.isArray(parsed.claimedFreeFireRewards)
+        ? parsed.claimedFreeFireRewards.filter((x): x is string => typeof x === 'string')
         : [],
       dailyRewardLastClaimMs: num(parsed.dailyRewardLastClaimMs),
       dailyRewardStreak: num(parsed.dailyRewardStreak),
@@ -591,9 +610,14 @@ class PlayerDataStore {
       };
     }
 
-    const levelsGained = afterLevel - beforeLevel;
-    const bonusCoins = levelsGained * 250;
-    const bonusGems = levelsGained * 3;
+    let bonusCoins = 0;
+    let bonusGems = 0;
+    for (let lvl = beforeLevel + 1; lvl <= afterLevel; lvl += 1) {
+      bonusCoins += 250 + Math.min(450, lvl * 20);
+      if (lvl % 5 === 0) {
+        bonusGems += 10;
+      }
+    }
     const prevPending = prev.pendingLevelUp;
     const pendingLevelUp = prevPending
       ? {
@@ -619,14 +643,16 @@ class PlayerDataStore {
         reason: `Level Up Bonus (Lv.${afterLevel})`,
         timestamp: now,
       },
-      {
+    ];
+    if (bonusGems > 0) {
+      extraLedger.push({
         id: generateLocalId(),
         currency: 'gems',
         amount: bonusGems,
-        reason: `Level Up Milestone Gems (Lv.${afterLevel})`,
+        reason: `Every-5-Level Diamond Milestone (Lv.${afterLevel})`,
         timestamp: now,
-      },
-    ];
+      });
+    }
 
     return {
       pendingLevelUp,
@@ -968,15 +994,177 @@ class PlayerDataStore {
     const item = HAIRSTYLE_MAP[hairId];
     if (!item) return { ok: false, error: 'Hairstyle not found' };
     if (this.profile.ownedHairstyles.includes(hairId)) return { ok: true };
-    if (item.priceCoins > 0 && this.profile.coins < item.priceCoins) {
+    const priceCoins = Math.max(0, Math.floor(item.priceCoins ?? 0));
+    const priceGems = Math.max(0, Math.floor(item.priceGems ?? 0));
+    if (priceCoins > 0 && this.profile.coins < priceCoins) {
       return { ok: false, error: 'Insufficient coins' };
+    }
+    if (priceGems > 0 && this.profile.gems < priceGems) {
+      return { ok: false, error: 'Insufficient gems' };
     }
 
     this.commitProfile((prev) => ({
       ...prev,
-      coins: prev.coins - item.priceCoins,
+      coins: Math.max(0, prev.coins - priceCoins),
+      gems: Math.max(0, prev.gems - priceGems),
       ownedHairstyles: [...prev.ownedHairstyles, hairId],
     }));
+    return { ok: true };
+  }
+
+  public purchaseGlooSkin(skinId: GlooWallSkinId): { ok: boolean; error?: string } {
+    const skin = GLOO_WALL_SKINS.find((s) => s.id === skinId);
+    if (!skin) return { ok: false, error: 'Gloo Wall skin not found' };
+    const owned = this.profile.ownedGlooSkins ?? ['gloo_obsidian', 'gloo_ivory'];
+    if (owned.includes(skinId)) return { ok: true };
+    const priceCoins = Math.max(0, Math.floor(skin.priceCoins ?? 0));
+    const priceGems = Math.max(0, Math.floor(skin.priceGems ?? 0));
+    if (priceCoins > 0 && this.profile.coins < priceCoins) {
+      return { ok: false, error: 'Insufficient coins' };
+    }
+    if (priceGems > 0 && this.profile.gems < priceGems) {
+      return { ok: false, error: 'Insufficient gems' };
+    }
+    const now = Date.now();
+    const txList: BalanceTransaction[] = [];
+    if (priceCoins > 0) {
+      txList.push({
+        id: generateLocalId(),
+        currency: 'coins',
+        amount: -priceCoins,
+        reason: `Gloo Shield: ${skin.nameEn}`,
+        timestamp: now,
+      });
+    }
+    if (priceGems > 0) {
+      txList.push({
+        id: generateLocalId(),
+        currency: 'gems',
+        amount: -priceGems,
+        reason: `Rare Gloo Shield: ${skin.nameEn}`,
+        timestamp: now,
+      });
+    }
+    this.commitProfile((prev) => ({
+      ...prev,
+      coins: Math.max(0, prev.coins - priceCoins),
+      gems: Math.max(0, prev.gems - priceGems),
+      ownedGlooSkins: Array.from(new Set([...(prev.ownedGlooSkins ?? ['gloo_obsidian', 'gloo_ivory']), skinId])),
+      ledger: [...txList, ...prev.ledger].slice(0, 100),
+    }));
+    return { ok: true };
+  }
+
+  public claimFreeFireReward(rewardId: string): { ok: boolean; error?: string } {
+    const def = FREE_FIRE_REWARDS_CATALOG.find((r) => r.id === rewardId);
+    if (!def) return { ok: false, error: 'Reward not found' };
+    const claimed = this.profile.claimedFreeFireRewards ?? [];
+    if (claimed.includes(rewardId)) return { ok: false, error: 'Already claimed' };
+    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
+    const status = isFreeFireRewardUnlocked(def, levelInfo.level, this.profile.stats);
+    if (!status.unlocked) return { ok: false, error: 'Requirement not reached' };
+    const now = Date.now();
+    this.commitProfile((prev) => {
+      const nextGloo = def.unlockGlooSkinId
+        ? Array.from(new Set([...(prev.ownedGlooSkins ?? ['gloo_obsidian', 'gloo_ivory']), def.unlockGlooSkinId as GlooWallSkinId]))
+        : prev.ownedGlooSkins;
+      const extra: BalanceTransaction[] = [];
+      if (def.coins > 0) {
+        extra.push({ id: generateLocalId(), currency: 'coins', amount: def.coins, reason: def.titleEn, timestamp: now });
+      }
+      if (def.gems > 0) {
+        extra.push({ id: generateLocalId(), currency: 'gems', amount: def.gems, reason: def.titleEn, timestamp: now });
+      }
+      return {
+        ...prev,
+        coins: Math.min(calculateLevelFromXp(prev.totalXp).maxCoinsCap, prev.coins + def.coins),
+        gems: prev.gems + def.gems,
+        rewardPoints: (prev.rewardPoints ?? 0) + def.points,
+        ownedGlooSkins: nextGloo,
+        claimedFreeFireRewards: [...(prev.claimedFreeFireRewards ?? []), rewardId],
+        ledger: [...extra, ...prev.ledger].slice(0, 100),
+      };
+    });
+    return { ok: true };
+  }
+
+  public claimAllFreeFireRewards(): { ok: boolean; count: number; coins: number; gems: number } {
+    const levelInfo = calculateLevelFromXp(this.profile.totalXp);
+    const claimedSet = new Set(this.profile.claimedFreeFireRewards ?? []);
+    const ready = FREE_FIRE_REWARDS_CATALOG.filter(
+      (r) => !claimedSet.has(r.id) && isFreeFireRewardUnlocked(r, levelInfo.level, this.profile.stats).unlocked,
+    );
+    if (ready.length === 0) return { ok: false, count: 0, coins: 0, gems: 0 };
+    let totalCoins = 0;
+    let totalGems = 0;
+    let totalPoints = 0;
+    const unlockGloo: GlooWallSkinId[] = [];
+    for (const r of ready) {
+      totalCoins += r.coins;
+      totalGems += r.gems;
+      totalPoints += r.points;
+      if (r.unlockGlooSkinId) unlockGloo.push(r.unlockGlooSkinId as GlooWallSkinId);
+    }
+    const now = Date.now();
+    this.commitProfile((prev) => ({
+      ...prev,
+      coins: Math.min(calculateLevelFromXp(prev.totalXp).maxCoinsCap, prev.coins + totalCoins),
+      gems: prev.gems + totalGems,
+      rewardPoints: (prev.rewardPoints ?? 0) + totalPoints,
+      ownedGlooSkins: Array.from(new Set([...(prev.ownedGlooSkins ?? ['gloo_obsidian', 'gloo_ivory']), ...unlockGloo])),
+      claimedFreeFireRewards: [...(prev.claimedFreeFireRewards ?? []), ...ready.map((r) => r.id)],
+      ledger: [
+        {
+          id: generateLocalId(),
+          currency: (totalGems > 0 ? 'gems' : 'coins') as CurrencyType,
+          amount: totalGems > 0 ? totalGems : totalCoins,
+          reason: `Claimed ${ready.length} Rewards`,
+          timestamp: now,
+        },
+        ...prev.ledger,
+      ].slice(0, 100),
+    }));
+    return { ok: true, count: ready.length, coins: totalCoins, gems: totalGems };
+  }
+
+  public purchaseDiamondExchange(bundleId: string): { ok: boolean; error?: string } {
+    const bundle = DIAMOND_EXCHANGE_BUNDLES.find((b) => b.id === bundleId);
+    if (!bundle) return { ok: false, error: 'Bundle not found' };
+    if (bundle.unlockGlooSkinId) {
+      const owned = this.profile.ownedGlooSkins ?? ['gloo_obsidian', 'gloo_ivory'];
+      if (owned.includes(bundle.unlockGlooSkinId as GlooWallSkinId)) {
+        return { ok: false, error: 'Already owned' };
+      }
+    }
+    if (this.profile.gems < bundle.costGems) {
+      return { ok: false, error: 'Insufficient gems' };
+    }
+    const now = Date.now();
+    this.commitProfile((prev) => {
+      const nextBoost = bundle.xpBoostMs
+        ? Math.max(prev.xpBoostUntil ?? now, now) + bundle.xpBoostMs
+        : prev.xpBoostUntil;
+      return {
+        ...prev,
+        gems: Math.max(0, prev.gems - bundle.costGems),
+        coins: Math.min(calculateLevelFromXp(prev.totalXp).maxCoinsCap, prev.coins + (bundle.grantCoins ?? 0)),
+        rewardPoints: (prev.rewardPoints ?? 0) + (bundle.grantPoints ?? 0),
+        xpBoostUntil: nextBoost,
+        ownedGlooSkins: bundle.unlockGlooSkinId
+          ? Array.from(new Set([...(prev.ownedGlooSkins ?? ['gloo_obsidian', 'gloo_ivory']), bundle.unlockGlooSkinId as GlooWallSkinId]))
+          : prev.ownedGlooSkins,
+        ledger: [
+          {
+            id: generateLocalId(),
+            currency: 'gems' as CurrencyType,
+            amount: -bundle.costGems,
+            reason: `Diamond Exchange: ${bundle.titleEn}`,
+            timestamp: now,
+          },
+          ...prev.ledger,
+        ].slice(0, 100),
+      };
+    });
     return { ok: true };
   }
 
