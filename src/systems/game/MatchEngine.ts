@@ -639,6 +639,11 @@ const _upAxis = new THREE.Vector3(0, 1, 0);
 const _targetQuat = new THREE.Quaternion();
 const _bulletForward = new THREE.Vector3(0, 0, 1);
 const _tracerStartScratch = new THREE.Vector3();
+const _pelletDir = new THREE.Vector3();
+const _pelletEnd = new THREE.Vector3();
+const _lastShotEnd = new THREE.Vector3();
+const _remoteTracerStart = new THREE.Vector3();
+const _remoteTracerEnd = new THREE.Vector3();
 
 function dampAngle(from: number, to: number, lambda: number, dt: number): number {
   let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -873,6 +878,7 @@ export class MatchEngine {
   private roundResetTimer = 0;
   private roundTransitionText = '';
   private hitFlashTimer = 0;
+  private hitstopTimer = 0;
   private hitConfirmTimer = 0;
   private hitConfirmKind: 'none' | 'body' | 'head' = 'none';
   private killBanner = '';
@@ -1092,7 +1098,7 @@ export class MatchEngine {
       this.renderer,
       this.scene,
       this.camera,
-      !this.isSoftwareGl && cfg.settings.graphicsTier === 'high',
+      !this.isSoftwareGl && !isMob && cfg.settings.graphicsTier === 'high',
     );
 
     // Safe Ambient + Hemisphere + Sun directional lighting so PBR weapons/buildings never go dark on mobile GPUs without float PMREM
@@ -2658,20 +2664,21 @@ export class MatchEngine {
       return 0;
     }
 
-    let base = isAiming ? weapon.adsSpreadRad : weapon.spreadRad;
+    let base = (isAiming ? weapon.adsSpreadRad * 0.65 : weapon.spreadRad * 0.78);
     if (actor.crouching) {
-      base *= 0.72;
+      base *= 0.68;
     }
 
     const moveFactor = actor.grounded
       ? speed > 0.45
         ? Math.min(1, speed / 9.5)
         : 0
-      : 1.35;
-    const movePenalty = weapon.moveSpreadPenalty * moveFactor;
+      : 1.2;
+    // Reward responsive Free-Fire style strafe shooting instead of punishing every movement step
+    const movePenalty = weapon.moveSpreadPenalty * moveFactor * 0.42;
 
     const burstActive = performance.now() - actor.lastShotAtMs <= 220;
-    const bloom = burstActive ? actor.bloomRad * (actor.crouching ? 0.78 : 1) : 0;
+    const bloom = burstActive ? actor.bloomRad * (actor.crouching ? 0.42 : 0.55) : 0;
 
     // Terrain slope accuracy penalty: 15-30 deg (-10% accuracy), 30-45 deg (-20% accuracy)
     let slopeSpreadMult = 1.0;
@@ -2862,10 +2869,6 @@ export class MatchEngine {
 
     // Align local player shots precisely with center crosshair / live ADS scope camera
     if (shooter.isLocal) {
-      if (this.input.isAiming && Math.abs(this.camera.fov - weapon.scopeFov) > 0.05) {
-        this.camera.fov = weapon.scopeFov;
-        this.camera.updateProjectionMatrix();
-      }
       this.camera.updateWorldMatrix(true, false);
 
       _raycaster.setFromCamera(_centerNdc, this.camera);
@@ -2905,7 +2908,7 @@ export class MatchEngine {
       const finalKick = catKick * aimDamp * crouchDamp;
       this.recoilKick = Math.min(0.08, this.recoilKick + finalKick);
       this.lastRecoilKick = finalKick;
-      shooter.pitch = Math.max(-0.82, Math.min(0.72, shooter.pitch + finalKick * 0.30));
+      // Keep camera aim strictly locked where the player placed it (no permanent upward pitch drift on fire)
       this.cameraController.addShake(Math.min(0.09, finalKick * 1.9));
       if (this.cfg.settings.vibration && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         try { navigator.vibrate(weapon.category === 'sniper' || weapon.category === 'shotgun' ? 22 : 12); } catch { /* noop */ }
@@ -2937,12 +2940,12 @@ export class MatchEngine {
     const perPelletHead = Math.max(1, Math.round(weapon.headshotDamage / pelletCount));
 
     const hitTallies = new Map<string, { total: number; anyHead: boolean }>();
-    const lastEnd = new THREE.Vector3();
+    const lastEnd = _lastShotEnd.set(0, 0, 0);
     const cols = shooter.isLocal ? this.fillColliderScratch() : [];
 
     for (let p = 0; p < pelletCount; p++) {
       const pSpread = isShotgun ? Math.max(baseSpread, 0.068) : baseSpread;
-      const pDir = baseDir.clone();
+      const pDir = _pelletDir.copy(baseDir);
       pDir.x += (Math.random() - 0.5) * pSpread;
       pDir.y += (Math.random() - 0.5) * pSpread;
       pDir.z += (Math.random() - 0.5) * pSpread;
@@ -2955,7 +2958,7 @@ export class MatchEngine {
       const barrierHit = this.isRedCubeActive()
         ? this.combatCollision.raycastRedBarrier(origin, pDir, weapon.range)
         : null;
-      const endPoint = origin.clone().addScaledVector(pDir, weapon.range);
+      const endPoint = _pelletEnd.copy(origin).addScaledVector(pDir, weapon.range);
       let didHitSurface = false;
       let directHitHandled = false;
       let maxAllowedDist = weapon.range;
@@ -3232,7 +3235,13 @@ export class MatchEngine {
         this.cfg.settings.sfxEnabled,
         weaponKind ?? (WEAPON_CATALOG[attacker.weaponIndex]?.id),
       );
-      this.cameraController.addShake(isHeadshot ? 0.11 : 0.048);
+      this.cameraController.addShake(isHeadshot ? 0.13 : 0.042);
+      if (isHeadshot) {
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.024);
+        if (this.cfg.settings.vibration && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try { navigator.vibrate(26); } catch { /* noop */ }
+        }
+      }
     }
     if (victim.isLocal) {
       this.hitFlashTimer = 0.24;
@@ -3410,6 +3419,11 @@ export class MatchEngine {
           else if (this.localKillStreak >= 5) callout = isAr ? 'مجزرة كاملة!' : 'RAMPAGE!';
         }
         playKillStreakSfx(this.localKillStreak, isHeadshot, this.cfg.settings.sfxEnabled);
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.042);
+        this.cameraController.addShake(isHeadshot ? 0.2 : 0.14);
+        if (this.cfg.settings.vibration && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try { navigator.vibrate([20, 18, 32]); } catch { /* noop */ }
+        }
         if (callout) {
           this.streakLabel = callout;
           this.streakCount = this.localKillStreak;
@@ -4882,31 +4896,7 @@ export class MatchEngine {
           this.activeReviveTargetId = null;
         }
 
-        this.applyAimAssist(dt, a);
-
-        // Apply frame-rate-independent fire-stick edge pan velocity inside fixed step
-        if (this.firePanX !== 0 || this.firePanY !== 0) {
-          const s = this.cfg.settings;
-          const sensCurve = (v: number) =>
-            v <= 0 ? 0.15 : 0.15 + Math.pow(Math.max(0, v) / 100, 1.05) * 0.85;
-          const camMult = sensCurve(s.sensCamera ?? 100);
-          let sensScale = 1.15 * sensCurve(s.sensGeneral) * camMult;
-          if (this.input.isAiming) {
-            const st = WEAPON_CATALOG[a.weaponIndex]?.scopeType ?? 'red_dot';
-            const scopeVal =
-              st === 'sniper_8x'
-                ? s.sensSniper
-                : st === 'scope_4x'
-                  ? s.sens4x
-                  : st === 'scope_2x'
-                    ? s.sens2x
-                    : s.sensRedDot;
-            const fovRatio = THREE.MathUtils.clamp(this.camera.fov / 62, 0.34, 1.0);
-            sensScale = 0.88 * sensCurve(scopeVal) * camMult * fovRatio;
-          }
-          a.yaw -= this.firePanX * 2.85 * sensScale * dt;
-          a.pitch = Math.max(-0.82, Math.min(0.72, a.pitch - this.firePanY * 1.82 * sensScale * dt));
-        }
+        // Keep camera 100% under manual player touch control (no auto-aim pull or fire-stick pan)
 
         // Toggle Sprint Lock (Auto-Run)
         if (this.input.sprintToggleQueued) {
@@ -5023,20 +5013,14 @@ export class MatchEngine {
         } else {
           dirX = forwardX * my + rightX * mx;
           dirZ = forwardZ * my + rightZ * mx;
-          const moveNormLen = Math.max(len, 1e-4);
-          const ndx = len > 0.03 ? dirX / moveNormLen : 0;
-          const ndz = len > 0.03 ? dirZ / moveNormLen : 0;
-          const targetVx = ndx * maxTierSpeed;
-          const targetVz = ndz * maxTierSpeed;
+          const targetVx = dirX * maxTierSpeed;
+          const targetVz = dirZ * maxTierSpeed;
 
-          // Surface & slope-dependent friction (wet coastal slip, higher bite on steep slopes)
-          const isWetCoast = !onStructuralFloor && slopeInfo.zone === 'coast';
-          const isSteep = !onStructuralFloor && effectiveSlopeDeg > 20;
-          const velLambda = len > 0.04 ? (isWetCoast ? 18 : 22) : isWetCoast ? 18 : isSteep ? 28 : 26;
-          const alphaVel = 1 - Math.exp(-velLambda * dt);
-          a.vx += (targetVx - a.vx) * alphaVel;
-          a.vz += (targetVz - a.vz) * alphaVel;
-          if (len <= 0.03 && Math.hypot(a.vx, a.vz) < 0.08) {
+          // Direct immediate movement: ZERO Lerp / SmoothDamp lag
+          if (len > 0.001) {
+            a.vx = targetVx;
+            a.vz = targetVz;
+          } else {
             a.vx = 0;
             a.vz = 0;
           }
@@ -5080,23 +5064,14 @@ export class MatchEngine {
             isHoldingRun || this.sprintLocked,
           );
 
-          // Subtle camera stride bob when running & not aiming
-          if (a.grounded && actualSpeed > 0.8 && !this.input.isAiming && !a.crouching) {
-            const bobRate = this.sprintLocked ? 10.5 : isHoldingRun ? 8.6 : 6.2;
-            this.strideBobPhase += dt * bobRate;
-            const targetBob = this.sprintLocked ? 0.036 : isHoldingRun ? 0.025 : 0.012;
-            this.strideBobAmp = THREE.MathUtils.damp(this.strideBobAmp, targetBob, 10, dt);
-          } else {
-            this.strideBobAmp = THREE.MathUtils.damp(this.strideBobAmp, 0, 12, dt);
-          }
+          // Zero camera bob lag
+          this.strideBobAmp = 0;
 
-          // Smooth tactical facing: follow forward/diagonal runs, hold forward aim on backpedal/heavy strafe (no awkward crab-spinning!)
-          const isBackOrHeavyStrafe = my < -0.15 || Math.abs(mx) > 0.72;
-          if (actualSpeed > 0.45 && !this.input.isFiring && !this.input.isAiming && !isBackOrHeavyStrafe) {
-            const moveYaw = Math.atan2(a.vx, a.vz);
-            a.visualYaw = dampAngle(a.visualYaw, moveYaw, 10, dt);
-          } else {
-            a.visualYaw = dampAngle(a.visualYaw, a.yaw, 16, dt);
+          // Face camera aim direction while firing/aiming; otherwise rotate strictly with movement direction
+          if (this.input.isFiring || this.input.isAiming) {
+            a.visualYaw = a.yaw;
+          } else if (actualSpeed > 0.15) {
+            a.visualYaw = Math.atan2(a.vx, a.vz);
           }
         }
 
@@ -5941,24 +5916,18 @@ export class MatchEngine {
     }
   }
 
-  public addLookDelta(dx: number, dy: number, isFireDrag = false): void {
+  public addLookDelta(dx: number, dy: number, _isFireDrag = false): void {
     if (!this.localActor || !this.localActor.alive) return;
-    const clampedDx = Math.max(-135, Math.min(135, dx));
-    const clampedDy = Math.max(-135, Math.min(135, dy));
-    const dragMag = Math.hypot(clampedDx, clampedDy);
-    if (clampedDy < -1.1) {
-      this.lastLookUpwardMs = performance.now();
-    }
-    if (dragMag > 12) {
-      this.lastLookFastMs = performance.now();
-    }
+    // Ignore fire-button drag completely: only right-finger viewport drag rotates the camera
+    if (_isFireDrag) return;
+    const clampedDx = Math.max(-160, Math.min(160, dx));
+    const clampedDy = Math.max(-160, Math.min(160, dy));
+
     const s = this.cfg.settings;
-    // Free Fire-style responsive sensitivity curve (100/100 turns ~180° in one comfortable swipe)
-    const sensCurve = (v: number) =>
-      v <= 0 ? 0.15 : 0.15 + Math.pow(Math.max(0, v) / 100, 1.08) * 0.85;
-    const camMult = sensCurve(s.sensCamera ?? 100);
-    let sensYaw: number;
-    let sensPitch: number;
+    // Predictable, controllable 1:1 mobile touch sensitivity (never explodes into multi-spin flicks even at 200)
+    const normSetting = (v: number) => 0.35 + Math.max(0, Math.min(200, v)) / 150;
+    const camFactor = normSetting(s.sensCamera ?? 100);
+    let radPerPx: number;
     if (this.input.isAiming) {
       const st = WEAPON_CATALOG[this.localActor.weaponIndex]?.scopeType ?? 'red_dot';
       const scopeVal =
@@ -5969,37 +5938,18 @@ export class MatchEngine {
             : st === 'scope_2x'
               ? s.sens2x
               : s.sensRedDot;
-      const fovRatio = THREE.MathUtils.clamp(this.camera.fov / 62, 0.34, 1.0);
-      sensYaw = 0.0072 * sensCurve(scopeVal) * camMult * fovRatio;
-      sensPitch = sensYaw;
+      const fovRatio = THREE.MathUtils.clamp(this.camera.fov / 54, 0.25, 1.0);
+      radPerPx = 0.0028 * normSetting(scopeVal) * (0.5 + camFactor * 0.5) * fovRatio;
     } else {
-      sensYaw = 0.0098 * sensCurve(s.sensGeneral) * camMult;
-      sensPitch = sensYaw;
+      radPerPx = 0.0038 * normSetting(s.sensGeneral) * (0.5 + camFactor * 0.5);
     }
 
-    // Effortless Fire-Button Drag Aiming: turns smoothly with much less thumb/hand travel
-    if (isFireDrag) {
-      const fireRamp = 1 + Math.min(0.45, dragMag / 22);
-      const baseFireBoost = (this.input.isAiming ? 1.4 : 1.68) * fireRamp;
-      sensYaw *= baseFireBoost;
-      sensPitch *= baseFireBoost * (clampedDy < 0 ? 1.22 : 1.08);
-    }
-
-    // Light Sticky Aim Friction: never fights fire-button drag or upward headshot drags
-    const mode = s.aimPrecision ?? 'default';
-    if (
-      this.isEnemyTargetLockedNow &&
-      dragMag <= 14 &&
-      clampedDy >= -1.8 &&
-      mode !== 'full_control' &&
-      !(mode === 'precise_on_scope' && this.input.isAiming)
-    ) {
-      const lockDamp = isFireDrag ? 0.95 : 0.86;
-      sensYaw *= lockDamp;
-      sensPitch *= lockDamp;
-    }
-    this.localActor.yaw -= clampedDx * sensYaw;
-    this.localActor.pitch = Math.max(-0.82, Math.min(0.72, this.localActor.pitch - clampedDy * sensPitch));
+    // 360° free yaw (holds exact stop angle), pitch clamped strictly to [-30°, +60°]
+    this.localActor.yaw -= clampedDx * radPerPx;
+    this.localActor.pitch = Math.max(
+      -Math.PI / 6,
+      Math.min(Math.PI / 3, this.localActor.pitch - clampedDy * radPerPx),
+    );
   }
 
   public cycleSpectatorTarget(): void {
@@ -6228,7 +6178,11 @@ export class MatchEngine {
       const ex = Number(event.ex ?? 0);
       const ey = Number(event.ey ?? 1.4);
       const ez = Number(event.ez ?? 0);
-      this.spawnTracer(new THREE.Vector3(sx, sy, sz), new THREE.Vector3(ex, ey, ez), false);
+      this.spawnTracer(
+        _remoteTracerStart.set(sx, sy, sz),
+        _remoteTracerEnd.set(ex, ey, ez),
+        false,
+      );
       const rawW = String(event.weaponId ?? 'assault_rifle');
       const matchedW = WEAPON_CATALOG.find((w) => w.id === rawW)?.id ?? 'assault_rifle';
       playGunshotSfx(matchedW, this.cfg.settings.sfxEnabled, 0.45);
@@ -6936,8 +6890,14 @@ export class MatchEngine {
       const frameNowMs = performance.now();
       const rawDt = Math.max(0.0001, (frameNowMs - this.lastFrameMs) / 1000);
       this.lastFrameMs = frameNowMs;
+      // Crisp micro-hitstop on headshot/kill for tactile punch without freezing controls
+      let hitstopScale = 1.0;
+      if (this.hitstopTimer > 0) {
+        this.hitstopTimer = Math.max(0, this.hitstopTimer - rawDt);
+        hitstopScale = 0.22;
+      }
       // Strict 1:1 real wall-clock speed (Time Scale = 1.0 always; only cap background tab spikes > 0.25s)
-      const dt = Math.min(rawDt, 0.25) * this.timeScale;
+      const dt = Math.min(rawDt, 0.25) * this.timeScale * hitstopScale;
       this.elapsedSec += dt;
       const elapsed = this.elapsedSec;
 
@@ -7106,7 +7066,11 @@ export class MatchEngine {
           } else {
             a.rig.root.position.set(a.renderX, a.renderY, a.renderZ);
             _targetQuat.setFromAxisAngle(_upAxis, a.visualYaw);
-            a.rig.root.quaternion.slerp(_targetQuat, 1 - Math.exp(-20 * Math.max(dt, 0.001)));
+            if (a.isLocal) {
+              a.rig.root.quaternion.copy(_targetQuat);
+            } else {
+              a.rig.root.quaternion.slerp(_targetQuat, 1 - Math.exp(-20 * Math.max(dt, 0.001)));
+            }
             a.rig.setAimPitch(a.pitch);
             a.rig.update(dt, elapsed);
           }
@@ -7304,15 +7268,18 @@ export class MatchEngine {
             this.input.isFiring ||
             this.input.isAiming),
       );
-      const netInterval = isLocalActive ? 0.022 : 0.075;
+      const isMobDevice = isMobileDevice();
+      const netInterval = isLocalActive
+        ? (isMobDevice ? 0.033 : 0.022)
+        : (isMobDevice ? 0.085 : 0.075);
       if (this.netTimer >= netInterval && this.localActor && this.cfg.onSendTransform) {
         this.netTimer = 0;
         this.sendLocalTransformSnapshot();
       }
 
-      // 10Hz minimap data snapshot
+      // ~6.6Hz minimap data snapshot (reduced GC allocations on mobile)
       this.minimapTimer += dt;
-      if (this.minimapTimer >= 0.1) {
+      if (this.minimapTimer >= 0.15) {
         this.minimapTimer = 0;
         this.lastMinimapActors = this.actors.map((a) => ({
           id: a.id,
@@ -7330,11 +7297,11 @@ export class MatchEngine {
         this.lastMinimapGloo = this.glooWalls.map((g) => ({ x: g.x, z: g.z, yaw: g.yaw, team: g.team }));
       }
 
-      // Adaptive HUD snapshot rate: crisp 20Hz during combat popups, light 11Hz during routine movement
+      // Adaptive HUD snapshot rate: crisp 15Hz during combat popups, light 9Hz during routine movement
       const hudInterval =
         this.damagePopups.length > 0 || this.headshotPopups.length > 0 || this.input.isFiring
-          ? 0.05
-          : 0.09;
+          ? 0.066
+          : 0.11;
       this.hudTimer += dt;
       if (this.hudTimer >= hudInterval && this.localActor) {
         this.hudTimer = 0;

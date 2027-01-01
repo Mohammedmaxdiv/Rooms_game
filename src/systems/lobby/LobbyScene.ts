@@ -196,6 +196,8 @@ export class LobbySceneController {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && tier !== 'low';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.applyPixelRatio(tier);
 
     this.renderer.domElement.style.display = 'block';
@@ -596,6 +598,7 @@ export class LobbySceneController {
       this.characterHolder.add(rig.root);
       this.swapSpring = 0.9;
       this.characterHolder.scale.setScalar(this.swapSpring);
+      this.renderer.shadowMap.needsUpdate = true;
       this.onLoadState?.('loaded');
     } catch (err) {
       if (this.disposed || reqId !== this.loadRequestId) return;

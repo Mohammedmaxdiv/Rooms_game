@@ -2226,13 +2226,14 @@ export async function createCharacterRigInstance(
       proneBlend <= 0.15 &&
       (leftFootBone || rightFootBone)
     ) {
-      clonedScene.updateMatrixWorld(true);
       let minFootWorldY = Infinity;
       if (leftFootBone) {
+        leftFootBone.updateWorldMatrix(true, false);
         leftFootBone.getWorldPosition(_tmpV1);
         minFootWorldY = Math.min(minFootWorldY, _tmpV1.y);
       }
       if (rightFootBone) {
+        rightFootBone.updateWorldMatrix(true, false);
         rightFootBone.getWorldPosition(_tmpV1);
         minFootWorldY = Math.min(minFootWorldY, _tmpV1.y);
       }
@@ -2245,12 +2246,15 @@ export async function createCharacterRigInstance(
           baseGroundedY + 0.55,
         );
         // Snap firmly upward so soles never penetrate the ground; damp gently downward for natural weight
+        const prevY = clonedScene.position.y;
         const nextY =
-          targetSceneY > clonedScene.position.y
-            ? Math.max(targetSceneY - 0.008, THREE.MathUtils.damp(clonedScene.position.y, targetSceneY, 46, delta))
-            : THREE.MathUtils.damp(clonedScene.position.y, targetSceneY, 20, delta);
+          targetSceneY > prevY
+            ? Math.max(targetSceneY - 0.008, THREE.MathUtils.damp(prevY, targetSceneY, 46, delta))
+            : THREE.MathUtils.damp(prevY, targetSceneY, 20, delta);
         clonedScene.position.y = nextY;
-        clonedScene.updateMatrixWorld(true);
+        if (Math.abs(nextY - prevY) > 0.0005) {
+          clonedScene.updateMatrixWorld(true);
+        }
         footGroundOffsetSmoothed = nextY - baseGroundedY;
       }
     }

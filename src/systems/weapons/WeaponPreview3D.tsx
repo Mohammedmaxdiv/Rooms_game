@@ -18,11 +18,33 @@ interface WeaponPreview3DProps {
   accentHex?: string;
 }
 
+interface StageRefs {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  holder: THREE.Group;
+  ringMat: THREE.MeshBasicMaterial;
+  envTarget: THREE.WebGLRenderTarget | null;
+  extraGeos: THREE.BufferGeometry[];
+  extraMats: THREE.Material[];
+}
+
 const loader = new GLTFLoader();
+
+function clearStageItem(stage: StageRefs): void {
+  while (stage.holder.children.length > 0) {
+    stage.holder.remove(stage.holder.children[0]);
+  }
+  stage.extraGeos.forEach((g) => g.dispose());
+  stage.extraMats.forEach((m) => m.dispose());
+  stage.extraGeos.length = 0;
+  stage.extraMats.length = 0;
+}
 
 /**
  * Interactive 3D spotlight stage for the Store/Vault right showcase panel.
- * Supports drag-to-orbit 360°, gentle turntable rotation, and clean WebGL disposal.
+ * Reuses a single persistent WebGLRenderer + PMREM environment across weapon/skin switches
+ * to prevent mobile WebGL context churn and GPU memory spikes.
  */
 export function WeaponPreview3D({
   modelUrl,
@@ -31,6 +53,8 @@ export function WeaponPreview3D({
   accentHex = '#f2cf66',
 }: WeaponPreview3DProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<StageRefs | null>(null);
+  const loadSeqRef = useRef(0);
   const [loading, setLoading] = useState(Boolean(modelUrl));
   const [loadError, setLoadError] = useState(false);
 
@@ -39,6 +63,7 @@ export function WeaponPreview3D({
   const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
   const autoSpinRef = useRef(true);
 
+  // Mount persistent WebGL context, lighting, PMREM env, and pedestal once
   useEffect(() => {
     const container = hostRef.current;
     if (!container) return;
@@ -52,7 +77,7 @@ export function WeaponPreview3D({
     const gpu = getGpuProfile();
     const renderer = new THREE.WebGLRenderer({ antialias: !gpu.isSoftwareGl, alpha: true });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(getTargetPixelRatio('high'));
+    renderer.setPixelRatio(getTargetPixelRatio(gpu.isMobile ? 'medium' : 'high'));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.24;
@@ -102,7 +127,7 @@ export function WeaponPreview3D({
 
     const ringGeo = new THREE.RingGeometry(0.7, 0.76, 8);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(accentHex),
+      color: new THREE.Color('#f2cf66'),
       side: THREE.DoubleSide,
     });
     const ringMesh = new THREE.Mesh(ringGeo, ringMat);
@@ -115,70 +140,17 @@ export function WeaponPreview3D({
     holder.position.y = 0.06;
     scene.add(holder);
 
-    // Start on crisp broadside 3/4 hero angle
-    yawRef.current = 0.22;
-    pitchRef.current = 0.05;
-    autoSpinRef.current = true;
-    const extraGeos: THREE.BufferGeometry[] = [];
-    const extraMats: THREE.Material[] = [];
-
-    if (glooSkin) {
-      setLoading(false);
-      setLoadError(false);
-      const builtGloo = buildGlooWallGroup(glooSkin, undefined, true);
-      extraMats.push(...builtGloo.materials);
-      holder.add(builtGloo.group);
-    } else if (modelUrl && isProceduralWeaponUrl(modelUrl)) {
-      const isPistol =
-        weaponId === 'pistol' ||
-        weaponId === 'm1911' ||
-        weaponId === 'deagle_imperial_gold';
-      const prepared = buildLuxuryWeaponPrepared(
-        weaponId ?? 'ak_dragon_gold',
-        isPistol ? 1.05 : 1.56,
-      );
-      extraMats.push(...prepared.materials);
-      extraGeos.push(...prepared.extraGeometries);
-      prepared.root.updateMatrixWorld(true);
-      const center = new THREE.Box3().setFromObject(prepared.root).getCenter(new THREE.Vector3());
-      prepared.root.position.sub(center);
-      holder.add(prepared.root);
-      setLoading(false);
-      setLoadError(false);
-    } else if (modelUrl) {
-      setLoading(true);
-      setLoadError(false);
-      loader
-        .loadAsync(modelUrl)
-        .then((gltf) => {
-          if (disposed) return;
-          const isPistol =
-            weaponId === 'pistol' ||
-            weaponId === 'm1911' ||
-            weaponId === 'deagle_imperial_gold';
-          const prepared = prepareWeaponHierarchy(
-            gltf.scene,
-            weaponId ?? 'ar_heavy',
-            isPistol ? 1.05 : 1.52,
-          );
-          extraMats.push(...prepared.materials);
-          extraGeos.push(...prepared.extraGeometries);
-          prepared.root.updateMatrixWorld(true);
-          const center = new THREE.Box3().setFromObject(prepared.root).getCenter(new THREE.Vector3());
-          prepared.root.position.sub(center);
-          holder.add(prepared.root);
-          setLoading(false);
-        })
-        .catch(() => {
-          if (!disposed) {
-            setLoading(false);
-            setLoadError(true);
-          }
-        });
-    } else {
-      setLoading(false);
-      setLoadError(false);
-    }
+    const stage: StageRefs = {
+      renderer,
+      scene,
+      camera,
+      holder,
+      ringMat,
+      envTarget,
+      extraGeos: [],
+      extraMats: [],
+    };
+    stageRef.current = stage;
 
     const resizeObserver = new ResizeObserver(() => {
       if (disposed || !container) return;
@@ -211,15 +183,88 @@ export function WeaponPreview3D({
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
-      renderer.dispose();
-      envTarget?.dispose();
+      clearStageItem(stage);
       baseGeo.dispose();
       baseMat.dispose();
       ringGeo.dispose();
       ringMat.dispose();
-      extraGeos.forEach((g) => g.dispose());
-      extraMats.forEach((m) => m.dispose());
+      envTarget?.dispose();
+      renderer.dispose();
+      stageRef.current = null;
     };
+  }, []);
+
+  // Swap showcased asset cleanly on the existing WebGL context
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const seq = ++loadSeqRef.current;
+    clearStageItem(stage);
+    stage.ringMat.color.set(accentHex);
+
+    // Reset to crisp broadside 3/4 hero angle on each item selection
+    yawRef.current = 0.22;
+    pitchRef.current = 0.05;
+    autoSpinRef.current = true;
+
+    if (glooSkin) {
+      setLoading(false);
+      setLoadError(false);
+      const builtGloo = buildGlooWallGroup(glooSkin, undefined, true);
+      stage.extraMats.push(...builtGloo.materials);
+      stage.holder.add(builtGloo.group);
+    } else if (modelUrl && isProceduralWeaponUrl(modelUrl)) {
+      const isPistol =
+        weaponId === 'pistol' ||
+        weaponId === 'm1911' ||
+        weaponId === 'deagle_imperial_gold';
+      const prepared = buildLuxuryWeaponPrepared(
+        weaponId ?? 'ak_dragon_gold',
+        isPistol ? 1.05 : 1.56,
+      );
+      stage.extraMats.push(...prepared.materials);
+      stage.extraGeos.push(...prepared.extraGeometries);
+      prepared.root.updateMatrixWorld(true);
+      const center = new THREE.Box3().setFromObject(prepared.root).getCenter(new THREE.Vector3());
+      prepared.root.position.sub(center);
+      stage.holder.add(prepared.root);
+      setLoading(false);
+      setLoadError(false);
+    } else if (modelUrl) {
+      setLoading(true);
+      setLoadError(false);
+      loader
+        .loadAsync(modelUrl)
+        .then((gltf) => {
+          if (seq !== loadSeqRef.current || !stageRef.current) return;
+          const isPistol =
+            weaponId === 'pistol' ||
+            weaponId === 'm1911' ||
+            weaponId === 'deagle_imperial_gold';
+          const prepared = prepareWeaponHierarchy(
+            gltf.scene,
+            weaponId ?? 'ar_heavy',
+            isPistol ? 1.05 : 1.52,
+          );
+          stage.extraMats.push(...prepared.materials);
+          stage.extraGeos.push(...prepared.extraGeometries);
+          prepared.root.updateMatrixWorld(true);
+          const center = new THREE.Box3().setFromObject(prepared.root).getCenter(new THREE.Vector3());
+          prepared.root.position.sub(center);
+          stage.holder.add(prepared.root);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (seq === loadSeqRef.current) {
+            setLoading(false);
+            setLoadError(true);
+          }
+        });
+    } else {
+      setLoading(false);
+      setLoadError(false);
+    }
   }, [modelUrl, weaponId, glooSkin, accentHex]);
 
   return (

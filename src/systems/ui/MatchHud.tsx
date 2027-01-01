@@ -422,67 +422,8 @@ export const MatchHud = memo(function MatchHud({
   const handleFireStickMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const st = fireStickRef.current;
     if (!st || st.id !== e.pointerId) return;
+    // Fire button strictly fires only — NEVER moves the camera or the player
     e.stopPropagation();
-
-    const nativeEvt = e.nativeEvent as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
-    const samples = typeof nativeEvt.getCoalescedEvents === 'function' ? nativeEvt.getCoalescedEvents() : null;
-    const directDx = e.clientX - st.lastX;
-    const directDy = e.clientY - st.lastY;
-    let totalDx = directDx;
-    let totalDy = directDy;
-    if (samples && samples.length > 0 && samples.length <= 16) {
-      let sumX = 0;
-      let sumY = 0;
-      let prevX = st.lastX;
-      let prevY = st.lastY;
-      for (let i = 0; i < samples.length; i++) {
-        const s = samples[i];
-        const sx = s.clientX - prevX;
-        const sy = s.clientY - prevY;
-        if (Math.abs(sx) < 90 && Math.abs(sy) < 90) {
-          sumX += sx;
-          sumY += sy;
-          prevX = s.clientX;
-          prevY = s.clientY;
-        }
-      }
-      if (Math.hypot(sumX - directDx, sumY - directDy) < 28) {
-        totalDx = sumX;
-        totalDy = sumY;
-      }
-    }
-    const stepDx = Math.max(-110, Math.min(110, totalDx));
-    const stepDy = Math.max(-110, Math.min(110, totalDy));
-    st.lastX = e.clientX;
-    st.lastY = e.clientY;
-
-    let ox = e.clientX - st.cx;
-    let oy = e.clientY - st.cy;
-    const dist = Math.hypot(ox, oy);
-    if (dist > st.maxR) {
-      ox = (ox / dist) * st.maxR;
-      oy = (oy / dist) * st.maxR;
-    }
-
-    const knobEl = st.side === 'right' ? fireKnobRef.current : fireLeftKnobRef.current;
-    if (knobEl) {
-      knobEl.style.transform = `translate(${ox}px, ${oy}px)`;
-    }
-    // Effortless micro-deadzone so firing + dragging turns smoothly with minimal thumb travel
-    const dragDeadzonePx = hud.isAiming ? 2.2 : 1.5;
-    if (dist > dragDeadzonePx || Math.hypot(stepDx, stepDy) > dragDeadzonePx) {
-      onLookDelta(stepDx, stepDy, true);
-    }
-    // Eased continuous rim pan velocity driven inside fixed dt in MatchEngine
-    const normDist = dist / st.maxR;
-    const rimThreshold = hud.isAiming ? 0.64 : 0.52;
-    if (normDist > rimThreshold && dist > 0) {
-      const ramp = Math.min(1, (normDist - rimThreshold) / (1 - rimThreshold));
-      const eased = 0.25 + ramp * 0.75;
-      onFirePanVelocityRef.current?.((ox / dist) * eased, (oy / dist) * eased);
-    } else {
-      onFirePanVelocityRef.current?.(0, 0);
-    }
   };
 
   const handleFireStickUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -682,12 +623,13 @@ export const MatchHud = memo(function MatchHud({
     };
   };
 
-  // Drag look handler on open viewport (uses getCoalescedEvents for 90-120Hz touch precision)
+  // Direct 1:1 right-finger touch drag handler (rotates camera only, zero smoothing/lag)
   const onLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Allow right-half touch to immediately take control even if a prior touch ended abruptly
+    if (e.pointerType === 'touch' && e.clientX < window.innerWidth * 0.35) return;
     if (e.pointerType === 'mouse' && lookRef.current !== null && e.buttons === 1) {
       lookRef.current = null;
     }
-    if (lookRef.current !== null) return;
     lookRef.current = { id: e.pointerId, lastX: e.clientX, lastY: e.clientY };
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -701,39 +643,11 @@ export const MatchHud = memo(function MatchHud({
       lookRef.current = null;
       return;
     }
-    const nativeEvt = e.nativeEvent as PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
-    const samples = typeof nativeEvt.getCoalescedEvents === 'function' ? nativeEvt.getCoalescedEvents() : null;
-    const directDx = e.clientX - lookRef.current.lastX;
-    const directDy = e.clientY - lookRef.current.lastY;
-    let totalDx = directDx;
-    let totalDy = directDy;
-    if (samples && samples.length > 0 && samples.length <= 16) {
-      let sumX = 0;
-      let sumY = 0;
-      let prevX = lookRef.current.lastX;
-      let prevY = lookRef.current.lastY;
-      for (let i = 0; i < samples.length; i++) {
-        const s = samples[i];
-        const sx = s.clientX - prevX;
-        const sy = s.clientY - prevY;
-        if (Math.abs(sx) < 90 && Math.abs(sy) < 90) {
-          sumX += sx;
-          sumY += sy;
-          prevX = s.clientX;
-          prevY = s.clientY;
-        }
-      }
-      // Accept coalesced accumulation only when consistent with net pointer displacement (prevents driver spikes)
-      if (Math.hypot(sumX - directDx, sumY - directDy) < 28) {
-        totalDx = sumX;
-        totalDy = sumY;
-      }
-    }
+    const dx = e.clientX - lookRef.current.lastX;
+    const dy = e.clientY - lookRef.current.lastY;
     lookRef.current.lastX = e.clientX;
     lookRef.current.lastY = e.clientY;
-    const dx = Math.max(-135, Math.min(135, totalDx));
-    const dy = Math.max(-135, Math.min(135, totalDy));
-    if (Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1) {
+    if (dx !== 0 || dy !== 0) {
       onLookDelta(dx, dy);
     }
   };
@@ -743,7 +657,7 @@ export const MatchHud = memo(function MatchHud({
     }
   };
 
-  // Virtual Joystick Helper & Handlers (smooth 9% deadzone, curved precision walk -> run response)
+  // Virtual Joystick Helper & Handlers (Dead Zone = 0.1, curve: speed = input * input * sign(input))
   const applyJoySample = (clientX: number, clientY: number) => {
     if (!joystickRef.current) return;
 
@@ -758,22 +672,24 @@ export const MatchHud = memo(function MatchHud({
     if (knobRef.current) {
       knobRef.current.style.transform = `translate(${dx}px, ${dy}px)`;
     }
-    const rawNorm = dist / maxR;
-    const deadzone = 0.09;
-    if (rawNorm <= deadzone) {
+    const deadzone = 0.1;
+    const rawX = Math.max(-1, Math.min(1, dx / maxR));
+    const rawY = Math.max(-1, Math.min(1, -dy / maxR));
+    const mag = Math.hypot(rawX, rawY);
+    if (mag <= deadzone) {
       if (joyRingRef.current) joyRingRef.current.style.borderColor = '';
       onInput({ moveX: 0, moveY: 0 });
       return;
     }
-    const linearNorm = Math.min(1, (rawNorm - deadzone) / (1 - deadzone));
-    // Gentle analog curve: fine steady control while walking, fast responsive run at full push
-    const curvedNorm = Math.pow(linearNorm, 1.15);
-    const ux = dist > 0 ? dx / dist : 0;
-    const uy = dist > 0 ? dy / dist : 0;
+    const normX = Math.abs(rawX) <= deadzone ? 0 : Math.sign(rawX) * ((Math.abs(rawX) - deadzone) / (1 - deadzone));
+    const normY = Math.abs(rawY) <= deadzone ? 0 : Math.sign(rawY) * ((Math.abs(rawY) - deadzone) / (1 - deadzone));
+    // Exact sensitivity curve requested: speed = input * input * sign(input)
+    const curvedX = normX * normX * Math.sign(normX);
+    const curvedY = normY * normY * Math.sign(normY);
     if (joyRingRef.current) {
-      joyRingRef.current.style.borderColor = linearNorm >= 0.88 ? 'rgba(251,191,36,0.9)' : '';
+      joyRingRef.current.style.borderColor = mag >= 0.9 ? 'rgba(251,191,36,0.9)' : '';
     }
-    onInput({ moveX: ux * curvedNorm, moveY: -uy * curvedNorm });
+    onInput({ moveX: curvedX, moveY: curvedY });
   };
 
   const onJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {

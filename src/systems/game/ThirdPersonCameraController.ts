@@ -74,34 +74,28 @@ function dampAngle(from: number, to: number, lambda: number, dt: number): number
   return from + diff * factor;
 }
 
+export const MIN_CAMERA_PITCH = -Math.PI / 6; // -30°
+export const MAX_CAMERA_PITCH = Math.PI / 3;  // +60°
+
 /**
- * Independent Battle-Royale Third-Person Follow Camera Controller.
- * Features:
- * - Separated horizontal yaw & vertical pitch with Delta-Time exponential smoothing
- * - Zero per-frame heap allocations
- * - Analytical multi-whisker Ray-vs-AABB anti-clipping (instant pull-in, smooth pull-out)
- * - Smooth vertical follow damping across jumps/elevation changes & telescopic scope transition
+ * Direct Zero-Lag Third-Person Follow Camera Controller.
+ * - Orbits 360° Yaw around the player; Pitch clamped strictly to [-30°, +60°]
+ * - Holds exact angle where you release your finger (never snaps back)
+ * - Zero smoothing / zero lag on position, rotation, distance, and FOV
+ * - Fixed follow distance with multi-whisker Ray-vs-AABB wall anti-clipping
  */
 export class ThirdPersonCameraController {
-  private smoothYaw = 0;
-  private smoothPitch = 0;
-  private backCurrent = 4.55;
-  private smoothY = 2.0;
-  private initialized = false;
-  private lastTargetId = '';
-  private lastSpectating = false;
-  private shakeAmp = 0;
-
   private readonly lookTarget = new THREE.Vector3();
+  private fovPunch = 0;
 
   public reset(): void {
-    this.initialized = false;
-    this.lastTargetId = '';
-    this.shakeAmp = 0;
+    this.fovPunch = 0;
   }
 
+  /** Subtle FOV-only impact punch (never moves yaw/pitch/crosshair) */
   public addShake(intensity: number): void {
-    this.shakeAmp = Math.min(0.28, Math.max(this.shakeAmp, intensity));
+    if (intensity <= 0) return;
+    this.fovPunch = Math.min(2.8, this.fovPunch + intensity * 14);
   }
 
   public update(
@@ -110,74 +104,54 @@ export class ThirdPersonCameraController {
     cfg: CameraFollowConfig,
     dt: number,
   ): void {
-    const safeDt = Math.min(Math.max(dt, 0.0001), 0.05);
     const aim = cfg.isAiming && !cfg.isSpectating;
 
+    // Fixed follow distance (no dynamic drift or smoothing lag)
     const desiredBackDist = aim
       ? cfg.scopeFov <= 24
-        ? 1.95
+        ? 1.9
         : cfg.scopeFov <= 32
-          ? 1.65
-          : 1.72
+          ? 1.6
+          : 1.7
       : cfg.isSpectating
-        ? 4.65
-        : 3.25;
-    // Keep camera on the SAME right shoulder between hipfire and ADS (no violent sideways jump!)
-    const sideOffset = aim
-      ? cfg.scopeFov <= 24
-        ? 0.42
-        : cfg.scopeFov <= 32
-          ? 0.46
-          : 0.48
-      : 0.62;
-    const camHeight = aim
-      ? target.crouching
-        ? 1.24
-        : 1.52
-      : target.crouching
-        ? 1.44
-        : 1.90;
+        ? 4.6
+        : 3.6;
 
-    // Tighter 54° hipfire FOV makes mid/long-range enemies & heads ~35-45% larger and crisper on phones
-    const targetFov = aim ? cfg.scopeFov : 54;
-    if (Math.abs(camera.fov - targetFov) > 0.08) {
-      camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 32, safeDt);
+    const sideOffset = aim ? 0.42 : 0.48;
+    const pivotHeight = target.crouching ? 1.24 : 1.56;
+
+    if (this.fovPunch > 0.001) {
+      this.fovPunch = THREE.MathUtils.damp(this.fovPunch, 0, 20, Math.max(0.001, dt));
+      if (this.fovPunch < 0.02) this.fovPunch = 0;
+    }
+    const baseFov = aim ? cfg.scopeFov : 54;
+    const desiredFov = baseFov + this.fovPunch;
+    const nextFov = THREE.MathUtils.damp(camera.fov, desiredFov, aim ? 26 : 22, Math.max(0.001, dt));
+    if (Math.abs(nextFov - camera.fov) > 0.04) {
+      camera.fov = Math.abs(nextFov - desiredFov) < 0.06 ? desiredFov : nextFov;
       camera.updateProjectionMatrix();
     }
 
-    const targetSwitched =
-      !this.initialized ||
-      this.lastTargetId !== target.id ||
-      this.lastSpectating !== cfg.isSpectating;
+    // 1:1 direct angles: full 360° yaw (holds exact stop angle), pitch clamped -30°..+60°
+    const yaw = target.yaw;
+    const pitch = THREE.MathUtils.clamp(target.pitch, MIN_CAMERA_PITCH, MAX_CAMERA_PITCH);
+    const sinYaw = Math.sin(yaw);
+    const cosYaw = Math.cos(yaw);
+    const sinPitch = Math.sin(pitch);
+    const cosPitch = Math.cos(pitch);
 
-    if (targetSwitched) {
-      this.smoothYaw = target.yaw;
-      this.smoothPitch = target.pitch;
-      this.backCurrent = desiredBackDist;
-      this.smoothY = target.y + camHeight;
-      this.initialized = true;
-      this.lastTargetId = target.id;
-      this.lastSpectating = cfg.isSpectating;
-    } else {
-      // 1:1 direct immediate response to touch input (zero delay, stops instantly on release)
-      this.smoothYaw = target.yaw;
-      this.smoothPitch = target.pitch;
-    }
+    const pivotX = target.x + cosYaw * sideOffset;
+    const pivotY = target.y + pivotHeight;
+    const pivotZ = target.z - sinYaw * sideOffset;
 
-    const sinYaw = Math.sin(this.smoothYaw);
-    const cosYaw = Math.cos(this.smoothYaw);
-    const sinPitch = Math.sin(this.smoothPitch);
+    // Spherical orbit behind the player:
+    // Forward direction is (sinYaw*cosPitch, sinPitch, cosYaw*cosPitch)
+    // Camera sits at pivot - forward * dist
+    const idealCx = pivotX - sinYaw * cosPitch * desiredBackDist;
+    const idealCy = pivotY - sinPitch * desiredBackDist;
+    const idealCz = pivotZ - cosYaw * cosPitch * desiredBackDist;
 
-    const pivotX = target.x + cosYaw * (aim ? 0.2 : 0.22);
-    const pivotY = target.y + (target.crouching ? 1.24 : 1.58);
-    const pivotZ = target.z - sinYaw * (aim ? 0.2 : 0.22);
-
-    const idealCx = target.x - sinYaw * desiredBackDist + cosYaw * sideOffset;
-    const idealCz = target.z - cosYaw * desiredBackDist - sinYaw * sideOffset;
-    const idealCy = target.y + camHeight - sinPitch * (aim ? 0.36 : 1.15);
-
-    let targetBackDist = desiredBackDist;
-
+    let safeDist = desiredBackDist;
     const dirX = idealCx - pivotX;
     const dirY = idealCy - pivotY;
     const dirZ = idealCz - pivotZ;
@@ -194,8 +168,8 @@ export class ThirdPersonCameraController {
       let bestSafeLen = totalLen;
       const cols = cfg.colliders;
       const colCount = cols.length;
-      const testRange = desiredBackDist + 3.0;
-      const minSafe = aim ? 0.42 : 0.45;
+      const testRange = desiredBackDist + 2.5;
+      const minSafe = 0.45;
 
       for (let w = 0; w < WHISKER_OFFSETS.length; w++) {
         const offR = WHISKER_OFFSETS[w][0];
@@ -207,7 +181,6 @@ export class ThirdPersonCameraController {
         for (let i = 0; i < colCount; i++) {
           const c = cols[i];
           if (c.disabled || c.blocksBullets === false || c.maxY - c.minY < 0.35) continue;
-          // High-performance proximity pre-filter: skip colliders outside whisker envelope
           if (
             ox < c.minX - testRange ||
             ox > c.maxX + testRange ||
@@ -225,23 +198,12 @@ export class ThirdPersonCameraController {
           }
         }
       }
-      targetBackDist = (bestSafeLen / totalLen) * desiredBackDist;
+      safeDist = bestSafeLen;
     }
 
-    // Snap inward immediately to prevent clipping; recover outward swiftly
-    if (targetBackDist < this.backCurrent) {
-      this.backCurrent = targetBackDist;
-    } else {
-      this.backCurrent = THREE.MathUtils.damp(this.backCurrent, targetBackDist, 36, safeDt);
-    }
-
-    const ratio = desiredBackDist > 0.01 ? this.backCurrent / desiredBackDist : 1;
-    let cx = target.x - sinYaw * this.backCurrent + cosYaw * sideOffset * ratio;
-    let cz = target.z - cosYaw * this.backCurrent - sinYaw * sideOffset * ratio;
-    let cy =
-      target.y +
-      (aim ? camHeight : 1.56 + (camHeight - 1.56) * ratio) -
-      sinPitch * (aim ? 0.36 * ratio : 1.15 * ratio);
+    let cx = pivotX - sinYaw * cosPitch * safeDist;
+    let cy = pivotY - sinPitch * safeDist;
+    let cz = pivotZ - cosYaw * cosPitch * safeDist;
 
     const boundX = Math.max(1, cfg.arenaHalfX - 0.28);
     const boundZ = Math.max(1, cfg.arenaHalfZ - 0.28);
@@ -250,49 +212,17 @@ export class ThirdPersonCameraController {
     if (cz < -boundZ) cz = -boundZ;
     else if (cz > boundZ) cz = boundZ;
 
-    const minFloorY = Math.max(target.y + 0.56, (cfg.floorYAtCam ?? 0) + 0.36);
+    const minFloorY = Math.max(target.y + 0.38, (cfg.floorYAtCam ?? 0) + 0.36);
     if (cy < minFloorY) cy = minFloorY;
 
-    this.smoothY = cy;
     camera.position.set(cx, cy, cz);
 
-    if (aim) {
-      // Exact spherical forward ray from camera eye: rock-steady optical aim matching crosshair 1:1
-      const cosPitch = Math.cos(this.smoothPitch);
-      this.lookTarget.set(
-        camera.position.x + sinYaw * cosPitch * 40,
-        camera.position.y + sinPitch * 40,
-        camera.position.z + cosYaw * cosPitch * 40,
-      );
-    } else {
-      // Long 38m convergence removes close/mid parallax error so reticle lines up tightly with bullets
-      const cosPitch = Math.cos(this.smoothPitch);
-      this.lookTarget.set(
-        target.x + sinYaw * cosPitch * 38 + cosYaw * sideOffset * 0.22,
-        this.smoothY - (camHeight - 1.50) + sinPitch * 38,
-        target.z + cosYaw * cosPitch * 38 - sinYaw * sideOffset * 0.22,
-      );
-    }
+    // Look directly along exact spherical aim ray (zero drift, 100% locked to finger stop angle)
+    this.lookTarget.set(
+      camera.position.x + sinYaw * cosPitch * 40,
+      camera.position.y + sinPitch * 40,
+      camera.position.z + cosYaw * cosPitch * 40,
+    );
     camera.lookAt(this.lookTarget);
-
-    if (!aim && !cfg.isSpectating && cfg.strideBobAmp && cfg.strideBobAmp > 0.001) {
-      const ph = cfg.strideBobPhase ?? 0;
-      const bobY = Math.sin(ph * 2) * cfg.strideBobAmp;
-      const bobX = Math.cos(ph) * cfg.strideBobAmp * 0.48;
-      camera.position.y += bobY;
-      camera.position.x += bobX * cosYaw;
-      camera.position.z -= bobX * sinYaw;
-    }
-
-    if (this.shakeAmp > 0.001) {
-      // Keep scope rock-steady while scoping; full tactile shake in hipfire
-      const shakeScale = aim ? 0.22 : 1.0;
-      const sx = (Math.random() - 0.5) * 2 * this.shakeAmp * shakeScale;
-      const sy = (Math.random() - 0.5) * 2 * this.shakeAmp * 0.85 * shakeScale;
-      camera.position.x += sx * cosYaw;
-      camera.position.z -= sx * sinYaw;
-      camera.position.y += sy;
-      this.shakeAmp = Math.max(0, this.shakeAmp - safeDt * 1.45);
-    }
   }
 }
